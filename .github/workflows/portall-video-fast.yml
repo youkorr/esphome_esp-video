@@ -26,7 +26,7 @@ jobs:
           - suite: voice
             commands: |
               python tools/checkavatar.py
-              python tools/checkvoice.py
+              python -u tools/checkvoice.py
               python tools/checksaver.py
     steps:
       - uses: actions/checkout@v7

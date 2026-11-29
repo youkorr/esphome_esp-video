@@ -428,4 +428,32 @@ def browser_half(SAT):
 
 
 if __name__ == "__main__":
-    main()
+    # Production followers are deliberately process-lifetime daemon threads.
+    # Tests close the fake HA servers, but followers keep retrying and can
+    # print while CPython finalizes stdout. Interrupt only the fixture's retry
+    # sleep, after all functional assertions, and join the real workers.
+    from unittest.mock import patch
+
+    finished = threading.Event()
+
+    class FixtureClock:
+        monotonic = staticmethod(time.monotonic)
+
+        @staticmethod
+        def sleep(seconds):
+            if finished.wait(seconds):
+                raise SystemExit
+
+    with patch.object(voice, "time", FixtureClock):
+        try:
+            main()
+        finally:
+            finished.set()
+            workers = [t for t in threading.enumerate()
+                       if t.name == "portall-voice"]
+            deadline = time.monotonic() + 5
+            for worker in workers:
+                worker.join(max(0, deadline - time.monotonic()))
+            if any(worker.is_alive() for worker in workers):
+                raise RuntimeError("Voice fixture left a follower running")
+            print("Voice fixture: all followers stopped", flush=True)
