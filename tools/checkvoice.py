@@ -102,6 +102,8 @@ class Peer:
 class FakeHA:
     """Home Assistant's websocket, as far as the avatar uses it."""
 
+    instances = []
+
     def __init__(self, states, token=TOKEN):
         self.states = dict(states)  # entity_id -> state
         self.token = token
@@ -113,22 +115,39 @@ class FakeHA:
         self.server.listen(4)
         self.port = self.server.getsockname()[1]
         self.connections = 0
-        threading.Thread(target=self._accept, daemon=True).start()
+        self._lock = threading.Lock()
+        self._closed = False
+        self._sockets = set()
+        self._workers = []
+        self.server.settimeout(0.2)
+        self._accept_thread = threading.Thread(target=self._accept, daemon=True)
+        self.instances.append(self)
+        self._accept_thread.start()
 
     @property
     def base(self):
         return f"http://127.0.0.1:{self.port}"
 
     def _accept(self):
-        while True:
+        while not self._closed:
             try:
                 conn, _ = self.server.accept()
+            except socket.timeout:
+                continue
             except OSError:
                 return
-            self.connections += 1
-            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+            with self._lock:
+                if self._closed:
+                    conn.close()
+                    return
+                self.connections += 1
+                self._sockets.add(conn)
+                worker = threading.Thread(target=self._serve, args=(conn,), daemon=True)
+                self._workers.append(worker)
+                worker.start()
 
     def _serve(self, conn):
+        peer = None
         try:
             peer = Peer(conn)
             peer.send({"type": "auth_required", "ha_version": "2026.9.0"})
@@ -158,10 +177,21 @@ class FakeHA:
                     peer.send({"id": msg["id"], "type": "event", "event": {"a": {
                         e: {"s": s, "a": {}, "c": "x", "lc": 1.0}
                         for e, s in self.states.items() if e in wanted}}})
-                    self.peers.append(peer)
-                    self.subscribed.set()
+                    with self._lock:
+                        if self._closed:
+                            return
+                        self.peers.append(peer)
+                        self.subscribed.set()
         except (ConnectionError, OSError, ValueError, AssertionError):
             pass
+        finally:
+            if peer is not None:
+                peer.reader.close()
+            conn.close()
+            with self._lock:
+                self._sockets.discard(conn)
+                if peer in self.peers:
+                    self.peers.remove(peer)
 
     def change(self, entity, state):
         """What Home Assistant sends when a state moves: a compressed diff."""
@@ -175,18 +205,29 @@ class FakeHA:
                     pass
 
     def drop(self):
-        for peer in self.peers:
+        # Include clients that authenticated but never subscribed (no entity,
+        # ambiguous entity, rejected token), not just subscribed peers.
+        with self._lock:
+            sockets = tuple(self._sockets)
+            self.peers = []
+            self.subscribed.clear()
+        for conn in sockets:
             try:
-                peer.conn.shutdown(socket.SHUT_RDWR)
-                peer.conn.close()
+                conn.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-        self.peers = []
-        self.subscribed.clear()
+            conn.close()
 
     def close(self):
-        self.drop()
+        with self._lock:
+            self._closed = True
         self.server.close()
+        self._accept_thread.join(1)
+        self.drop()
+        for worker in self._workers:
+            worker.join(1)
+        assert not self._accept_thread.is_alive()
+        assert not any(worker.is_alive() for worker in self._workers)
 
 
 def said_by(fn):
@@ -449,6 +490,8 @@ if __name__ == "__main__":
             main()
         finally:
             finished.set()
+            for server in FakeHA.instances:
+                server.close()
             workers = [t for t in threading.enumerate()
                        if t.name == "portall-voice"]
             deadline = time.monotonic() + 5
