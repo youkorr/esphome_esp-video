@@ -28,10 +28,12 @@ import os
 import pathlib
 import re
 import socket
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -45,7 +47,9 @@ def option(name, default):
 
 SENDER = option("--sender", str(ROOT / "components" / "portall" / "ha_send.py"))
 BROWSER = option("--browser", os.environ.get("CHROMIUM", ""))
-SECONDS = 22
+STARTUP_TIMEOUT = 60
+MEASUREMENT_TIMEOUT = 25
+WINDOWS = 3
 
 # Cards with shadows and gradients, scrolled a little on every frame, so every
 # picture is a whole panel -- the shape of a swipe down a long list.
@@ -112,15 +116,60 @@ def rate(fps, page_port):
                "--stats"]
     if BROWSER:
         command += ["--browser", BROWSER]
-    try:
-        out = subprocess.run(command, capture_output=True, text=True,
-                             timeout=SECONDS).stdout
-    except subprocess.TimeoutExpired as done:
-        out = done.stdout.decode() if isinstance(done.stdout, bytes) else (
-            done.stdout or "")
-    rates = [float(m) for m in re.findall(r"^([\d.]+) pictures/s", out, re.M)]
-    # The first window holds the page loading.
-    return rates[1:]
+    # Start the measurement clock on the first complete statistics window,
+    # not on process launch. A slow CI browser startup is not a pacing result.
+    # Use a regular file for both streams so a child cannot block on a pipe
+    # and startup errors remain visible. Never retry a failed measurement.
+    with tempfile.TemporaryFile(mode="w+b") as log:
+        proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+        deadline = time.monotonic() + STARTUP_TIMEOUT
+        started = False
+        rates = []
+        out = ""
+        reason = ""
+        try:
+            while True:
+                # pread does not move the file offset shared with the child.
+                out = os.pread(log.fileno(), os.fstat(log.fileno()).st_size, 0).decode(
+                    "utf-8", errors="replace")
+                rates = [float(m) for m in re.findall(
+                    r"^([\d.]+) pictures/s[^\n]*\n", out, re.M)]
+                if proc.poll() is not None:
+                    reason = f"sender exited before measurement finished: {proc.returncode}"
+                    break
+                if len(rates) >= WINDOWS + 1:
+                    break
+                if rates and not started:
+                    started = True
+                    deadline = time.monotonic() + MEASUREMENT_TIMEOUT
+                if time.monotonic() >= deadline:
+                    reason = ("incomplete measurement" if started else
+                              "no statistics before startup deadline")
+                    break
+                time.sleep(0.2)
+        finally:
+            # Stop the whole group, including Playwright and its Chromium.
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            # The sender can exit before its browser children do.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=5)
+        if reason:
+            print(f"  --fps {fps}: {reason}; {len(rates)} statistics windows")
+            print(out or "(sender produced no output)")
+            return []
+        # Discard exactly the first window, then evaluate three full windows.
+        return rates[1:WINDOWS + 1]
 
 
 def main():
@@ -130,7 +179,7 @@ def main():
     for fps in (30, 15):
         rates = rate(fps, page_port)
         if not rates:
-            print(f"  ECHEC  --fps {fps}: no --stats line came back")
+            print(f"  ECHEC  --fps {fps}: no complete measurement")
             faults.append(fps)
             continue
         mean = sum(rates) / len(rates)

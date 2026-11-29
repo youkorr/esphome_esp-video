@@ -16,6 +16,8 @@ jobs:
             commands: |
               python tools/checkscreencast.py
               python tools/checkvideofast.py
+          - suite: pacing
+            commands: |
               python tools/checkpacing.py
           - suite: appearance
             commands: |
