@@ -3845,7 +3845,7 @@ def video_fast_profile(url, interval, *, awake, main, overlay, waiting):
     page that never settles, at 1280x800 and --fps 60 against a panel that
     takes everything: one frame ahead held the browser to 30 a second whatever
     the pump; two ahead with the faster pump gave 44-48 made and 37-43 sent.
-    It was opt-in (--video-fast-capture) until 4.67.0.
+    It was opt-in (--video-fast-capture) until 4.68.0.
 
     Narrow on purpose: an animation or a background video on a launcher is
     not a film, and a link capped below 50 does not need it. No visual
@@ -8931,7 +8931,7 @@ def main():
         # it, so route_agents puts back what present_browser set through it.
         agent_session = context.new_cdp_session(page)
         # YouTube TV drawn at 1920x1080 or more and reduced to the panel.
-        # Always, since 4.67.0, where it was the youtube_tv_hd switch: on a
+        # Always, since 4.68.0, where it was the youtube_tv_hd switch: on a
         # panel, the same 60 fps video showed 52 new pictures a second with it
         # and 30 without -- YouTube serves a 1280x800 player a 30 fps format.
         # Every other page keeps the panel's own layout.

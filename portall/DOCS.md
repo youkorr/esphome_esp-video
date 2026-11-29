@@ -1361,7 +1361,7 @@ to yours as soon as the scene gets simpler. The number of pictures a second
 does not change. A dashboard never comes near the limit, so it is never
 touched. With `stats` on, every line says the quality the pictures went out
 at: the link's own (`quality 90`) when the limit was not needed, lower
-(`quality 38-50`) when it was working. Before 4.67.0 the field only appeared in
+(`quality 38-50`) when it was working. Before 4.68.0 the field only appeared in
 the second case, so a link like Jellyfin that never needed it showed none.
 
 The quality does not go below 25. A scene still too heavy at 25 does not go
@@ -2554,7 +2554,7 @@ what it does inside a link* above.
 
 #### YouTube TV at 50 pictures a second and more
 
-Nothing to set since 4.67.0. Two things that were settings are now always on:
+Nothing to set since 4.68.0. Two things that were settings are now always on:
 
 - **YouTube TV is drawn at 1920x1080 or more** and reduced to the screen. It
   was the `youtube_tv_hd` setting (4.52.2). Measured on a panel with the same
