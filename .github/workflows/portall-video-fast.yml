@@ -1,0 +1,39 @@
+name: Portall video capture regression
+on:
+  push:
+    branches: [experimental-portall-video-fast]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: capture
+            commands: |
+              python tools/checkscreencast.py
+              python tools/checkvideofast.py
+              python tools/checkpacing.py
+          - suite: appearance
+            commands: |
+              python tools/checkaurora.py
+              python tools/checkdashboard.py
+              python tools/checkappearanceintegration.py
+              python tools/checkhomewall.py --runs 2
+          - suite: voice
+            commands: |
+              python tools/checkavatar.py
+              python tools/checkvoice.py
+              python tools/checksaver.py
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 pyyaml
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m py_compile components/portall/ha_send.py portall/run.py
+      - run: ${{ matrix.commands }}
