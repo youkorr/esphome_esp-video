@@ -4154,6 +4154,69 @@ def quality_for(url, page_quality, default):
     return default
 
 
+class VideoPacer:
+    """Experimental video-only controller. Bytes are JPEG payload bytes;
+    writer readiness is local socket backpressure, not a Wi-Fi capacity probe.
+
+    Regulate quality against the requested cadence, not the late arrival
+    interval. Pace large images instead of accumulating an unbounded queue.
+    """
+
+    def __init__(self, ceiling, now):
+        self.ceiling = ceiling
+        self.rate = ceiling * 0.9
+        self.size = None
+        self.ratio = None
+        self.adjust_at = now
+        self.window_at = self.observed_at = now
+        self.busy = 0.0
+        self.skipped = 0
+        self.pressure = False
+
+    def observe(self, now, free, skipped):
+        dt = max(0.0, min(0.1, now - self.observed_at))
+        self.observed_at = now
+        if not free:
+            self.busy += dt
+        self.skipped += int(skipped)
+        elapsed = now - self.window_at
+        if elapsed >= 0.5:
+            self.pressure = self.skipped > 0 and self.busy / elapsed > 0.10
+            if self.pressure:
+                self.rate = max(self.ceiling * 0.75, self.rate * 0.95)
+            elif not self.skipped and self.busy / elapsed < 0.08:
+                self.rate = min(self.ceiling, self.rate + self.ceiling * 0.01)
+            self.window_at = now
+            self.busy = 0.0
+            self.skipped = 0
+
+    def interval(self, target):
+        if self.size is None:
+            return target
+        return max(target, min(0.1, self.size / self.rate))
+
+    def quality_after(self, size, target, wanted, current, now):
+        # Empty/unchanged pictures must not teach the quality controller.
+        if not size or target <= 0:
+            return current
+        ratio = size / (self.rate * target)
+        self.size = size if self.size is None else 0.82 * self.size + 0.18 * size
+        self.ratio = ratio if self.ratio is None else 0.82 * self.ratio + 0.18 * ratio
+        # Keep a visual floor, unless the user explicitly wants lower quality.
+        # The byte bucket still enforces the ceiling when even this is heavy.
+        floor = min(wanted, 45)
+        elapsed = now - self.adjust_at
+        if elapsed >= 0.10 and self.ratio > 1.04:
+            step = min(4, max(1, round((self.ratio - 1) * 8)))
+            self.adjust_at = now
+            return min(wanted, max(floor, current - step))
+        if (elapsed >= 0.25 and self.ratio < 0.88
+                and not self.pressure and current < wanted):
+            self.adjust_at = now
+            return min(wanted, current + 1)
+        return current
+
+
 class RateControl:
     """Hold what a panel is sent under a byte rate by lowering the quality.
 
@@ -4218,6 +4281,37 @@ class RateControl:
         # how many were since last asked (for --stats).
         self.waiting = False
         self.held = 0
+        self.video = None
+        self._ordinary_quality = None
+
+    def set_video(self, enabled, now):
+        enabled = bool(enabled and self.rate > 0)
+        if enabled == (self.video is not None):
+            return
+        # Preserve existing byte debt across navigation or overlays.
+        self.credit = self._credit(now)
+        self.credit_at = now
+        if enabled:
+            self._ordinary_quality = self.current
+            self.current = None
+            self.video = VideoPacer(self.rate, now)
+            self.credit = min(self.credit, self.video.rate * 0.04)
+        else:
+            self.video = None
+            self.current = self._ordinary_quality
+            self._ordinary_quality = None
+        self.waiting = False
+
+    def observe_video(self, now, free, skipped):
+        if self.video is None:
+            return
+        credit = self._credit(now)
+        self.video.observe(now, free, skipped)
+        self.credit = min(credit, self.video.rate * 0.04)
+        self.credit_at = now
+
+    def video_interval(self, target):
+        return self.video.interval(target) if self.video is not None else target
 
     def quality(self, wanted):
         """The quality to encode the next picture at."""
@@ -4234,8 +4328,10 @@ class RateControl:
     def _credit(self, now):
         if self.credit_at is None:
             return self.credit
-        return min(self.credit + (now - self.credit_at) * self.rate,
-                   self.rate * self.BURST_S)
+        rate = self.video.rate if self.video is not None else self.rate
+        burst = 0.04 if self.video is not None else self.BURST_S
+        return min(self.credit + (now - self.credit_at) * rate,
+                   rate * burst)
 
     def allows(self, now):
         """Whether the budget lets a picture go out now.
@@ -4262,6 +4358,11 @@ class RateControl:
         # it really covered it would read as exactly at the rate, and the
         # quality would sit where it is while the frame rate paid for it. The
         # quality is the first lever and the wait only the second.
+        if self.video is not None and now is not None:
+            self.waiting = False
+            self.current = self.video.quality_after(
+                size, interval, wanted, self.current, now)
+            return
         if self.waiting:
             span = interval
             self.waiting = False
@@ -4285,8 +4386,9 @@ class RateControl:
         self.credit_at = now
 
     def settle(self):
-        """Forget the quality motion pushed down to; the next scene is new."""
-        self.current = None
+        """Forget ordinary motion quality; keep video quality across pauses."""
+        if self.video is None:
+            self.current = None
 
     def take_range(self):
         """The quality range used since the last call, or None if unchanged."""
@@ -8373,6 +8475,11 @@ def main():
         "answers a tap that opens the wrong thing",
     )
     parser.add_argument(
+        "--video-smooth", action="store_true",
+        help="experimental video-only JPEG smoothing and byte pacing; "
+        "requires a positive max-rate and 50+ requested FPS on YouTube TV",
+    )
+    parser.add_argument(
         "--video-fast-capture", action="store_true",
         help="experimental faster capture on YouTube TV watch routes at 50+ fps; "
         "keeps the normal composition, JPEG and rectangle path",
@@ -9613,6 +9720,7 @@ def main():
                             capture.restart()
                             continue
                     free = writer.ready()
+                    video_skipped = False
                     frame = capture.take()
                     if frame is not None:
                         # A finished picture thrown away because the panel had
@@ -9622,6 +9730,7 @@ def main():
                         # stopping to wait -- but it is the number that says so.
                         if pending is not None and not free:
                             skipped += 1
+                            video_skipped = True
                         pending = frame
                     # Inside the window that a press opens, the faster limit.
                     # Nothing needs to be said about which frame the press
@@ -9665,7 +9774,22 @@ def main():
                                     interval = urgent_interval = 1.0 / want
                                     print(f"Frames: {want:g}/s for {here[:70]}",
                                           flush=True)
-                    limit = urgent_interval if started < urgent_until else interval
+                    smooth_video = video_fast_profile(
+                        args.video_smooth, page.url, interval,
+                        awake=awake, main=capture is main_capture,
+                        overlay=overlaid(), waiting=wall_wait is not None)
+                    was_smooth = rate.video is not None
+                    rate.set_video(smooth_video, started)
+                    if was_smooth != (rate.video is not None):
+                        print("Video smooth: " + ("active" if rate.video is not None
+                                                  else "standard"), flush=True)
+                    rate.observe_video(started, free, video_skipped)
+                    target_limit = urgent_interval if started < urgent_until else interval
+                    # Touch/navigation keeps its original urgency. Byte debt is
+                    # never bypassed by the normal frame release. Ordinary video
+                    # cannot repay lateness as a burst.
+                    paced = rate.video is not None and not hurry and started >= urgent_until
+                    limit = rate.video_interval(target_limit) if paced else target_limit
                     # Hold the newest frame back until the send rate allows it.
                     # Nothing is lost by waiting: take() only ever returns the
                     # latest, so a frame held here is replaced rather than
@@ -9690,7 +9814,9 @@ def main():
                         # a page that stood still, a panel that was busy --
                         # starts a fresh schedule, or the time it missed would
                         # come back as a burst.
-                        last_send = (last_send + limit
+                        last_send = (max(last_send + limit, started - limit * 0.25)
+                                     if paced else
+                                     last_send + limit
                                      if started - last_send < 2 * limit
                                      else started)
                     toasts.tick(started, awake)
@@ -9801,7 +9927,8 @@ def main():
                                                            frame_id)
                                               + payload])
                                 rate.note(len(payload), started - last_sent,
-                                          limit, send_quality, now=started)
+                                          interval if rate.video is not None else limit,
+                                          send_quality, now=started)
                                 frame_id = (frame_id + 1) & 0x3FF
                                 bytes_sent += len(payload)
                                 rectangles_sent += 1
@@ -9886,7 +10013,8 @@ def main():
                             rectangles_sent += 1
                             bytes_sent += len(payload)
                             picture_bytes += len(payload)
-                        rate.note(picture_bytes, started - last_sent, limit,
+                        rate.note(picture_bytes, started - last_sent,
+                                  interval if rate.video is not None else limit,
                                   send_quality, now=started)
                         # The whole picture in one handover, so the writer
                         # cannot be interrupted halfway through it.
@@ -10788,6 +10916,11 @@ def main():
                             # used, so a reader can see it working and how far.
                             line += (f", quality {low}" if low == high
                                      else f", quality {low}-{high}")
+                        if rate.video is not None:
+                            video = rate.video
+                            line += (f", smooth budget {video.rate / 1024:.0f} KiB/s"
+                                     f", smooth target {1 / rate.video_interval(interval):.1f} fps"
+                                     f", smooth pressure {int(video.pressure)}")
                         held = rate.take_held()
                         if held:
                             # Pictures that waited for the byte budget: the

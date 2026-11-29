@@ -2066,6 +2066,7 @@ def command_for(panel):
         # A panel's opt-in YouTube TV profile. It has no effect on other pages.
         "youtube_tv_hd",
         "video_fast_capture",
+        "video_smooth",
     ):
         # Accept the string forms a hand-written JSON file may carry.
         value = panel.get(key)

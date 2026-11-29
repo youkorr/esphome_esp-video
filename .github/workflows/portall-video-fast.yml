@@ -1,7 +1,7 @@
 name: Portall video capture regression
 on:
   push:
-    branches: [experimental-portall-video-fast]
+    branches: [experimental-portall-video-fast, experimental-portall-video-smooth]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,9 @@ jobs:
             commands: |
               python tools/checkscreencast.py
               python tools/checkvideofast.py
+          - suite: smooth
+            commands: |
+              python tools/checkvideosmooth.py
           - suite: pacing
             commands: |
               python tools/checkpacing.py

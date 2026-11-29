@@ -1,3 +1,10 @@
+## 4.67.0 — Experimental smooth video pacing
+
+- Optional per-panel `advanced.video_smooth: true`, alongside the existing fast capture switch. Requires positive `max_rate` and at least 50 requested FPS on YouTube TV watch routes.
+- Smooth JPEG size feedback against the requested cadence; at most four quality points down per 100 ms, one up per 250 ms, visual floor 45 (or lower configured quality). Under hard scenes, pace pictures instead of forcing quality lower.
+- Start at 90% of the configured byte ceiling, adapt within 75–100% using sampled local writer backpressure and skipped captures. Smaller burst credit; bound schedule catch-up. No TCP socket, audio, JPEG format, launcher or firmware changes.
+- New logs: smooth budget, target cadence and pressure. Software tests use synthetic JPEG scenes and simulated writer pressure; hardware FPS, quality and stability remain to be validated. Off by default.
+
 ## 4.66.0 — Experimental video capture profile
 
 - Opt-in per-panel `advanced.video_fast_capture: true`: on YouTube TV watch routes at 50+ requested FPS, pump CDP at 4 ms instead of 8 ms and release up to two observed screencast slots instead of one.

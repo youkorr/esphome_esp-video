@@ -30,6 +30,7 @@ on:
       - "claude/**"
       - experimental-portall-speedtest
       - experimental-portall-video-fast
+      - experimental-portall-video-smooth
     paths:
       - "portall/**"
       - "components/portall/ha_send.py"
