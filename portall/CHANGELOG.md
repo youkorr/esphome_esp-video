@@ -1,3 +1,9 @@
+## 4.66.0 — Experimental video capture profile
+
+- Opt-in per-panel `advanced.video_fast_capture: true`: on YouTube TV watch routes at 50+ requested FPS, pump CDP at 4 ms instead of 8 ms and release up to two observed screencast slots instead of one.
+- Off by default; dashboard, Aurora, wallpaper, avatar, appearance, touch priority, saver and alert paths retain normal pacing. No JPEG quality, pixel composition, protocol, audio or ESPHome firmware changes.
+- Synthetic browser benchmark and regression workflow; real 55 FPS and network/audio stability are not yet established. Disable the option to return to ordinary capture.
+
 ## 4.65.0 — Experimental local network test
 
 - Optional authenticated TCP test between the add-on and the panel, accessible from launcher settings; reports download, upload and TCP request RTT. No internet service or C6 firmware change.

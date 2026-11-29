@@ -102,6 +102,8 @@ class Peer:
 class FakeHA:
     """Home Assistant's websocket, as far as the avatar uses it."""
 
+    instances = []
+
     def __init__(self, states, token=TOKEN):
         self.states = dict(states)  # entity_id -> state
         self.token = token
@@ -113,22 +115,39 @@ class FakeHA:
         self.server.listen(4)
         self.port = self.server.getsockname()[1]
         self.connections = 0
-        threading.Thread(target=self._accept, daemon=True).start()
+        self._lock = threading.Lock()
+        self._closed = False
+        self._sockets = set()
+        self._workers = []
+        self.server.settimeout(0.2)
+        self._accept_thread = threading.Thread(target=self._accept, daemon=True)
+        self.instances.append(self)
+        self._accept_thread.start()
 
     @property
     def base(self):
         return f"http://127.0.0.1:{self.port}"
 
     def _accept(self):
-        while True:
+        while not self._closed:
             try:
                 conn, _ = self.server.accept()
+            except socket.timeout:
+                continue
             except OSError:
                 return
-            self.connections += 1
-            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+            with self._lock:
+                if self._closed:
+                    conn.close()
+                    return
+                self.connections += 1
+                self._sockets.add(conn)
+                worker = threading.Thread(target=self._serve, args=(conn,), daemon=True)
+                self._workers.append(worker)
+                worker.start()
 
     def _serve(self, conn):
+        peer = None
         try:
             peer = Peer(conn)
             peer.send({"type": "auth_required", "ha_version": "2026.9.0"})
@@ -158,10 +177,21 @@ class FakeHA:
                     peer.send({"id": msg["id"], "type": "event", "event": {"a": {
                         e: {"s": s, "a": {}, "c": "x", "lc": 1.0}
                         for e, s in self.states.items() if e in wanted}}})
-                    self.peers.append(peer)
-                    self.subscribed.set()
+                    with self._lock:
+                        if self._closed:
+                            return
+                        self.peers.append(peer)
+                        self.subscribed.set()
         except (ConnectionError, OSError, ValueError, AssertionError):
             pass
+        finally:
+            if peer is not None:
+                peer.reader.close()
+            conn.close()
+            with self._lock:
+                self._sockets.discard(conn)
+                if peer in self.peers:
+                    self.peers.remove(peer)
 
     def change(self, entity, state):
         """What Home Assistant sends when a state moves: a compressed diff."""
@@ -175,28 +205,51 @@ class FakeHA:
                     pass
 
     def drop(self):
-        for peer in self.peers:
+        # Include clients that authenticated but never subscribed (no entity,
+        # ambiguous entity, rejected token), not just subscribed peers.
+        with self._lock:
+            sockets = tuple(self._sockets)
+            self.peers = []
+            self.subscribed.clear()
+        for conn in sockets:
             try:
-                peer.conn.shutdown(socket.SHUT_RDWR)
-                peer.conn.close()
+                conn.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-        self.peers = []
-        self.subscribed.clear()
+            conn.close()
 
     def close(self):
-        self.drop()
+        with self._lock:
+            self._closed = True
         self.server.close()
+        self._accept_thread.join(1)
+        self.drop()
+        for worker in self._workers:
+            worker.join(1)
+        assert not self._accept_thread.is_alive()
+        assert not any(worker.is_alive() for worker in self._workers)
 
 
-def said_by(fn):
-    """What a call prints, as one string."""
-    import io
-    import contextlib
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
+def said_by(follower, fn):
+    """Capture actual log emissions from this follower, not other retries."""
+    from unittest.mock import patch
+
+    if not follower.label:
+        follower.label = f" [fixture-{id(follower):x}]"
+    prefix = f"Avatar{follower.label}: "
+    lines = []
+
+    def emit(*args, **kwargs):
+        if len(args) == 1 and isinstance(args[0], str) and args[0].startswith(prefix):
+            lines.append(args[0])
+        else:
+            print(*args, **kwargs)
+
+    # Voice.say still runs its real de-duplication and calls print normally.
+    # Redirect at the module boundary, not process-wide stdout.
+    with patch.object(voice, "print", emit, create=True):
         value = fn()
-    return value, out.getvalue()
+    return value, "\n".join(lines)
 
 
 def settle(until, seconds=3.0):
@@ -263,7 +316,7 @@ def main():
     print("following the satellite")
     ha = FakeHA({SAT: "idle", "light.kitchen": "on"})
     v = voice.Voice(ha.base, TOKEN, "", " [salon]")
-    _, out = said_by(lambda: (v.start(), settle(ha.subscribed.is_set)))
+    _, out = said_by(v, lambda: (v.start(), settle(ha.subscribed.is_set)))
     settle(lambda: v.entity == SAT)
     time.sleep(0.2)
     out += ""
@@ -298,36 +351,51 @@ def main():
     print("what it says when it cannot")
     ha = FakeHA({SAT: "idle", "assist_satellite.cuisine": "idle"})
     v = voice.Voice(ha.base, TOKEN, "")
-    _, out = said_by(lambda: (v.start(), time.sleep(0.6)))
+    _, out = said_by(v, lambda: (v.start(), time.sleep(0.6)))
     check("several voice assistants: none is followed, and they are named",
           v.entity is None and "assist_satellite.cuisine" in out
           and SAT in out and "avatar_voice" in out, out)
     v2 = voice.Voice(ha.base, TOKEN, "assist_satellite.cuisine")
-    _, out = said_by(lambda: (v2.start(), time.sleep(0.6)))
+    _, out = said_by(v2, lambda: (v2.start(), time.sleep(0.6)))
     check("naming one of them follows it", v2.entity == "assist_satellite.cuisine"
           and "follows assist_satellite.cuisine" in out, out)
     v3 = voice.Voice(ha.base, TOKEN, "assist_satellite.salle_de_bain")
-    _, out = said_by(lambda: (v3.start(), time.sleep(0.6)))
+    _, out = said_by(v3, lambda: (v3.start(), time.sleep(0.6)))
     check("a name that does not exist is said", "does not exist" in out, out)
     v4 = voice.Voice(ha.base, TOKEN, "guition")
-    _, out = said_by(lambda: (v4.start(), time.sleep(0.6)))
+    _, out = said_by(v4, lambda: (v4.start(), time.sleep(0.6)))
     check("a name that is not an entity is said, with what one looks like",
           "assist_satellite.kitchen" in out, out)
     v5 = voice.Voice(ha.base, "wrong-token", "")
-    _, out = said_by(lambda: (v5.start(), time.sleep(0.6)))
+    _, out = said_by(v5, lambda: (v5.start(), time.sleep(0.6)))
     check("a refused token is said once", out.count("refused") == 1, out)
     ha.close()
     ha = FakeHA({"light.kitchen": "on"})
     v6 = voice.Voice(ha.base, TOKEN, "")
-    _, out = said_by(lambda: (v6.start(), time.sleep(0.6)))
+    _, out = said_by(v6, lambda: (v6.start(), time.sleep(0.6)))
     check("no voice assistant at all is said", "no voice assistant" in out, out)
     ha.close()
-    v7 = voice.Voice("http://127.0.0.1:9", TOKEN, "")
-    v7.RETRY_FIRST_S = 0.05
-    v7.RETRY_MAX_S = 0.1
-    _, out = said_by(lambda: (v7.start(), time.sleep(0.8)))
-    check("an unreachable Home Assistant is said once, however often it is tried",
-          out.count("lost Home Assistant") == 1, out)
+    # A reserved but non-listening local TCP port refuses connections
+    # deterministically, without relying on port 9 being unused.
+    with socket.socket() as refused:
+        refused.bind(("127.0.0.1", 0))
+        v7 = voice.Voice(f"http://127.0.0.1:{refused.getsockname()[1]}",
+                         TOKEN, "", " [unreachable-fixture]")
+        v7.RETRY_FIRST_S = 0.05
+        v7.RETRY_MAX_S = 0.1
+        session = v7._session
+        attempts = []
+
+        def counted_session():
+            attempts.append(1)
+            return session()
+
+        v7._session = counted_session
+        _, out = said_by(v7, lambda: (v7.start(),
+                                     settle(lambda: len(attempts) >= 4, 3)))
+        check("an unreachable Home Assistant is said once, however often it is tried",
+              len(attempts) >= 4 and out.count("lost Home Assistant") == 1,
+              f"{len(attempts)} attempts; {out}")
 
     print("the add-on's own wiring")
     import run
@@ -428,4 +496,34 @@ def browser_half(SAT):
 
 
 if __name__ == "__main__":
-    main()
+    # Production followers are deliberately process-lifetime daemon threads.
+    # Tests close the fake HA servers, but followers keep retrying and can
+    # print while CPython finalizes stdout. Interrupt only the fixture's retry
+    # sleep, after all functional assertions, and join the real workers.
+    from unittest.mock import patch
+
+    finished = threading.Event()
+
+    class FixtureClock:
+        monotonic = staticmethod(time.monotonic)
+
+        @staticmethod
+        def sleep(seconds):
+            if finished.wait(seconds):
+                raise SystemExit
+
+    with patch.object(voice, "time", FixtureClock):
+        try:
+            main()
+        finally:
+            finished.set()
+            for server in FakeHA.instances:
+                server.close()
+            workers = [t for t in threading.enumerate()
+                       if t.name == "portall-voice"]
+            deadline = time.monotonic() + 5
+            for worker in workers:
+                worker.join(max(0, deadline - time.monotonic()))
+            if any(worker.is_alive() for worker in workers):
+                raise RuntimeError("Voice fixture left a follower running")
+            print("Voice fixture: all followers stopped", flush=True)

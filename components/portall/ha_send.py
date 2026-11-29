@@ -226,6 +226,7 @@ def dither_565(picture):
 # what bounds how stale a change can be before it is even noticed; not
 # zero, because each look is a round trip into the browser.
 PUMP_MS = 8
+VIDEO_PUMP_MS = 4
 # The beat while a new page is on its way -- see the loop. Only from a
 # navigation to the first picture of it.
 NEW_PAGE_PUMP_MS = 1
@@ -3834,6 +3835,19 @@ def is_youtube_tv(url):
         return False
 
 
+def video_fast_profile(enabled, url, interval, *, awake, main, overlay, waiting):
+    """Narrow opt-in profile: TV watch routes only; never classify animation
+    or a background video on a launcher as a movie. No visual changes."""
+    if not (enabled and awake and main and not overlay and not waiting
+            and 0 < interval <= 1 / 50 and is_youtube_tv(url)):
+        return False
+    try:
+        route = urllib.parse.urlsplit(url).fragment.split("?", 1)[0]
+        return route == "/watch" or route == "watch"
+    except ValueError:
+        return False
+
+
 TV_MEDIA_INIT_TEMPLATE = r"""
 (() => {
   const inTV = () => {
@@ -5211,7 +5225,7 @@ class Screencast:
         frame, self._latest = self._latest, None
         return frame
 
-    def request(self, discard=False, eager=False):
+    def request(self, discard=False, eager=False, slots=1):
         """Let the browser produce another frame.
 
         The acknowledgement is not a formality: it is the flow control. Chromium
@@ -5273,7 +5287,8 @@ class Screencast:
             if still is not None:
                 self._latest = still
             return
-        keep = 0 if eager else self._in_flight_seen - 1
+        # Video may release two existing slots, never more than observed.
+        keep = 0 if eager else max(0, self._in_flight_seen - slots)
         give = len(self._unacked) - keep
         if give <= 0:
             return
@@ -8358,6 +8373,11 @@ def main():
         "answers a tap that opens the wrong thing",
     )
     parser.add_argument(
+        "--video-fast-capture", action="store_true",
+        help="experimental faster capture on YouTube TV watch routes at 50+ fps; "
+        "keeps the normal composition, JPEG and rectangle path",
+    )
+    parser.add_argument(
         "--youtube-tv-hd", action="store_true",
         help="experimental: give YouTube TV a browser layout of at least "
         "1920x1080, reducing captures to the panel size and mapping touches. "
@@ -9472,8 +9492,13 @@ def main():
                     # heard at the end of a wait.
                     hurry = home_pending is not None or (
                         injector is not None and injector.pressing)
+                    fast_video = video_fast_profile(
+                        args.video_fast_capture, page.url, interval,
+                        awake=awake, main=capture is main_capture,
+                        overlay=overlaid(), waiting=wall_wait is not None)
                     page.wait_for_timeout(
-                        (NEW_PAGE_PUMP_MS if hurry else PUMP_MS)
+                        (NEW_PAGE_PUMP_MS if hurry else
+                         VIDEO_PUMP_MS if fast_video else PUMP_MS)
                         if awake else SLEEP_PUMP_MS)
                     started = time.monotonic()
                     if tv_view is not None:
@@ -9706,7 +9731,13 @@ def main():
                     # nothing but a picture waiting a few milliseconds in hand.
                     lead = min(max(capture.lead * 1.5, PUMP_MS / 1000.0), limit)
                     if pending is None and started - last_send >= limit - lead:
-                        capture.request(eager=hurry or started < urgent_until)
+                        # Re-evaluate after navigation / overlay reconciliation.
+                        fast_video = video_fast_profile(
+                            args.video_fast_capture, page.url, interval,
+                            awake=awake, main=capture is main_capture,
+                            overlay=overlaid(), waiting=wall_wait is not None)
+                        capture.request(eager=hurry or started < urgent_until,
+                                        slots=2 if fast_video else 1)
 
                     if shot is not None:
                         image = compose(Image.open(io.BytesIO(shot)))
