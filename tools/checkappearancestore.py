@@ -36,7 +36,7 @@ state = {
                      "weather": {"entity": "!secret weather", "show": True},
                      "background": {"source": "http://assets.test:8080/images/ship.webp",
                                     "motion": True, "blur": "off", "dim": 0}},
-        "panels": [{"name": "salon", "advanced": {"youtube_tv_hd": True}}],
+        "panels": [{"name": "salon", "advanced": {"glide": True}}],
         "launchers": [
             {"panel": "Salon", "links": [{"name": "Own", "url": "https://own.test"}],
              "theme": "light", "clock": False, "background": "!secret salon_wall",

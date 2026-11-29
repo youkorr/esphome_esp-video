@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check opt-in routing and CDP slot accounting; benchmark local synthetic video."""
+"""Check where the film capture applies and CDP slot accounting; benchmark local synthetic video."""
+import os
 import pathlib
 import sys
 import time
@@ -13,16 +14,15 @@ from checkscreencast import Clock, Session, Page
 
 watch = "https://www.youtube.com/tv#/watch?v=fixture"
 normal = dict(awake=True, main=True, overlay=False, waiting=False)
-assert sender.video_fast_profile(True, watch, 1/60, **normal)
+assert sender.video_fast_profile(watch, 1/60, **normal)
 for url in ("http://127.0.0.1:8123/launcher", "http://ha.local/lovelace",
             "https://www.youtube.com/tv#/browse", "https://youtube.com.evil/tv#/watch?v=x",
             "https://www.youtube.com/watch?v=x", "https://www.youtube.com/tv#/search"):
-    assert not sender.video_fast_profile(True, url, 1/60, **normal), url
-assert not sender.video_fast_profile(False, watch, 1/60, **normal)
-assert not sender.video_fast_profile(True, watch, 1/30, **normal)
-assert not sender.video_fast_profile(True, watch, 0, **normal)
+    assert not sender.video_fast_profile(url, 1/60, **normal), url
+assert not sender.video_fast_profile(watch, 1/30, **normal)
+assert not sender.video_fast_profile(watch, 0, **normal)
 for key in normal:
-    assert not sender.video_fast_profile(True, watch, 1/60, **{**normal, key: not normal[key]})
+    assert not sender.video_fast_profile(watch, 1/60, **{**normal, key: not normal[key]})
 for capacity in (1, 2, 3):
     for inside in (False, True):
         clock, session = Clock(), Session(capacity, inside)
@@ -90,7 +90,9 @@ def bench(browser, slots, pump):
     finally: page.close()
 
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(args=sender.BROWSER_ARGS)
+    # $CHROMIUM names a browser of one's own, as the other checks take it.
+    browser=pw.chromium.launch(args=sender.BROWSER_ARGS,
+                               executable_path=os.environ.get("CHROMIUM") or None)
     try:
         for slots,pump in ((1,8),(2,4),(2,4),(1,8)): bench(browser,slots,pump)
     finally: browser.close()
