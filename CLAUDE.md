@@ -1802,7 +1802,7 @@ the dashboard, where it is invisible while the keys go on working.
 ahead of the `pip install` as well as the `ADD`s, so a bump refetched
 everything — at the cost of the browser download on each update.
 `present_browser()` prints the Chromium version at startup and warns below 114,
-so this is never diagnosed by guesswork again. Currently **4.69.0**.
+so this is never diagnosed by guesswork again. Currently **4.69.1**.
 
 **CORRECTED in 4.29.5: the cost was every update, and a pin removes it.**
 Asked as *"verifie addon ... si il ya pas des elements qui freine la
@@ -12626,6 +12626,8 @@ one picture that could go out.
 `request(eager=False)` now gives back all but one slot -- keep is learnt as
 the largest number of frames ever held, minus one, so a browser holding fewer
 than three cannot deadlock -- and frames of an older session are not counted.
+(**SUPERSEDED in 4.69.1**: "ever" was the deadlock -- the window is learnt per
+session now; see **A picture frozen behind a playing video**.)
 **`eager=True` gives every slot back**, and the loop asks for it while
 somebody is waiting: a press (`discard` implies it), the urgent window, a page
 arriving (`hurry`). Without it a tap cost a round trip: after a tap the
@@ -12683,6 +12685,64 @@ container, taps landing on BODY and BUTTON#bottom rather than the field,
 while the working tree passed. With the recovery switched off only the
 lost-picture case failed, so most of HEAD's failures are not the lost change.
 Worth a look if the old sender's taps ever seem misplaced on a slow machine.
+
+## A picture frozen behind a playing video: the window learnt for good -- 4.69.1
+
+**Reported from Jellyfin: *"l'image reste figée, le son fonctionne ... il faut
+redémarrer l'addon"*, and then, by the user, *"je pense savoir d'où vient le
+problème, quand l'écran se met en veille"*.** The log ruled out everything
+but the capture: `t=` advancing 2 s per 2 s, `frames=` climbing, `dropped=0`,
+`sound 50/s`, and `0.0 made/s` for as long as nobody touched -- the browser
+sending no frame at all. (`unacked 1` on that line is TCP's, not the
+screencast's.)
+
+**CORRECTED: "keep is learnt as the largest number of frames ever held, minus
+one" (4.49.0, above) was the fault.** Chromium's `page_handler.cc` (main,
+read through raw.githubusercontent.com) counts a frame in `SendScreencastFrame`
+and tags it in `ScreencastFrameEncoded` with `session_id_` as it is WHEN THE
+ENCODE ENDS. `StartScreencast` resets `frames_in_flight_` to 0 and bumps the
+session, so a frame being encoded across a stop and a start arrives as the new
+session's, was never counted in it, and its ack takes the counter to -1: that
+session's window is four. Measured on Chrome for Testing 153, frames flowing,
+stop then start: **10 of 80 new sessions sent 4 frames before their first
+ack**. A max kept forever turned that one-off into the next session's limit,
+whose real window is three: `keep` was three, all three frames were held,
+nothing was acknowledged and nothing came. A touch (eager, keep 0) freed them
+for its urgent window and the picture froze again when it closed -- exactly
+"three pictures after a wake, then none". The reproduction through the
+shipped `Screencast`, 40 restarts and wakes with a video playing: learnt 4 at
+the 12th, and every round after it gave 3 frames a second.
+
+Sleep is where it SHOWS, not where it starts: pause and resume are apart, so
+nothing is mid-encode -- measured the same way with 300 ms between the stop
+and the start, **0 of 80** -- but a wake is a new session and the window
+learnt earlier bites there. What carries the extra frame in is a stop and a
+start back to back while frames flow -- `restart()` on Chrome, which always
+stops first: the bar's strip going or coming (`set_strip`), YouTube TV's
+layout, a navigation that is not a link.
+
+- **The window is learnt again for every session** (`_on_frame`, on the first
+  frame of a newer session), starting from 1. Within a session it cannot be
+  over-learnt: what is held never exceeds what the browser may send.
+- **`SCREENCAST_STALL_S` (1 s) is a safety net**: every frame held and none
+  coming for a second, one is given back and the window taken one smaller. A
+  still page looks the same and loses nothing; it is counted as `unstuck` in
+  `--stats`, and said once in the log, only when a frame follows within
+  `MISSED_CHANGE_S` -- the proof the browser was waiting.
+
+`tools/checkscreencast.py`: its stub browser can carry one frame into a new
+session the way Chrome does, then a restart and a wake must keep their
+pictures; a window that shrinks mid-session comes back within a second; a
+still page makes nothing, counts no stall and takes at most one screenshot.
+`--browser` adds 30 restarts and wakes on the real Chrome with a video.
+Against 4.69.0 the stub cases fail five times and the browser case three
+(rounds 27-29: 3 frames each). checkmade, checkrestart, checkimmersive,
+checksaver, checkhomewall and `checklinkspeed --tap` (52-59 ms) pass. **Not
+seen on a panel.**
+
+The general lesson is the one about rulers in a new costume: a value learnt as
+a maximum is only as true as the worst moment it was measured at. Learn it
+where it can change, or let it come down.
 
 ## A camera when somebody is at the door -- 4.50.0
 
