@@ -1359,8 +1359,10 @@ So the add-on holds what it sends under `max_rate` (KiB a second, 4500 by
 default; 3000 if a video still freezes for a moment): a heavy scene goes out a little softer, and the quality climbs back
 to yours as soon as the scene gets simpler. The number of pictures a second
 does not change. A dashboard never comes near the limit, so it is never
-touched. With `stats` on, a line ends in `quality 38-50` when the limit was
-working, and says nothing about quality when it was not.
+touched. With `stats` on, every line says the quality the pictures went out
+at: the link's own (`quality 90`) when the limit was not needed, lower
+(`quality 38-50`) when it was working. Before 4.68.0 the field only appeared in
+the second case, so a link like Jellyfin that never needed it showed none.
 
 The quality does not go below 25. A scene still too heavy at 25 does not go
 over the limit either: the next picture waits the few milliseconds the link
@@ -2550,51 +2552,36 @@ arrows, OK and Back drive the television interface directly, and its Menu
 button brings the panel back to your launcher. See *A Bluetooth remote, and
 what it does inside a link* above.
 
-#### Trying HD when YouTube TV only offers 720p
+#### YouTube TV at 50 pictures a second and more
 
-Since 4.52.2, the optional **YouTube TV HD (experimental)** switch belongs to
-the screen's Advanced settings:
+Nothing to set since 4.68.0. Two things that were settings are now always on:
 
-```yaml
-panels:
-  - name: salon
-    # Keep this screen's existing host, size, rotation and touch settings.
-    advanced:
-      youtube_tv_hd: true
-```
+- **YouTube TV is drawn at 1920x1080 or more** and reduced to the screen. It
+  was the `youtube_tv_hd` setting (4.52.2). Measured on a panel with the same
+  60 fps video: 52 new pictures a second on the screen with it, 30 without,
+  because YouTube gives a 1280x800 player a 30 fps version. Every other page
+  keeps the screen's own size.
+- **On YouTube TV's watch page with a link at `fps: 50` or more, the browser
+  paints the next picture while the add-on is still sending the last one**,
+  and the add-on looks for pictures twice as often. It was the
+  `video_fast_capture` setting (4.66.0). The log says
+  `Capture: film pace, two frames ahead, for ...` when a video starts and
+  `Capture: ordinary pace` when it stops.
 
-Merge this setting into the existing screen entry, then restart the add-on.
-It gives only YouTube TV a real browser layout of at least 1920x1080, reduces
-captures to the current panel size and converts touch coordinates. Returning
-to another site restores the native layout. The panel firmware is unchanged.
+If either line is still in a screen's Advanced settings, the Supervisor warns
+about it once and ignores it; remove it when convenient.
 
-The option is off by default. Local browser fixtures verify capture dimensions,
-input, scrolling and navigation. YouTube 1080p playback with the 4.52.3 format
-checks has also been reported working on a Guition panel; availability still
-depends on YouTube and the video. This mode uses more server rendering resources
-and does not promise smoother playback. With Diagnostics `show_media` on,
-look for `decoded=1920x1080` during playback; a menu label alone is not proof
-of that resolution. Set `youtube_tv_hd: false` to return to the native layout.
+The cost is on the server: a larger page to draw for every picture of a
+YouTube TV video. With Diagnostics `show_media` on, `decoded=1920x1080` and a
+`frames` count climbing by 120 every two seconds mean a 1080p video at 60
+pictures a second.
 
-Since 4.52.3 this mode also validates the extended MIME parameters used by
-TV format queries (`width`, `height`, `framerate` and related parameters).
-Chromium normally ignores these extensions, so it can accept even impossible
-values in capability tests. The adapter rejects those values under a 1080p
-profile and leaves the codec/container decision to Chromium. It does not
-change EME or `MediaCapabilities`, or promise hardware acceleration.
-
-With `show_media` enabled, `Media: TV capabilities:` confirms installation
-and reports a bounded number of rejected probes. The real `decoded=` size
-remains the check for successful YouTube 1080p playback.
-
-Version 4.52.5 restores the 4.52.3 sender while intermittent freezes across
-links are investigated. The experimental `youtube_tv_native_view` option from
-4.52.4 has been removed; remove it from an existing Advanced entry if present.
-Keep `youtube_tv_hd: true` to retain the existing HD compatibility mode.
-Existing browser profiles and sign-ins are preserved when `keep_profile` is
-enabled. This rollback isolates recent changes and does not establish the
-cause of an outbound transport stall. Returning to the earlier frame-comparison
-algorithm also gives up the CPU savings of 4.52.4; CPU usage can increase.
+The larger layout also checks the extended format questions TV players ask
+(`width`, `height`, `framerate` and related parameters): Chromium normally
+ignores these, so it can accept impossible values in capability tests. The
+check rejects those under a 1080p profile and leaves the codec and container
+decision to Chromium. It does not change EME or `MediaCapabilities`. With
+`show_media` on, `Media: TV capabilities:` confirms it is installed.
 
 #### Why `fps: 15`, and why quality alone did not fix it
 

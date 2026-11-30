@@ -1,3 +1,13 @@
+## 4.68.0 — YouTube TV in HD and at film pace by default
+
+(4.67.0 is the number the experimental-portall-video-smooth branch already published as an image, so this release skips it.)
+
+- **YouTube TV is always drawn at 1920x1080 or more** and reduced to the screen, where it was the `youtube_tv_hd` setting. On a panel, the same 60 fps video showed 52 new pictures a second with it and 30 without: YouTube gives a 1280x800 player a 30 fps version. Other pages keep the screen's own size.
+- **On YouTube TV's watch page with a link at `fps: 50` or more, the fast capture is always on**: the browser is let two frames ahead instead of one, and the loop looks every 4 ms instead of 8. The `video_fast_capture` setting is gone. The log says `Capture: film pace, two frames ahead, for ...` when it starts and `Capture: ordinary pace` when it stops.
+- A leftover `youtube_tv_hd` or `video_fast_capture` line in Advanced is warned about once and ignored.
+- **`stats` always says the quality the pictures went out at**, not only when `max_rate` lowered it: a link sent at its own quality (Jellyfin, reported) used to show no quality at all.
+- No change to the board, the picture format or the sound.
+
 ## 4.66.0 — Experimental video capture profile
 
 - Opt-in per-panel `advanced.video_fast_capture: true`: on YouTube TV watch routes at 50+ requested FPS, pump CDP at 4 ms instead of 8 ms and release up to two observed screencast slots instead of one.

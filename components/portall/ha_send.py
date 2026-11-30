@@ -3835,10 +3835,22 @@ def is_youtube_tv(url):
         return False
 
 
-def video_fast_profile(enabled, url, interval, *, awake, main, overlay, waiting):
-    """Narrow opt-in profile: TV watch routes only; never classify animation
-    or a background video on a launcher as a movie. No visual changes."""
-    if not (enabled and awake and main and not overlay and not waiting
+def video_fast_profile(url, interval, *, awake, main, overlay, waiting):
+    """Whether this turn captures as a film: YouTube TV's watch page, at a
+    frame limit of 50 or more, on the page itself.
+
+    Then the loop pumps every VIDEO_PUMP_MS instead of PUMP_MS, and the
+    screencast is let two frames ahead instead of one, so the browser paints
+    the next picture while this one is being diffed and encoded. Measured on a
+    page that never settles, at 1280x800 and --fps 60 against a panel that
+    takes everything: one frame ahead held the browser to 30 a second whatever
+    the pump; two ahead with the faster pump gave 44-48 made and 37-43 sent.
+    It was opt-in (--video-fast-capture) until 4.68.0.
+
+    Narrow on purpose: an animation or a background video on a launcher is
+    not a film, and a link capped below 50 does not need it. No visual
+    change."""
+    if not (awake and main and not overlay and not waiting
             and 0 < interval <= 1 / 50 and is_youtube_tv(url)):
         return False
     try:
@@ -8373,17 +8385,6 @@ def main():
         "answers a tap that opens the wrong thing",
     )
     parser.add_argument(
-        "--video-fast-capture", action="store_true",
-        help="experimental faster capture on YouTube TV watch routes at 50+ fps; "
-        "keeps the normal composition, JPEG and rectangle path",
-    )
-    parser.add_argument(
-        "--youtube-tv-hd", action="store_true",
-        help="experimental: give YouTube TV a browser layout of at least "
-        "1920x1080, reducing captures to the panel size and mapping touches. "
-        "Does not force a format or alter other sites",
-    )
-    parser.add_argument(
         "--stats", action="store_true", help="print what is being sent every 5 seconds"
     )
     parser.add_argument(
@@ -8849,8 +8850,9 @@ def main():
         context.add_init_script(SPATNAV_JS)
         # Play, pause and next for whatever plays, from every remote there is.
         context.add_init_script(MEDIA_CONTROL_JS)
-        if args.youtube_tv_hd:
-            context.add_init_script(youtube_tv_media_init_js(args.show_media))
+        # YouTube TV's format checks, for the larger layout below. The script
+        # does nothing on any other page.
+        context.add_init_script(youtube_tv_media_init_js(args.show_media))
         # Which requests the page could not make. Silent on a page that works.
         watch_failed_requests(context)
         # The panel's own token first, so a panel that sets one keeps it over
@@ -8928,9 +8930,13 @@ def main():
         # One session for both: an override belongs to the session that set
         # it, so route_agents puts back what present_browser set through it.
         agent_session = context.new_cdp_session(page)
-        tv_view = (YouTubeTVView(page, page_w, page_h,
-                                 media_diagnostics=args.show_media)
-                   if args.youtube_tv_hd else None)
+        # YouTube TV drawn at 1920x1080 or more and reduced to the panel.
+        # Always, since 4.68.0, where it was the youtube_tv_hd switch: on a
+        # panel, the same 60 fps video showed 52 new pictures a second with it
+        # and 30 without -- YouTube serves a 1280x800 player a 30 fps format.
+        # Every other page keeps the panel's own layout.
+        tv_view = YouTubeTVView(page, page_w, page_h,
+                                media_diagnostics=args.show_media)
         user_agent = present_browser(
             agent_session, page, args.keyboard != "off",
             args.user_agent, launched.get("used"),
@@ -9357,6 +9363,10 @@ def main():
         from_shelf = False
         capture = Screencast(page, page_w, page_h, args.capture_quality,
                              space=tv_view)
+        # Whether the last turn captured as a film (video_fast_profile), so
+        # the log says when that starts and stops rather than leaving it to
+        # be guessed from the loop rate.
+        film = False
         tv_generation = tv_view.generation if tv_view is not None else 0
         # The panel's page's own screencast. `capture` is the saver's while
         # the screen saver shows, and this is what it goes back to.
@@ -9493,9 +9503,14 @@ def main():
                     hurry = home_pending is not None or (
                         injector is not None and injector.pressing)
                     fast_video = video_fast_profile(
-                        args.video_fast_capture, page.url, interval,
+                        page.url, interval,
                         awake=awake, main=capture is main_capture,
                         overlay=overlaid(), waiting=wall_wait is not None)
+                    if fast_video != film:
+                        film = fast_video
+                        print("Capture: film pace, two frames ahead, for "
+                              f"{page.url[:70]}" if film else
+                              "Capture: ordinary pace", flush=True)
                     page.wait_for_timeout(
                         (NEW_PAGE_PUMP_MS if hurry else
                          VIDEO_PUMP_MS if fast_video else PUMP_MS)
@@ -9733,7 +9748,7 @@ def main():
                     if pending is None and started - last_send >= limit - lead:
                         # Re-evaluate after navigation / overlay reconciliation.
                         fast_video = video_fast_profile(
-                            args.video_fast_capture, page.url, interval,
+                            page.url, interval,
                             awake=awake, main=capture is main_capture,
                             overlay=overlaid(), waiting=wall_wait is not None)
                         capture.request(eager=hurry or started < urgent_until,
@@ -10782,10 +10797,13 @@ def main():
                         # browser produced less; `lost` means the link was too
                         # busy to take it and the oldest half-second went.
                         low, high = rate.take_range()
-                        if rate.rate > 0 and low is not None \
-                                and low < send_quality:
-                            # Only when the rate actually bit: the qualities
-                            # used, so a reader can see it working and how far.
+                        if low is not None:
+                            # The qualities used, whenever a picture went out.
+                            # It used to appear only when max_rate lowered it,
+                            # so a link sent at its own quality all along --
+                            # Jellyfin, reported -- read as a field the log had
+                            # forgotten. A number under the link's quality is
+                            # max_rate at work.
                             line += (f", quality {low}" if low == high
                                      else f", quality {low}-{high}")
                         held = rate.take_held()

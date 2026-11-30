@@ -251,6 +251,11 @@ def mean(values):
     return sum(values) / len(values) if values else 0.0
 
 
+def lowered(quality, asked=80):
+    """Whether any window says the quality went below what was asked."""
+    return any(int(q.split("-")[0]) < asked for q in quality)
+
+
 port = serve({"busy.html": BUSY, "still.html": STILL})
 busy = f"http://127.0.0.1:{port}/busy.html"
 
@@ -258,7 +263,8 @@ _, free_kib, free_fps, free_q = run(busy)
 ok("the busy page with no limit sends well over 1500 KiB/s",
    mean(free_kib) > 1500 * 1.3, f"{mean(free_kib):.0f} KiB/s, "
    f"{mean(free_fps):.1f} pictures/s")
-ok("and says nothing about quality", not free_q, free_q)
+ok("and says it sent the quality asked for, 80", free_q and not lowered(free_q),
+   free_q)
 
 out, kib, fps, quality = run(busy, "--max-rate", "1500")
 ok("with --max-rate 1500 it stays near 1500 KiB/s",
@@ -267,7 +273,7 @@ ok("with --max-rate 1500 it stays near 1500 KiB/s",
 ok("at the same number of pictures a second",
    fps and mean(fps) >= 0.9 * mean(free_fps),
    f"{mean(fps):.1f} against {mean(free_fps):.1f}")
-ok("and --stats says which qualities it used", bool(quality), quality)
+ok("and --stats says which qualities it used", lowered(quality), quality)
 ok("the log says the limit is on", "Rate: at most 1500 KiB/s" in out)
 
 # The panel's report: a scene too heavy for the rate even at the lowest
@@ -283,11 +289,11 @@ ok("and --stats says pictures were held",
 _, kib, fps, quality = run(busy, "--max-rate", "1500",
                            "--page-rate", f"http://127.0.0.1:{port}/busy=0")
 ok("a link given 0 turns the limit off for itself",
-   mean(kib) > 1500 * 1.3 and not quality, f"{mean(kib):.0f} KiB/s")
+   mean(kib) > 1500 * 1.3 and not lowered(quality), f"{mean(kib):.0f} KiB/s")
 
 _, kib, fps, quality = run(f"http://127.0.0.1:{port}/still.html",
                            "--max-rate", "1500")
-ok("a page that does not move is never touched", not quality, quality)
+ok("a page that does not move is never touched", not lowered(quality), quality)
 
 print("all passed" if not fails else f"{fails} failed")
 sys.exit(1 if fails else 0)
