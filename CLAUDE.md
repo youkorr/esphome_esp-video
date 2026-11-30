@@ -12713,8 +12713,9 @@ for its urgent window and the picture froze again when it closed -- exactly
 shipped `Screencast`, 40 restarts and wakes with a video playing: learnt 4 at
 the 12th, and every round after it gave 3 frames a second.
 
-Sleep is where it SHOWS, not where it starts: pause and resume are seconds
-apart, so nothing is mid-encode, but a wake is a new session and the window
+Sleep is where it SHOWS, not where it starts: pause and resume are apart, so
+nothing is mid-encode -- measured the same way with 300 ms between the stop
+and the start, **0 of 80** -- but a wake is a new session and the window
 learnt earlier bites there. What carries the extra frame in is a stop and a
 start back to back while frames flow -- `restart()` on Chrome, which always
 stops first: the bar's strip going or coming (`set_strip`), YouTube TV's
