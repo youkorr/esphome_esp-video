@@ -253,6 +253,11 @@ NEW_PAGE_PUMP_MS = 1
 # Above the time a frame takes to arrive (13 to 40 ms measured), and short,
 # because until then the panel may be showing a moment the page has left.
 MISSED_CHANGE_S = 0.25
+# How long the screencast may send nothing while every frame it holds is kept
+# before one is given back anyway -- see Screencast.request. A still page
+# sends nothing too, and giving it a frame back costs nothing, so this is a
+# safety net: a picture that stops can stop for this long and no longer.
+SCREENCAST_STALL_S = 1.0
 # How long coming home to the launcher may wait for its wallpaper to be on
 # screen before its pictures go out anyway (see WallReady). The panel keeps
 # showing the page it is leaving meanwhile, which is the honest picture.
@@ -5168,6 +5173,13 @@ class Screencast:
         # Pages fetched as they stood because the screencast may have skipped
         # their last change, for --stats -- see request().
         self.recaptured = 0
+        # When a frame last came, or a slot was last given back after a
+        # stall; when that give-back happened, until a frame shows whether
+        # it was a stall; and how many were, for --stats -- see request().
+        self._quiet_since = None
+        self._unstick_at = None
+        self.unstuck = 0
+        self._said_unstuck = False
         # Whether this browser refuses a start on a running screencast, which
         # is only learnt by asking -- see restart().
         self._stop_first = False
@@ -5219,10 +5231,38 @@ class Screencast:
             self.lead = 0.7 * self.lead + 0.3 * (time.monotonic() - self._asked_at)
             self._asked_at = None
         self.produced += 1
+        now = time.monotonic()
+        self._quiet_since = now
+        if self._unstick_at is not None:
+            if now - self._unstick_at < MISSED_CHANGE_S:
+                # A frame came at once for the slot given back, so the browser
+                # had a picture and was waiting for that slot.
+                self.unstuck += 1
+                if not self._said_unstuck:
+                    self._said_unstuck = True
+                    print("Capture: the browser had stopped sending pictures "
+                          "while the page changed; a frame was given back "
+                          "and they flow again", flush=True)
+            self._unstick_at = None
         sid = params["sessionId"]
         if self._sid is None or sid > self._sid:
             self._sid = sid
             self._unacked.clear()
+            # The window is learnt again for every session, never carried
+            # over. Chrome tags a frame with the session current when its
+            # ENCODE finishes, not when it was counted (ScreencastFrameEncoded
+            # reads session_id_), so a frame being encoded across a stop and
+            # a start arrives as the new session's, and acknowledging it frees
+            # a slot that session never took: its window is one larger.
+            # Measured on Chrome 153, frames flowing, stop then start: 10 of
+            # 80 new sessions sent 4 frames before their first ack. Learnt as
+            # the largest ever, that one-off was kept for good, and the next
+            # session -- whose window is the real three -- had all three of
+            # its frames held: three pictures after a wake or a restart, then
+            # none, the video playing on with its sound, until a touch freed
+            # them for two seconds or the add-on was restarted.
+            self._in_flight_seen = 1
+            self._full = self._acked_while_full = False
         if sid != self._sid:
             # Sent before the screencast was started again: a picture worth
             # having, and a slot nothing can give back.
@@ -5243,10 +5283,16 @@ class Screencast:
         self._unacked.clear()
         self._asked_at = None
         self._full = self._acked_while_full = False
+        self._quiet_since = self._unstick_at = None
 
     def take_recaptured(self):
         """Pages fetched by request() since this was last asked."""
         count, self.recaptured = self.recaptured, 0
+        return count
+
+    def take_unstuck(self):
+        """Stalls the safety net in request() ended since this was asked."""
+        count, self.unstuck = self.unstuck, 0
         return count
 
     def take(self):
@@ -5319,9 +5365,26 @@ class Screencast:
         # Video may release two existing slots, never more than observed.
         keep = 0 if eager else max(0, self._in_flight_seen - slots)
         give = len(self._unacked) - keep
+        if self._quiet_since is None:
+            self._quiet_since = now
+        stalled = False
         if give <= 0:
-            return
-        if self._asked_at is None:
+            # The safety net. Every frame the browser may hold kept here and
+            # nothing coming is what a still page looks like -- and also what
+            # a window learnt too large looks like, the browser waiting for a
+            # slot that is never given back. So after SCREENCAST_STALL_S one
+            # is given back whatever the reason, and the window taken to be
+            # one smaller: a still page loses nothing by it, a stuck one gets
+            # its pictures back, and the next motion learns the window again.
+            # Not timed as an ask (lead): it is no picture anybody waited for.
+            if (not self._unacked or not self._running
+                    or now - self._quiet_since < SCREENCAST_STALL_S):
+                return
+            self._in_flight_seen = max(1, self._in_flight_seen - 1)
+            self._quiet_since = self._unstick_at = now
+            give = 1
+            stalled = True
+        if self._asked_at is None and not stalled:
             self._asked_at = now
         if self._full:
             self._acked_while_full = True
@@ -10859,6 +10922,13 @@ def main():
                             # A page's last change the browser skipped while
                             # every frame it may hold was out, fetched instead.
                             line += f", {caught} caught up"
+                        stuck = main_capture.take_unstuck() + (
+                            capture.take_unstuck()
+                            if capture is not main_capture else 0)
+                        if stuck:
+                            # Pictures that had stopped while the page moved,
+                            # started again by Screencast.request's safety net.
+                            line += f", {stuck} unstuck"
                         sound, lost = writer.take_audio()
                         if sound or lost:
                             line += (f", sound {sound / elapsed:.0f}/s"

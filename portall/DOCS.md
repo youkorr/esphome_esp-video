@@ -1538,6 +1538,16 @@ on a mid-animation picture. Now, when a picture asked for does not come, the
 page is fetched as it stands a quarter of a second later. With `stats` on, a
 line ends in `1 caught up` when that happened.
 
+**And the picture can no longer freeze behind a playing video (4.69.1).** It
+could stop changing while the video and its sound went on, until the add-on
+was restarted; a touch brought it back for two seconds only. When the browser's
+capture is stopped and started again -- the screen waking up, the bar
+appearing or going -- Chrome sometimes hands the new capture one picture too
+many, and the add-on took that as the browser's limit for good. The limit is
+now learnt again at every start, and if the browser sends nothing for a second
+while pictures are waiting, one is given back anyway. With `stats` on, a line
+ends in `1 unstuck` when that happened.
+
 ### A sharp picture once the screen is still
 
 **Icons, text and photographs were softer than the screen can show, and

@@ -1,3 +1,10 @@
+## 4.69.1 — A picture that froze while the video went on
+
+- **Fixed: the screen could stop changing while a video went on playing behind it, with its sound**, until the add-on was restarted. A touch brought the pictures back for two seconds, then it froze again. It showed most after the screen had been asleep and woke, but any page could meet it.
+- The cause was in Chrome's capture: when the capture is stopped and started again while pictures are flowing, about one time in eight Chrome hands the new capture one picture too many. The add-on took that as the browser's limit and kept it for good, so from the next start it waited for a picture Chrome would never send. Measured on Chrome 153: 10 of 80 restarts.
+- The limit is now learnt again at every start. And if the browser ever sends nothing for a second while pictures are waiting, one is given back anyway, so the picture can no longer stay stuck. With `stats` on, a line ends in `1 unstuck` when that happened.
+- No change to the board, the picture format or the sound.
+
 ## 4.69.0 — Lighter pictures for the same image
 
 - **Every picture is compressed with tables made for it** instead of the standard JPEG ones: the same pixels, 8 to 11% fewer bytes for a video frame at quality 25-30, 12 to 15% for a whole dashboard, up to 42% for a small change. Still baseline JPEG, which the ESP32-P4's decoder reads its tables from either way; nothing to change on the screen.
