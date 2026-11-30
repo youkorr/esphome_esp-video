@@ -3055,7 +3055,7 @@ or readings are added. Switch layouts in Appearance to return immediately.
 
 Portall in `main` now selects the block display API appropriate to the ESPHome version. On ESPHome 2026.11 and later, the old ColorOrder overload can draw into a software buffer without refreshing a display configured with `update_interval: never`. Rebuild the panel firmware; updating only the add-on cannot fix this.
 
-`panel_buffers: true` is optional, requires the synchronized three-buffer MIPI DSI driver, native RGB565 dimensions divisible by 16 and exclusive full-screen rendering. See the Panel Buffers documentation in the source repository. The ordinary copy path remains the default. The independent `audio_port` option remains available for either path.
+`panel_buffers: true` is optional, requires the synchronized three-buffer MIPI DSI driver, native dimensions divisible by 16 and exclusive full-screen rendering. It works in 16 or 24 bits: give the display the same value for `color_depth:` and `pixel_mode:`, or the panel stays black. See the Panel Buffers documentation in the source repository. The ordinary copy path remains the default. The independent `audio_port` option remains available for either path.
 
 
 ## Experimental per-panel kiosk mode

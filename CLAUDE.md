@@ -13583,6 +13583,30 @@ generator drops all of them. 4.69.0's entry was added to both the YAML and
 the generator by hand; the generator needs those entries before it is run
 again.
 
+## pixel_mode tells the panel; color_depth is what is sent
+
+**Reported as `pixel_mode: 24` giving a black screen on the Guition.** Read
+in ESPHome's `mipi_dsi.cpp` (stock dev and the `lvgl_9.5` fork alike) and in
+ESP-IDF 5.5.5 and 6.1.1: `pixel_mode` only appends COLMOD (0x3A, 0x77 for
+24 bits) to the init sequence, while the DPI panel is given
+`in_color_format` from `color_depth` and no `out_color_format`, which IDF
+then sets to the input format. So `color_depth: 16` with `pixel_mode: 24`
+tells the JD9365 to expect 24-bit pixels and sends it 16-bit ones. Confirmed
+by the household's own test with ESPHome's stock driver: 24/24 shows the test
+card. The real fix is `out_color_format` from `pixel_mode` in `mipi_dsi.cpp`;
+the DSI bridge has separate input and output formats and IDF allows them to
+differ. Not built.
+
+`panel_buffers` took only 16 bits, in its validator and in
+`setup_panel_buffers_()`, though the fork's direct-panel API already hands
+out 3-byte buffers. It takes either depth now, and refuses a display whose
+`pixel_mode` and `color_depth` differ. `tools/checkdirectpanel.py` runs its
+harness in both depths (`--depth24`), and putting the old 2-byte check back
+fails the 24-bit run. Validated and generated against the household's YAML.
+**Not flashed**: the 24-bit picture path has never run on a board, so red and
+blue swapped, or a scan-out starved by the extra PSRAM traffic, is what to
+look for first.
+
 ## Repository conventions
 
 - Work on branch `claude/esphome-pr-outdated-mdq36w`, then merge into `main`

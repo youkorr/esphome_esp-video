@@ -15,7 +15,7 @@ void Portall::setup_panel_buffers_() {
   const auto &panel = mipi_dsi::g_direct_panel;
   if (panel.display != this->display_ || panel.acquire == nullptr || panel.present == nullptr ||
       panel.cancel == nullptr || panel.width != this->width_ || panel.height != this->height_ ||
-      panel.bytes_per_pixel != 2 || this->bytes_per_pixel_ != 2 || this->width_ % 16 || this->height_ % 16 ||
+      panel.bytes_per_pixel != this->bytes_per_pixel_ || this->width_ % 16 || this->height_ % 16 ||
       panel.buffer_size < this->rgb_buffer_len_ || this->rotation_ != 0 || this->scaling_) {
     ESP_LOGW(TAG, "panel_buffers: no matching, aligned three-buffer panel; keeping the normal copy path");
     return;

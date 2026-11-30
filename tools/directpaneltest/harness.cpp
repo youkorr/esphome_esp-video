@@ -5,6 +5,9 @@
 
 using esphome::mipi_dsi::ScanoutBuffers;
 
+// Bytes per pixel of the panel and of Portall: 2, or 3 with --depth24.
+static int g_bpp = 2;
+
 struct DsiSimulation {
   ScanoutBuffers pool;
   void *buffers[3];
@@ -17,8 +20,8 @@ struct DsiSimulation {
 
   DsiSimulation() {
     for (void *&p : this->buffers) {
-      p = aligned_alloc(128, W * H * 2);
-      memset(p, 0, W * H * 2);
+      p = aligned_alloc(128, W * H * g_bpp);
+      memset(p, 0, W * H * g_bpp);
     }
     this->pool.init(this->buffers);
     this->target = static_cast<uint8_t *>(this->buffers[0]);
@@ -61,7 +64,7 @@ struct DsiSimulation {
     std::lock_guard<std::mutex> lock(this->mutex);
     auto *dest = this->target.load();
     for (int row = 0; row < h; row++)
-      memcpy(dest + ((y + row) * W + x) * 2, source + row * w * 2, w * 2);
+      memcpy(dest + ((y + row) * W + x) * g_bpp, source + row * w * g_bpp, w * g_bpp);
     this->events.push_back({read_seq(source), x, y, w, h});
   }
 };
@@ -84,13 +87,20 @@ static void check_ownership() {
 }
 
 int main(int argc, char **argv) {
-  const bool disabled = argc > 1 && strcmp(argv[1], "--disabled") == 0;
+  bool disabled = false;
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--disabled") == 0)
+      disabled = true;
+    else if (strcmp(argv[i], "--depth24") == 0)
+      g_bpp = 3;
+  }
+  printf("  -- %s, %d bits per pixel\n", disabled ? "normal copies" : "panel_buffers", g_bpp * 8);
   check_ownership();
   auto *sim = new DsiSimulation;
   auto *display = new FakeDisplay(W, H);
   display->on_blit_ = [sim](int x, int y, int w, int h, const uint8_t *p) { sim->blit(x, y, w, h, p); };
   mipi_dsi::g_direct_panel = {
-      display, sim, W, H, 2, W * H * 2,
+      display, sim, W, H, g_bpp, static_cast<size_t>(W * H * g_bpp),
       [](void *p, uint32_t timeout) { return static_cast<DsiSimulation *>(p)->acquire(timeout); },
       [](void *p, uint8_t *b) { return static_cast<DsiSimulation *>(p)->present(b); },
       [](void *p, uint8_t *b) {
@@ -101,6 +111,7 @@ int main(int argc, char **argv) {
   auto *panel = new portall::Portall;
   panel->set_display(display);
   panel->set_resolution(W, H);
+  panel->set_color_depth(g_bpp * 8);
   panel->set_frame_buffers(4);
   panel->set_max_frame_bytes(1024);
   panel->set_decode_buffers(2);
@@ -142,7 +153,7 @@ int main(int argc, char **argv) {
     }
     sleep_us(1000);
   }
-  std::vector<uint8_t> expected(W * H * 2, 0);
+  std::vector<uint8_t> expected(W * H * g_bpp, 0);
   bool order = true;
   {
     std::lock_guard<std::mutex> lock(sim->mutex);
@@ -153,9 +164,11 @@ int main(int argc, char **argv) {
       if (at >= sim->events.size() || sim->events[at].seq != pic.seq)
         order = false;
       at++;
+      // The fake engine repeats the picture number every 4 bytes from the
+      // start of each row, whatever the depth.
       for (int y = pic.y; y < pic.y + pic.h; y++)
-        for (int x = pic.x; x < pic.x + pic.w; x += 2)
-          memcpy(expected.data() + (y * W + x) * 2, &pic.seq, 4);
+        for (int at = 0; at < pic.w * g_bpp; at += 4)
+          memcpy(expected.data() + (y * W + pic.x) * g_bpp + at, &pic.seq, 4);
     }
     order = order && sim->events.size() == want;
     ok(order, "whole frames and rectangles reach the display in order across both tasks");

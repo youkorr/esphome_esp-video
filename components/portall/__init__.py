@@ -969,8 +969,6 @@ def _validate_panel_buffers(config):
         raise cv.Invalid("panel_buffers: needs rotation: 0 and the panel's native render size")
     if config[CONF_WIDTH] % 16 or config[CONF_HEIGHT] % 16:
         raise cv.Invalid("panel_buffers: width and height must be multiples of 16 for the JPEG DMA output")
-    if display_depth(full, config[CONF_DISPLAY_ID]) != 16:
-        raise cv.Invalid("panel_buffers: currently needs color_depth: 16 (RGB565)")
     wanted = getattr(config[CONF_DISPLAY_ID], "id", config[CONF_DISPLAY_ID])
     for block in full.get("display") or []:
         if getattr(block.get(CONF_ID), "id", None) != wanted:
@@ -997,6 +995,12 @@ def _validate_panel_buffers(config):
             problems.append("show_test_card: true")
         if block.get("byte_order", "little_endian") != "little_endian":
             problems.append(f"byte_order: {block.get('byte_order')}")
+        # pixel_mode only tells the panel what to expect; the frame buffer's
+        # depth is what is sent. Told 24 and sent 16, the panel stays black.
+        sent = str(block.get("color_depth", "16")).lower().removesuffix("bit")
+        told = str(block.get("pixel_mode", "16bit")).lower().removesuffix("bit")
+        if sent != told:
+            problems.append(f"pixel_mode: {told} with color_depth: {sent} (give both 16, or both 24)")
         if problems:
             raise cv.Invalid(
                 f"panel_buffers: display '{wanted}' must not have " + ", ".join(problems)

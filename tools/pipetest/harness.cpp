@@ -105,7 +105,7 @@ void *jpeg_alloc_decoder_mem(size_t size, const jpeg_decode_memory_alloc_cfg_t *
   return aligned_alloc(64, size);
 }
 // The "JPEG" is a picture number and a byte that says whether to fail.
-esp_err_t jpeg_decoder_process(jpeg_decoder_handle_t, const jpeg_decode_cfg_t *, const uint8_t *in, uint32_t,
+esp_err_t jpeg_decoder_process(jpeg_decoder_handle_t, const jpeg_decode_cfg_t *cfg, const uint8_t *in, uint32_t,
                                uint8_t *out, uint32_t, uint32_t *out_size) {
   const uint64_t from = now_us();
   memcpy(out, &BEING_WRITTEN, 4);
@@ -118,8 +118,11 @@ esp_err_t jpeg_decoder_process(jpeg_decoder_handle_t, const jpeg_decode_cfg_t *,
   uint16_t width, height;
   memcpy(&width, in + 6, 2);
   memcpy(&height, in + 8, 2);
-  for (size_t at = 0; at < size_t(width) * height * 2; at += 4)
+  const size_t bpp = cfg->output_format == JPEG_DECODE_OUT_FORMAT_RGB888 ? 3 : 2;
+  for (size_t at = 0; at < size_t(width) * height * bpp; at += 4)
     memcpy(out + at, in, 4);
+#else
+  (void) cfg;
 #endif
   *out_size = 4;
   return ESP_OK;

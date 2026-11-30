@@ -63,10 +63,17 @@ Add `panel_buffers: true` to the existing `portall:` block. Keep its
 Compile and flash with your own secrets. The public YAML's cleared API key
 must be replaced by your working private configuration for a full build.
 
-The initial mode requires native dimensions divisible by 16, RGB565 and no
-rotation, render scaling, LVGL, canvas, big-endian output, display writer or
-test card. Two additional native frame buffers cost about **3.91 MiB of
-PSRAM** at 800x1280, on top of Portall's existing decode buffers and queues.
+The mode requires native dimensions divisible by 16 and no rotation, render
+scaling, LVGL, canvas, big-endian output, display writer or test card. It works
+in 16 bits (`color_depth: 16`) or 24 bits (`color_depth: 24`); the display's
+`pixel_mode:` must say the same depth, because `pixel_mode` only tells the
+panel what to expect while the frame buffer's depth is what is sent, and a
+panel told 24 bits and sent 16 stays black.
+
+Two additional native frame buffers cost about **3.91 MiB of PSRAM** at
+800x1280 in 16 bits, **5.86 MiB** in 24 bits, on top of Portall's existing
+decode buffers and queues. 24 bits also adds half again to what the panel's
+scan-out reads from PSRAM, which the JPEG decoder shares.
 
 At boot expect:
 

@@ -38,7 +38,7 @@ def main():
                    f"-I{base.HERE / 'stub'}", f"-I{es}", f"-I{base.PORTALL}",
                    f"-I{base.ROOT / 'components/usb_display_tusb'}", *map(str, sources), "-o", str(binary)]
         subprocess.run(command, check=True)
-        for extra in ([], ["--disabled"]):
+        for extra in ([], ["--disabled"], ["--depth24"], ["--depth24", "--disabled"]):
             if subprocess.run([str(binary), *extra], timeout=30).returncode:
                 return 1
 
@@ -69,6 +69,19 @@ def main():
         result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
         caught = result.returncode != 0 and "ECHEC  whole frames and rectangles reach the display in order" in result.stdout
         print("  " + ("ok     " if caught else "ECHEC  ") + "the test catches a swap before the preceding rectangles finish", flush=True)
+        if not caught:
+            return 1
+
+        # Until 24-bit panel buffers were allowed, Portall turned the mode
+        # down unless both sides held 2 bytes a pixel: a 24-bit run with that
+        # check put back must find no picture decoded straight into the panel.
+        depth = "panel.bytes_per_pixel != this->bytes_per_pixel_ ||"
+        assert direct.count(depth) == 1
+        mutant.write_text(direct.replace(depth, "panel.bytes_per_pixel != 2 || this->bytes_per_pixel_ != 2 ||"))
+        subprocess.run(command, check=True)
+        result = subprocess.run([str(binary), "--depth24"], capture_output=True, text=True, timeout=30)
+        caught = result.returncode != 0 and "ECHEC  direct decode count matches the opt-in setting" in result.stdout
+        print("  " + ("ok     " if caught else "ECHEC  ") + "the test catches 24-bit panel buffers being turned down", flush=True)
         return 0 if caught else 1
 
 
