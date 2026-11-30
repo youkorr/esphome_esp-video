@@ -1802,7 +1802,7 @@ the dashboard, where it is invisible while the keys go on working.
 ahead of the `pip install` as well as the `ADD`s, so a bump refetched
 everything — at the cost of the browser download on each update.
 `present_browser()` prints the Chromium version at startup and warns below 114,
-so this is never diagnosed by guesswork again. Currently **4.62.3**.
+so this is never diagnosed by guesswork again. Currently **4.69.0**.
 
 **CORRECTED in 4.29.5: the cost was every update, and a pin removes it.**
 Asked as *"verifie addon ... si il ya pas des elements qui freine la
@@ -13550,6 +13550,38 @@ stored independently. Existing layouts and defaults are unchanged. On a plain
 background only, background_motion enables a slow gradient animation; it is
 not intended to have zero image traffic while moving. The browser regression
 check is tools/checkaurora.py. Physical-panel measurements are still needed.
+
+## Huffman tables made for each picture -- 4.69.0
+
+**Asked as a JPEG optimisation, from Espressif's side, "pour soulager les
+vidéos et images".** Read in ESP-IDF 6.1.1 first (`esp_driver_jpeg`,
+`esp_hal_jpeg/jpeg_hal.c`, `jpeg.rst`): the P4's decoder is baseline only and
+builds its decoding tables from each picture's DHT segment
+(`jpeg_hal_create_minicode_tbl`, generic over the code counts), falling back
+to the standard ones only when a picture has none. So tables computed for a
+picture decode by the same path as the standard ones -- read in source, not
+seen on a board. Every encode in the sender (rectangles, whole pictures, the
+fade, the finished picture) passes `optimize=OPTIMIZE_JPEG`; Pillow keeps it
+baseline unless `progressive` is asked for.
+
+Measured through the shipped sender against a fake panel, a page of moving
+discs at 800x1280: under `--max-rate 1500`, quality 28.5 -> 34.2 at the same
+29.6 pictures/s; at 2400, 61.7 -> 63.2. The cost is the encode: the loop
+ran 66 -> 57 Hz at 30 pictures/s, and where this 4-core container was
+already CPU-bound (`--fps 60`, 34 reached) 34.9 -> 33.5 pictures/s, twice.
+`jpeg_optimize: false` in a panel's advanced is `--no-jpeg-optimize`.
+
+`tools/checkjpegopt.py` reads the DHT segments off what a fake panel receives
+and compares the DC tables with Annex K's luminance AND chrominance ones (the
+first version knew only the luminance table and called half the standard
+pictures optimised). Against 4.68.0 four of its cases fail.
+
+**`tools/maketranslations.py` no longer reproduces the translation files.**
+main's en.yaml and fr.yaml were edited by hand for kiosk_mode, kiosk_pin,
+speedtest_key/_port, audio_port and the aurora layout text, and running the
+generator drops all of them. 4.69.0's entry was added to both the YAML and
+the generator by hand; the generator needs those entries before it is run
+again.
 
 ## Repository conventions
 

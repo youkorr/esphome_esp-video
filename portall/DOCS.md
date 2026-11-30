@@ -1597,6 +1597,29 @@ A screen whose width is not a multiple of 16 -- a Waveshare 7B drawn portrait,
 600 wide -- gets the sharp picture with the colour halved: its decoder lays a
 full-colour picture out 8 pixels off per row there.
 
+### Lighter pictures: compression tables made for each one
+
+Every JPEG carries the tables it was compressed with. Most encoders use the
+standard ones, written for no picture in particular; Portall computes a pair
+for each picture instead, so the same picture weighs less -- the screen shows
+exactly the same pixels. Measured: 8 to 11% lighter on a video frame at
+quality 25-30, 12 to 15% on a whole dashboard, 19 to 42% on a small change.
+The ESP32-P4's decoder reads the tables out of each picture either way
+(Espressif's driver builds its decoding tables from them), so the screen's
+YAML has nothing to change.
+
+Where `max_rate` holds a video back, the room it saves goes into the quality:
+on a video-like page held to 1500 KiB/s, quality 28 became 34 at the same 30
+pictures a second; at 2400 KiB/s, 62 became 63. Where nothing holds it back,
+the link simply carries less.
+
+What it costs is about two milliseconds of the add-on's computer per whole
+picture. That only shows when the machine is already at its limit: there, 60
+pictures a second asked for gave 34.9 a second before and 33.5 after. If
+`stats` shows fewer pictures a second than before, or a screen stops showing
+anything, turn **`jpeg_optimize`** off in that screen's *Advanced*. The log
+then says `JPEG: standard Huffman tables`.
+
 **Lines across the buttons and the wallpaper: 16 or 24 bits.** A screen whose
 display is drawn in 16 bits (`pixel_mode: 16`, the default) has 32 levels of
 red and blue, so a dark gradient -- a button's shading, a dimmed and blurred

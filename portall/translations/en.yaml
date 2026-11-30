@@ -130,6 +130,11 @@ configuration:
             description: 'On when empty. Half a second after the last change, the screen is sent a lossless
               picture in full colour: icons, text and photos sharp. Turn off only if the screen does not
               show it.'
+          jpeg_optimize:
+            name: 🗜️ Lighter pictures
+            description: 'On when empty. Every picture carries compression tables made for it: 8 to 15%
+              lighter, up to 40% on a small change, same picture. Turn off only if the screen stops showing
+              anything.'
   links:
     name: 🔗 3 · Shared links
     description: The tiles of the page of links, for every screen without its own (see 5).
