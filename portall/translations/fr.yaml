@@ -133,6 +133,11 @@ configuration:
             description: 'Activé si vide. Une demi-seconde après le dernier changement, l''écran reçoit
               une image sans perte, en couleurs pleines : icônes, texte et photos nets. Désactivez seulement
               si l''écran ne l''affiche pas.'
+          jpeg_optimize:
+            name: 🗜️ Images allégées
+            description: 'Activé si vide. Chaque image porte des tables de compression faites pour elle : 8 à
+              15 % plus légère, jusqu''à 40 % sur un petit changement, même image. Désactivez seulement si l''écran
+              n''affiche plus rien.'
   links:
     name: 🔗 3 · Liens communs
     description: Les tuiles de la page de liens, pour tous les écrans qui n'ont pas la leur (voir 5).

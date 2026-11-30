@@ -1,3 +1,10 @@
+## 4.69.0 — Lighter pictures for the same image
+
+- **Every picture is compressed with tables made for it** instead of the standard JPEG ones: the same pixels, 8 to 11% fewer bytes for a video frame at quality 25-30, 12 to 15% for a whole dashboard, up to 42% for a small change. Still baseline JPEG, which the ESP32-P4's decoder reads its tables from either way; nothing to change on the screen.
+- **Where `max_rate` holds a video back, the saving goes into the quality**: on a video-like page held to 1500 KiB/s, quality 28 became 34 at the same 30 pictures a second.
+- It costs about 2 ms of the add-on's computer per whole picture. On a machine already at its limit that is a few pictures a second fewer: turn **`jpeg_optimize`** off in a screen's *Advanced* to go back to the standard tables.
+- No change to the board, the picture format or the sound.
+
 ## 4.68.0 — YouTube TV in HD and at film pace by default
 
 (4.67.0 is the number the experimental-portall-video-smooth branch already published as an image, so this release skips it.)

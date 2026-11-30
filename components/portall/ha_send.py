@@ -144,6 +144,23 @@ MIN_RECT =  64
 # panel forever, because nothing would ever mark that area as changed again.
 FULL_REDRAW_SECONDS = 30.0
 
+# Huffman tables made for each picture instead of the standard ones.
+#
+# The P4's JPEG decoder builds its decoding tables from the DHT segment of
+# every picture it is given (jpeg_hal_create_minicode_tbl in ESP-IDF, read in
+# 6.1.1): the standard tables go through that same path, so a picture whose
+# tables were computed for it decodes the same way. What they save, measured
+# through Pillow on pictures shaped like what a panel is sent, 4:2:0:
+#
+#   a video at quality 25-30, 1280x800      8-11% smaller   +1-4 ms to encode
+#   a dashboard, whole, quality 80-90       12-15% smaller  +2 ms
+#   dashboard rectangles 64x64 to 256x256   42% to 19% smaller
+#
+# The small rectangles gain the most because the standard tables alone are
+# 420 bytes of every one. Under max_rate the bytes saved come back as quality
+# or as pictures that are no longer held. --no-jpeg-optimize turns it off.
+OPTIMIZE_JPEG = True
+
 # The finishing picture: once the page has shown nothing new for this long,
 # it is captured again WITHOUT loss and the whole panel is sent once more in
 # full colour at the panel's own quality. See refine_picture() in main().
@@ -4524,7 +4541,7 @@ def send_picture(endpoint, image, frame_id, transpose, panel_w, panel_h, quality
     if image.size != (panel_w, panel_h):
         image = image.resize((panel_w, panel_h))
     buffer = io.BytesIO()
-    image.save(buffer, format="JPEG", quality=quality)
+    image.save(buffer, format="JPEG", quality=quality, optimize=OPTIMIZE_JPEG)
     payload = buffer.getvalue()
     endpoint.write(build_header(panel_w, panel_h, len(payload), frame_id) + payload)
 
@@ -8264,6 +8281,14 @@ def main():
         "on it stops it",
     )
     parser.add_argument(
+        "--no-jpeg-optimize",
+        action="store_true",
+        help="send JPEGs with the standard Huffman tables instead of tables made "
+        "for each picture. The made ones are 8-15%% smaller on a whole picture "
+        "and up to 40%% on a small rectangle, and the P4's decoder reads them "
+        "from each picture; this is the way back if a board refuses them",
+    )
+    parser.add_argument(
         "--no-refine",
         action="store_true",
         help="do not send the finished picture: by default, once the page has "
@@ -8467,6 +8492,10 @@ def main():
     parser.add_argument("--kiosk-mode", action="store_true",
                         help="restrict this panel to its configured HA dashboard")
     args = parser.parse_args()
+    global OPTIMIZE_JPEG
+    OPTIMIZE_JPEG = not args.no_jpeg_optimize
+    if not OPTIMIZE_JPEG:
+        print("JPEG: standard Huffman tables (--no-jpeg-optimize)", flush=True)
     kiosk = None
     if args.kiosk_mode:
         from kiosk import Kiosk
@@ -9206,7 +9235,8 @@ def main():
                     buffer = io.BytesIO()
                     source.crop((x, y, x + w, y + h)).save(
                         buffer, format="JPEG", quality=max(1, min(95, q)),
-                        subsampling=2 if halve or w % 16 else 0)
+                        subsampling=2 if halve or w % 16 else 0,
+                        optimize=OPTIMIZE_JPEG)
                     payload = buffer.getvalue()
                     out.append((x, y, w, h, payload))
                     total += len(payload)
@@ -9809,7 +9839,8 @@ def main():
                                 blended = Image.blend(fade_from, image, share)
                                 buffer = io.BytesIO()
                                 blended.save(buffer, format="JPEG",
-                                             quality=rate.quality(send_quality))
+                                             quality=rate.quality(send_quality),
+                                             optimize=OPTIMIZE_JPEG)
                                 payload = buffer.getvalue()
                                 writer.offer([build_header(send_w, send_h,
                                                            len(payload),
@@ -9839,7 +9870,8 @@ def main():
                             refined_image.save(
                                 buffer, format="JPEG",
                                 quality=max(1, min(95, send_quality)),
-                                subsampling=0 if send_w % 16 == 0 else 2)
+                                subsampling=0 if send_w % 16 == 0 else 2,
+                                optimize=OPTIMIZE_JPEG)
                             refined_payload = buffer.getvalue()
                         if len(refined_payload) > args.refine_bytes:
                             # Finished in pieces, it may not fit whole: the
@@ -9891,7 +9923,8 @@ def main():
                             part = (image if (x, y, w, h) == (0, 0, send_w, send_h)
                                     else image.crop((x, y, x + w, y + h)))
                             part.save(
-                                buffer, format="JPEG", quality=picture_quality
+                                buffer, format="JPEG", quality=picture_quality,
+                                optimize=OPTIMIZE_JPEG,
                             )
                             payload = buffer.getvalue()
                             blobs.append(

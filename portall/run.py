@@ -2078,6 +2078,11 @@ def command_for(panel):
     # sharpening and keeps every picture it had.
     if str(panel.get("sharp", "")).strip().lower() in ("false", "no", "0"):
         argv.append("--no-refine")
+    # Huffman tables made for each picture are on unless a panel says
+    # otherwise, so this too only turns them OFF -- the way back for a board
+    # whose decoder would refuse them.
+    if str(panel.get("jpeg_optimize", "")).strip().lower() in ("false", "no", "0"):
+        argv.append("--no-jpeg-optimize")
     # Not named after the option, because it is wider than the option: it
     # opens the sender's stdin to whatever started it -- the HomeKit
     # accessory, and a link asked for by voice. `control` is not a form
