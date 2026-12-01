@@ -1,5 +1,5 @@
 name: Portall
-version: "4.69.1"
+version: "4.70.0"
 # Home Assistant identifies an add-on by its slug, so this one moving from
 # usb_display_panel to portall makes the Supervisor see a NEW add-on: options
 # are not carried over and /data starts empty, which means the browser
@@ -214,7 +214,7 @@ options:
     # and goes back to the panel's own quality everywhere else.
     # classic keeps the existing page; dashboard puts the clock, robot and
     # weather in a left column, with the app grid on the right.
-    # aurora is an optional experimental top-bar layout.
+    # aurora and nexus are optional experimental tablet layouts.
     layout: classic
     # dark or light, independently of the page's layout.
     theme: dark
@@ -501,7 +501,7 @@ schema:
       voice: str?
       keep_bar: bool?
   launcher:
-    layout: list(classic|dashboard|aurora)?
+    layout: list(classic|dashboard|aurora|nexus)?
     theme: list(dark|light)?
     columns: int(0,6)?
     align: list(left|center|right)?
@@ -573,7 +573,7 @@ schema:
           user_agent: str?
           voice: str?
           keep_bar: bool?
-      layout: list(classic|dashboard|aurora)?
+      layout: list(classic|dashboard|aurora|nexus)?
       theme: list(dark|light)?
       columns: int(0,6)?
       align: list(left|center|right)?

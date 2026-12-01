@@ -68,7 +68,8 @@ FIELDS = [
     _field("layout", "layout", "choice", "Présentation", "Layout", _options(
         ("classic", "Classique", "Classic"),
         ("dashboard", "Tableau de bord", "Dashboard"),
-        ("aurora", "Aurora (expérimental)", "Aurora (experimental)"))),
+        ("aurora", "Aurora (expérimental)", "Aurora (experimental)"),
+        ("nexus", "Nexus (expérimental)", "Nexus (experimental)"))),
     _field("theme", "layout", "choice", "Thème", "Theme", _options(
         ("dark", "Sombre", "Dark"), ("light", "Clair", "Light"))),
     _field("columns", "layout", "number", "Colonnes", "Columns", _options(

@@ -1,3 +1,10 @@
+## 4.70.0 — Nexus (experimental)
+
+- Optional fourth launcher layout, with real configured applications and entity tiles, the existing animated assistant, wallpaper and appearance preferences. Classic, Dashboard and Aurora remain selectable.
+- Launcher quick panel: appearance, network test (when configured), and shortcuts to existing actionable Home Assistant tiles. No new device permissions or Wi-Fi switching.
+- Read-only Portall Diagnostics in the authenticated add-on web UI: per-panel sender lifecycle, recent numeric streaming statistics and bounded in-memory history. Enable `debug.stats` for samples. No raw logs, credentials or URLs are retained.
+- No changes to the streaming engine, wire protocol or ESPHome firmware. Experimental; physical panel validation is required.
+
 ## 4.69.1 — A picture that froze while the video went on
 
 - **Fixed: the screen could stop changing while a video went on playing behind it, with its sound**, until the add-on was restarted. A touch brought the pictures back for two seconds, then it froze again. It showed most after the screen had been asleep and woke, but any page could meet it.

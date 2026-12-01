@@ -30,6 +30,7 @@ on:
       - "claude/**"
       - experimental-portall-speedtest
       - experimental-portall-video-fast
+      - experimental-portall-nexus
     paths:
       - "portall/**"
       - "components/portall/ha_send.py"
@@ -75,6 +76,13 @@ jobs:
         run: |
           python3 -m py_compile components/portall/ha_send.py components/portall/udisp_send.py
           python3 tools/checknetwork.py
+
+      - name: Check Nexus and diagnostics
+        run: |
+          python3 -m py_compile portall/*.py
+          python3 tools/checknexus.py
+          python3 tools/checkavatar.py
+          python3 tools/checkaurora.py
 
       - name: Read the version
         id: version

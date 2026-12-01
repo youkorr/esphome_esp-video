@@ -3122,3 +3122,8 @@ portall_speedtest:
 ```
 
 Set the same key and port in the add-on's selected panel under Advanced (`speedtest_key`, `speedtest_port`). In launcher Settings, choose Network test and tap the panel name. The configured panel host is used automatically. No arbitrary addresses are accepted from the page. No test runs automatically. Use only on a trusted LAN, never port-forward the TCP service; the key authenticates the test but is not encrypted on the wire. Remove the ESPHome component to close the listener. Keep the existing C6 firmware. Results are experimental; compare under the same application load and SDK settings.
+
+
+### Nexus (experimental)
+
+Select `launcher.layout: nexus` or Nexus in the on-screen appearance editor. Existing links, theme, wallpaper, assistant and voice settings are retained. The layout separates applications and actual configured Home Assistant tiles. Quick Control is available on launcher pages via its button or a downward swipe from the top (not in arbitrary external pages or the saver). It reuses existing entity actions and appearance settings; device-level volume, brightness and radio switches are not added in this version. The network test shortcut requires the existing speedtest configuration. Open the add-on Web UI and choose Portall Diagnostics for read-only sender statistics; set `debug.stats: true` for five-second samples. History is kept in RAM for the last 120 samples per screen, clears on sender restart, and unknown/stale data is explicitly marked. No new firmware is needed.

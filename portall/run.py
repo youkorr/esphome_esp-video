@@ -23,6 +23,7 @@ without turning the others off.
 """
 
 import json
+import diagnostics
 import hashlib
 import re
 import os
@@ -178,6 +179,7 @@ def watch_lines(name, watcher):
 
 def hand_line(name, line):
     """Give one line of a panel's sender to everything watching it."""
+    diagnostics.record(name, line)
     for watcher in list(_watchers.get(str(name)) or []):
         try:
             watcher(line)
@@ -2391,6 +2393,7 @@ def serve(panel, name, stop, remote=None):
             stop.wait(0.5)
             continue
         started = time.monotonic()
+        diagnostics.lifecycle(name, "starting")
         say(f"[{name}] starting")
         try:
             process = subprocess.Popen(
@@ -2423,6 +2426,7 @@ def serve(panel, name, stop, remote=None):
                 say(f"[{name}] {line.rstrip()}")
             hand_line(name, line)
         process.wait()
+        diagnostics.lifecycle(name, "stopped")
         if remote is not None:
             remote.set_process(None)
         with _running_lock:
@@ -2492,8 +2496,6 @@ def start_signin(panels):
         screens[name] = {"profile": profile_for(panel),
                          "browser": panel.get("browser"),
                          "locale": panel.get("locale")}
-    if not screens:
-        return None
     page = signin.SignIn(screens, hold_panel, release_panel, say)
     try:
         page.serve(port)
@@ -3237,6 +3239,7 @@ def main():
     remotes = []
     names = [str(panel.get("name") or panel.get("host") or f"panel {index}")
              for index, panel in enumerate(panels, start=1)]
+    diagnostics.configure(names)
     # Marks the screens an alert can appear on, which need a control channel.
     planned = plan_alerts(panels, names)
     every_remote = {}
