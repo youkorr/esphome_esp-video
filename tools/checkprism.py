@@ -6,6 +6,16 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"portall"))
 import appearance
 import launcher
 import prism_ui
+import base64
+import xml.etree.ElementTree as ET
+
+mime, encoded, badge = launcher.logos.PICTURES['stremio']
+assert mime == 'image/svg+xml' and not badge
+svg = ET.fromstring(base64.b64decode(encoded))
+assert svg.tag.endswith('svg') and svg.find('.//{http://www.w3.org/2000/svg}linearGradient') is not None
+for layout in ('classic','dashboard','prism'):
+    page = launcher.render([{'name':'Stremio','url':'https://example.test/stremio','icon':'stremio'}],layout=layout,settings=True)
+    assert 'data:image/svg+xml;base64,'+encoded in page, layout
 links=[{"name":"Jellyfin","url":"https://example.test/one","icon":"jellyfin","token":"SECRET"},
        {"name":"TV","url":"switch.tv"}]
 assert appearance.configured({"layout":"prism"})["layout"]=="prism"

@@ -4,7 +4,8 @@
 # Not ours, and not licensed by this file: the service marks' path data
 # is from simple-icons (CC0-1.0); MATERIAL_FOLDER_OPEN and MATERIAL_EXPLORE
 # are Google's Material Symbols (Apache-2.0); the Immich and Reolink
-# pictures are from home-assistant/brands. Every mark remains the trademark
+# pictures are from home-assistant/brands. The Stremio icon comes from
+# Stremio/stremio-brand (official artwork). Every mark remains the trademark
 # of its owner, used only to say which service a tile opens.
 # Part of Portall: https://github.com/youkorr/esphome_esp-video
 """The service logos the launcher can draw, and the words that reach them.
@@ -471,7 +472,28 @@ MATERIAL_FOLDER_OPEN = (
 MATERIAL_EXPLORE = (
     "M480-440q-17 0-28.5-11.5T440-480q0-17 11.5-28.5T480-520q17 0 28.5 11.5T520-480q0 17-11.5 28.5T480-440Zm0 360q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 31.5-156t86-127Q252-817 325-848.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 82-31.5 155T763-197.5q-54 54.5-127 86T480-80Zm0-60q142 0 241-99.5T820-480q0-142-99-241t-241-99q-141 0-240.5 99T140-480q0 141 99.5 240.5T480-140Zm0 0q-141 0-240.5-99.5T140-480q0-142 99.5-241T480-820q142 0 241 99t99 241q0 141-99 240.5T480-140Zm64-261q5-2 8.5-5.5t5.5-8.5l118-241q5-10-2.5-17.5T656-676L415-558q-5 2-8.5 5.5T401-544L283-303q-5 10 2.5 17.5T303-283l241-118Z")
 
+# Official full-color Stremio mark (source: Stremio/stremio-brand,
+# logos/SVG/stremio-logo-icon-only-fullcolor.svg, blob ecaa25f35648d9f5857d4c347103e2bfd9a1ce4b).
+# The service mark is not relicensed here. Embed the unchanged SVG as an image
+# so it needs no network and its gradient IDs cannot collide with other tiles.
+STREMIO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="124.926" height="124.927" viewBox="0 0 124.926 124.927">
+  <defs>
+    <linearGradient id="linear-gradient" x1="1" y1="1" x2="0.296" y2="0.296" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#1155d9"/>
+      <stop offset="1" stop-color="#7b5bf5"/>
+    </linearGradient>
+  </defs>
+  <g id="stremio-logo-icon-only-fullcolor" transform="translate(-295.241 -24.714)">
+    <g id="Group_2115" data-name="Group 2115" transform="translate(295.242 24.714)">
+      <rect id="Rectangle_1065" data-name="Rectangle 1065" width="88.336" height="88.336" rx="6" transform="translate(62.463 0) rotate(45)" fill="url(#linear-gradient)"/>
+      <path id="Polygon_20" data-name="Polygon 20" d="M22.236,1.1a1,1,0,0,1,1.611,0L44.912,29.739a1,1,0,0,1-.806,1.592H1.977a1,1,0,0,1-.806-1.592Z" transform="translate(84.489 39.422) rotate(90)" fill="#fff"/>
+    </g>
+  </g>
+</svg>"""
+
 PICTURE_LIST = PICTURE_LIST + (
+    ("stremio", "stremio", "image/svg+xml", False,
+     base64.b64encode(STREMIO_SVG.encode()).decode()),
     ("files", "dossier dossiers fichiers fichier folder folders files file "
               "explorateur explorer", "image/svg+xml", True,
      _app_badge("#60A5FA", "#2563EB", MATERIAL_FOLDER_OPEN)),

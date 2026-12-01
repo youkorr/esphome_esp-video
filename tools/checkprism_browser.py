@@ -69,6 +69,10 @@ with tempfile.TemporaryDirectory() as tmp:
         page.evaluate("delete window.__udispFollow")
         nav(page,"apps")
         assert visible.count()==11 and not page.locator("#av").is_visible()
+        stremio=page.locator("a.tile").filter(has_text="Stremio").locator(".icon img")
+        assert stremio.is_visible()
+        stremio.evaluate("(img)=>img.decode()")
+        assert stremio.evaluate("(img)=>img.naturalWidth > 0 && img.naturalHeight > 0")
         centered(page)
         nav(page,"assistant")
         assert visible.count()==1

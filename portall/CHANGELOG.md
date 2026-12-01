@@ -1,3 +1,7 @@
+## 4.72.2 — Stremio icon
+
+- Embed the official full-color Stremio SVG in the local icon library. `icon: stremio` now displays the purple/blue service mark in all launcher layouts, without network requests or configuration changes.
+
 ## 4.72.1 — A completely user-defined Prism home
 
 - New/reset Prism compositions have zero favorites, including the assistant and entity tiles. Newly configured links are not pinned automatically. Existing saved favorites stay intact; Studio's Empty home removes all favorites without resetting palette, sizes or colors.

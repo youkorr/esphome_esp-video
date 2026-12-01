@@ -1667,7 +1667,7 @@ picker). A whole word is accepted too and is set smaller so it stays inside its
 square.
 
 **The services you are most likely to link to have their own logo** --
-`home-assistant`, `jellyfin`, `plex`, `youtube`, `proxmox`, `unraid`,
+`home-assistant`, `jellyfin`, `plex`, `youtube`, `stremio`, `proxmox`, `unraid`,
 `truenas`, `docker`, `portainer`, `grafana`, `nextcloud` and forty more. They
 are drawn from the add-on itself as inline shapes, in the brand's own colour,
 and never fetched: Homepage pulls those from an icon repository, and a panel is
@@ -3127,3 +3127,5 @@ Set `launcher.layout: prism` (or choose Prism in Appearance). Open **Studio** on
 In Prism **Studio → Crystal**, choose Obsidian (smoked), Opal (light frosted), Spectrum (iridescent) or Amber (warm). Save retains the finish along with the tile layout. The existing wallpaper remains visible through the surfaces. With no wallpaper, Crystal uses a static layered ambient gradient. The floating rail opens home, applications, the original assistant (when enabled), Studio and settings; on narrower/portrait screens it becomes a bottom dock. Midnight, Dusk and Daylight retain their original presentation. Crystal approximates optical glass with static CSS gradients, rim masks and bounded backdrop blur; it does not simulate physical refraction. No extra permanent animation or new Home Assistant permissions.
 
 Prism 4.71.2 separates Home, Applications and Assistant. Since 4.72.1, Home starts empty: no app, entity or assistant is pinned automatically. Existing saved favorites are preserved. Studio's **Empty home** removes all favorites without altering other appearance choices; save to keep it. A configured Home Assistant link is accessible directly from the navigation rail, even when Home is empty. The assistant retains its own navigation item when enabled. In Studio select any tile and toggle **On home** to add/remove it from Home; **Border** toggles its frame. Save retains these choices. Applications shows all configured links and entity controls, and Assistant shows the original companion when enabled. The clock, date and weather always float without an enclosing card; their existing visibility, size and color options remain in Settings. Move the Prism assistant by arranging its card in Studio, rather than dragging the face out of its glass surface. Old compositions are migrated automatically.
+
+The `stremio` icon is the official full-color SVG from [Stremio's brand repository](https://github.com/Stremio/stremio-brand/blob/master/logos/SVG/stremio-logo-icon-only-fullcolor.svg), embedded locally like other carried logos. Use `icon: stremio` in a link.
