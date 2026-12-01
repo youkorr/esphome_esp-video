@@ -58,11 +58,15 @@ with tempfile.TemporaryDirectory() as tmp:
         grid=page.locator("#prism-grid")
         cells=grid.locator(".prism-cell")
         visible=grid.locator(".prism-cell:not([hidden])")
-        assert cells.count()==12 and visible.count()==5
+        assert cells.count()==12 and visible.count()==0
         assert page.locator("#quick-panel").count()==0
-        avatar_visible(page)
+        assert not page.locator("#av").is_visible()
         floating(page)
-        centered(page)
+        # Sidebar must open the real HA link even when it is not pinned.
+        page.evaluate("window.__udispFollow=(url)=>window.haFollowed=url")
+        page.locator('[data-crystal-nav="ha"]').click()
+        assert page.evaluate("window.haFollowed")==LINKS[0]["url"]
+        page.evaluate("delete window.__udispFollow")
         nav(page,"apps")
         assert visible.count()==11 and not page.locator("#av").is_visible()
         centered(page)
@@ -80,6 +84,9 @@ with tempfile.TemporaryDirectory() as tmp:
         page.locator('#prism-tools [data-color="4"]').click()
         page.locator('#prism-tools [data-toggle="frame"]').click()
         page.locator('#prism-tools [data-toggle="home"]').click()
+        cells.nth(2).locator(".prism-pick").click()
+        grid.locator('[data-key="assistant"] .prism-pick').click()
+        page.locator('#prism-tools [data-toggle="home"]').click()
         page.locator('#prism-tools [data-palette="dusk"]').click()
         with page.expect_navigation():
             page.locator("#prism-save").click()
@@ -87,8 +94,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert cells.nth(2).get_attribute("data-size")=="2x2"
         assert cells.nth(2).get_attribute("data-color")=="4"
         assert cells.nth(2).get_attribute("data-frame")=="false"
-        assert cells.nth(2).get_attribute("data-home")=="false"
-        assert visible.count()==4
+        assert cells.nth(2).get_attribute("data-home")=="true"
+        assert visible.count()==2
+        avatar_visible(page)
         nav(page,"apps")
         assert cells.nth(2).is_visible()
         assert cells.nth(2).locator("a.tile").evaluate("(e)=>getComputedStyle(e).borderColor")=="rgba(0, 0, 0, 0)"
@@ -97,6 +105,10 @@ with tempfile.TemporaryDirectory() as tmp:
         page.locator('#prism-tools [data-palette="daylight"]').click()
         page.locator("#prism-cancel").click()
         assert page.locator("body.prism-dusk").count()==1
+        page.locator("#prism-edit").click()
+        page.locator("#prism-clear-home").click()
+        page.locator("#prism-cancel").click()
+        assert visible.count()==2
         screenshots=os.environ.get("PRISM_SCREENSHOTS")
         for w,h in ((1280,800),(800,1280),(1024,600)):
             page.set_viewport_size({"width":w,"height":h})
@@ -144,6 +156,18 @@ with tempfile.TemporaryDirectory() as tmp:
         avatar_visible(page)
         if screenshots:
             page.screenshot(path=str(pathlib.Path(screenshots)/"crystal-wallpaper-1280x800.png"),full_page=True)
+        page.locator("#prism-edit").click()
+        page.locator("#prism-clear-home").click()
+        with page.expect_navigation():
+            page.locator("#prism-save").click()
+        assert visible.count()==0
+        assert page.locator("body.prism-amber").count()==1
+        nav(page,"assistant")
+        avatar_visible(page)
+        nav(page,"apps")
+        assert visible.count()==11
+        nav(page,"home")
+        assert visible.count()==0
         assert not errors,errors
         assert pathlib.Path(look+".prism.json").is_file()
         browser.close()

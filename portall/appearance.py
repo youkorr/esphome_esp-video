@@ -68,8 +68,6 @@ FIELDS = [
     _field("layout", "layout", "choice", "Présentation", "Layout", _options(
         ("classic", "Classique", "Classic"),
         ("dashboard", "Tableau de bord", "Dashboard"),
-        ("aurora", "Aurora (expérimental)", "Aurora (experimental)"),
-        ("nexus", "Nexus (expérimental)", "Nexus (experimental)"),
         ("prism", "Prism (expérimental)", "Prism (experimental)"))),
     _field("theme", "layout", "choice", "Thème", "Theme", _options(
         ("dark", "Sombre", "Dark"), ("light", "Clair", "Light"))),
@@ -161,6 +159,36 @@ def _background_valid(value, *, from_config=False):
         return False
 
 
+RETIRED_LAYOUTS = frozenset(("aurora", "nexus"))
+
+def migrate_layout(value):
+    """Only legacy values are mapped; other validation remains unchanged."""
+    if isinstance(value, str) and value.strip().lower() in RETIRED_LAYOUTS:
+        return "prism"
+    return value
+
+def migrate_saved(values):
+    if isinstance(values, dict) and "layout" in values:
+        return {**values, "layout": migrate_layout(values["layout"])}
+    return values
+
+def migrate_options(options):
+    """Change only retired layout keys in raw Supervisor options, never secrets."""
+    count = 0
+    if not isinstance(options, dict):
+        return count
+    shared = options.get("launcher")
+    entries = options.get("launchers")
+    for entry in [shared] + (entries if isinstance(entries, list) else []):
+        if not isinstance(entry, dict) or "layout" not in entry:
+            continue
+        old = entry["layout"]
+        new = migrate_layout(old)
+        if old != new:
+            entry["layout"] = new
+            count += 1
+    return count
+
 def _validated(values, complete=False, *, from_config=False):
     if not isinstance(values, dict):
         raise ValueError("appearance must be an object")
@@ -196,6 +224,7 @@ def configured(values):
     settings fall back to their factory value. New edits remain strict.
     """
     result = dict(DEFAULTS)
+    values = migrate_saved(values)
     if not isinstance(values, dict):
         return result
     for key, default in DEFAULTS.items():
@@ -245,7 +274,7 @@ class Preferences:
         if self._path is not None and not self.managed:
             try:
                 with open(self._path, encoding="utf-8") as source:
-                    self._overrides = _validated(json.load(source))
+                    self._overrides = _validated(migrate_saved(json.load(source)))
             except (OSError, UnicodeError, ValueError, TypeError):
                 self._overrides = {}
 
@@ -260,7 +289,7 @@ class Preferences:
         with self._lock:
             try:
                 with open(self._path, encoding="utf-8") as source:
-                    return _validated(json.load(source))
+                    return _validated(migrate_saved(json.load(source)))
             except (OSError, UnicodeError, ValueError, TypeError):
                 return {}
 

@@ -196,8 +196,7 @@ configuration:
         name: Présentation
         description: 'classic : la présentation habituelle. dashboard : heure, avatar et météo à gauche,
           applications à droite, icône au-dessus du nom. Pour l''essai Cinéma : thème dark, 3 colonnes,
-          taille medium et avatar activé. light reste possible. prism : grille colorée personnalisable via Studio. nexus : interface tablette expérimentale avec assistant et commandes domotiques. aurora : présentation expérimentale,
-          grandes cartes, fond anthracite et colonne domotique pour les entités configurées.
+          taille medium et avatar activé. light reste possible. prism : grille colorée personnalisable via Studio. Les anciennes valeurs aurora et nexus migrent vers prism.
           Le fond animé utilise le réglage de mouvement.'
       theme:
         name: Thème
@@ -432,8 +431,7 @@ configuration:
         name: Présentation
         description: 'classic : la présentation habituelle. dashboard : heure, avatar et météo à gauche,
           applications à droite, icône au-dessus du nom. Pour l''essai Cinéma : thème dark, 3 colonnes,
-          taille medium et avatar activé. light reste possible. prism : grille colorée personnalisable via Studio. nexus : interface tablette expérimentale avec assistant et commandes domotiques. aurora : présentation expérimentale,
-          grandes cartes, fond anthracite et colonne domotique pour les entités configurées.
+          taille medium et avatar activé. light reste possible. prism : grille colorée personnalisable via Studio. Les anciennes valeurs aurora et nexus migrent vers prism.
           Le fond animé utilise le réglage de mouvement.'
       theme:
         name: Thème
