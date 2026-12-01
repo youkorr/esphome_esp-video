@@ -3046,21 +3046,6 @@ the machine's hostname, or Home Assistant's IP and port.
 
 
 
-### Aurora (experimental)
-
-Choose Aurora in the launcher's Appearance settings. Its neutral palette,
-large app logos and top clock bar use the existing theme, wallpaper and
-motion preferences. Its base proportions support up to five app columns;
-Tiny, Small and Medium use the same tile scaling preference as the other
-layouts. Aurora does
-not tint a chosen wallpaper: blur off means no extra zoom, and dim zero
-with blur off means no filter. A link whose
-URL is a configured Home Assistant entity appears in Smart home; configured
-scene and script links appear in Scenes. These use the same real state and
-supported actions as Classic. Climate/media are read-only; no mock devices
-or readings are added. Switch layouts in Appearance to return immediately.
-
-
 ### Firmware: ESPHome 2026.11 display API and optional direct buffers
 
 Portall in `main` now selects the block display API appropriate to the ESPHome version. On ESPHome 2026.11 and later, the old ColorOrder overload can draw into a software buffer without refreshing a display configured with `update_interval: never`. Rebuild the panel firmware; updating only the add-on cannot fix this.
@@ -3124,12 +3109,13 @@ portall_speedtest:
 Set the same key and port in the add-on's selected panel under Advanced (`speedtest_key`, `speedtest_port`). In launcher Settings, choose Network test and tap the panel name. The configured panel host is used automatically. No arbitrary addresses are accepted from the page. No test runs automatically. Use only on a trusted LAN, never port-forward the TCP service; the key authenticates the test but is not encrypted on the wire. Remove the ESPHome component to close the listener. Keep the existing C6 firmware. Results are experimental; compare under the same application load and SDK settings.
 
 
-### Nexus (experimental)
+### Portall Diagnostics
 
-Select `launcher.layout: nexus` or Nexus in the on-screen appearance editor. Existing links, theme, wallpaper, assistant and voice settings are retained. The layout separates applications and actual configured Home Assistant tiles. Quick Control is exclusive to Nexus, via its navigation button or a downward swipe from the top (not in Classic, Dashboard, Aurora, external pages or the saver). It reuses existing entity actions and appearance settings; device-level volume, brightness and radio switches are not added in this version. The network test shortcut requires the existing speedtest configuration. Open the add-on Web UI and choose Portall Diagnostics for read-only sender statistics; set `debug.stats: true` for five-second samples. History is kept in RAM for the last 120 samples per screen, clears on sender restart, and unknown/stale data is explicitly marked. No new firmware is needed.
+Open the add-on Web UI and choose Portall Diagnostics for read-only sender statistics; set `debug.stats: true` for five-second samples. History is kept in RAM for the last 120 samples per screen, clears on sender restart, and unknown/stale data is explicitly marked.
 
-Nexus 4.70.1 uses one continuous application grid regardless of link groups, real configured entity tiles in the smart-home column, and the original assistant in a bottom card with its live voice state. Its navigation links to home, applications, quick controls, the configured network test and appearance. It does not create camera or Home Assistant entities. Tile size scales the contents rather than shrinking the whole grid.
+### Retired layouts (4.72.0)
 
+Classic, Dashboard and Prism are the supported layouts. Aurora and Nexus are removed; existing settings using either are mapped to Prism on startup, preserving other options. The Supervisor schema temporarily accepts the retired values to allow upgrades with old YAML. They are no longer in the on-screen appearance menu. Nexus's quick-control panel is removed; configured entity tiles and the network-test link remain available, as does Portall Diagnostics. Existing user files and saved Prism compositions are not deleted.
 
 ### Prism Studio (experimental)
 

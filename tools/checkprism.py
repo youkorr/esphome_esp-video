@@ -39,12 +39,12 @@ with tempfile.TemporaryDirectory() as tmp:
     except ValueError:
         pass
     assert store.snapshot()==value
-for layout in ("classic","dashboard","aurora","nexus","prism"):
+for layout in ("classic","dashboard","prism"):
     page=launcher.render(links,layout=layout,avatar=True,settings=True,prism_state=value)
     assert page.count('id="av"')==1,layout
     assert 'id="appearance-open"' in page
     assert ('id="prism-grid"' in page)==(layout=="prism")
-    assert ('id="quick-panel"' in page)==(layout=="nexus")
+    assert 'id="quick-panel"' not in page
     if layout=="prism":
         assert 'prism-dusk' in page and 'data-entity="switch.tv"' in page
         assert 'data-size="2x2"' in page

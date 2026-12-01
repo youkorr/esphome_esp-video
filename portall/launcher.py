@@ -28,7 +28,6 @@ wallpaper that will not load leaves the plain colour behind it, which is why it
 is allowed to be fetched at all.
 """
 import html
-import nexus_ui
 import prism_ui
 import http.server
 import json
@@ -888,122 +887,11 @@ DASHBOARD_CSS = """
  }
 """
 
-# Experimental top-bar layout. Keep the existing dashboard DOM and its real
-# entity actions, focus handling, settings and wallpaper logic. Motion is
-# explicitly opt-in and only replaces a plain background.
-AURORA_CSS = """
- /* Aurora has its own base proportions; the shared tile_size preference
-    scales the groups, just as on the other layouts. */
- body.dashboard.aurora {
-   --assistant-width: clamp(92px, 16vmin, 132px);
-   display: flex; flex-direction: column; isolation: isolate;
-   background-image: none;
-   background-color: light-dark(#e5ebef, #0c111b);
- }
- .aurora header {
-   position: relative; top: auto; height: auto; min-height: 0;
-   display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto;
-   align-items: center; gap: 8px 2.2vw;
-   padding: 2vh 3vw 1.8vh; border: 0;
-   background: transparent;
- }
- .aurora .identity { grid-column: 1; grid-row: 1;
-   justify-content: flex-start; font-size: clamp(22px, 2.4vw, 32px); }
- .aurora .identity > span::after {
-   content: 'AURORA'; display: block; font-size: 10px;
-   letter-spacing: .18em; color: var(--faint); font-weight: 500;
- }
- .aurora .when { grid-column: 1; grid-row: 2; gap: 4px; }
- .aurora .time { font-size: clamp(48px, 7.4vmin, 86px);
-   font-weight: 300; letter-spacing: -.055em; }
- .aurora .date { font-size: clamp(15px, 2.3vmin, 23px); }
- .aurora .dashboard-assistant { grid-column: 2; grid-row: 1 / 3;
-   width: var(--assistant-width); flex: none; min-height: 0; }
- .aurora .dashboard-assistant:empty { display: none; }
- .aurora .wx { grid-column: 3; grid-row: 1 / 3; align-self: center;
-   font-size: clamp(24px, 4.7vmin, 42px); gap: 8px; }
- .aurora header > .appearance-open { grid-column: 4; grid-row: 1;
-   margin: 0; align-self: center; justify-self: end; }
- .aurora main { flex: 1; padding: 2.4vh 3vw 3vh; }
- .aurora .dashboard-heading { margin-bottom: 1.5vh; }
- .aurora .dashboard-heading h1 { font-size: clamp(22px, 3.5vmin, 36px); }
- .aurora .dashboard-heading p { margin-top: 4px; }
- .aurora .aurora-content { display: grid; grid-template-columns: minmax(0, 2.35fr) minmax(200px, 1fr); gap: 2vmin; align-items: start; }
- .aurora .aurora-content.no-controls { grid-template-columns: minmax(0, 1fr); }
- .aurora .aurora-apps, .aurora .aurora-side { min-width: 0; }
- .aurora section { margin: 0 0 2vh; }
- .aurora h2 { font-size: clamp(12px, 1.9vmin, 18px); border: 0;
-   padding: 0; margin: 0 0 1.2vh; color: var(--faint); }
- .aurora .group { gap: clamp(8px, 1.5vmin, 16px); }
- .aurora a.tile {
-   min-height: clamp(132px, 24vh, 205px); border-radius: 2.5vmin;
-   border-color: light-dark(#24384e24, #ffffff18);
-   background: linear-gradient(145deg, light-dark(#ffffffc7, #ffffff0e),
-     light-dark(#ffffff75, #ffffff03)), light-dark(#f2f5f7c0, #192331d9);
-   box-shadow: inset 0 1px 0 light-dark(#ffffff, #ffffff12);
-   backdrop-filter: none; -webkit-backdrop-filter: none;
- }
- .aurora .in { padding: 10px 5px; gap: clamp(7px, 1.6vmin, 14px); }
- .aurora .icon { --side: clamp(52px, 10.5vmin, 86px); }
- .aurora .name { font-size: clamp(15px, 2.6vmin, 25px); line-height: 1.15; }
- .aurora .desc { font-size: clamp(11px, 1.8vmin, 16px); }
- .aurora .aurora-side .group { grid-template-columns: minmax(0, 1fr); }
- .aurora .aurora-side a.tile { min-height: clamp(78px, 13vh, 112px); }
- .aurora .aurora-side .in { flex-direction: row; justify-content: flex-start;
-   text-align: left; padding: 12px; gap: 12px; }
- .aurora .aurora-side .icon { --side: clamp(42px, 7vmin, 65px); }
- .aurora .aurora-side .name { font-size: clamp(16px, 2.5vmin, 24px); }
- .aurora .aurora-side .state { display: block; }
- .aurora .aurora-scenes .group { grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); }
- .aurora .aurora-scenes a.tile { min-height: 70px; }
- .aurora .aurora-scenes .in { flex-direction: row; gap: 8px; }
- .aurora .aurora-scenes .icon { --side: clamp(28px, 5vmin, 42px); }
- .aurora .aurora-scenes .name { font-size: clamp(13px, 2vmin, 18px); }
- /* The chosen picture is not tinted by Aurora. Its only effects are the
-    user's blur and brightness; the neutral palette belongs to plain mode. */
- .aurora.plain #wa {
-   background-color: light-dark(#e5ebef, #0c111b);
-   background-image: radial-gradient(ellipse at 8% 12%, light-dark(#b5d8e5, #27434c85), transparent 60%),
-     radial-gradient(ellipse at 92% 95%, light-dark(#d9c9de, #483d536b), transparent 55%);
-   background-size: 150% 150%; background-position: 25% 35%;
- }
- .aurora.plain.aurora-motion #wa {
-   animation: portall-aurora-drift 18s ease-in-out infinite alternate;
- }
- @keyframes portall-aurora-drift {
-   from { background-position: 10% 20%; }
-   to { background-position: 85% 75%; }
- }
- @media (prefers-reduced-motion: reduce) {
-   .aurora.plain.aurora-motion #wa { animation: none; }
- }
- @media (max-width: 900px) {
-   .aurora .aurora-content { grid-template-columns: minmax(0, 1fr); }
-   .aurora .aurora-side .group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-   .aurora .group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-   .aurora header { grid-template-columns: minmax(0, 1fr) auto auto; }
-   .aurora .wx { grid-column: 3; grid-row: 2; }
-   .aurora header > .appearance-open { grid-column: 3; grid-row: 1; }
- }
- @media (max-width: 520px) {
-   .aurora .group, .aurora .aurora-side .group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-   .aurora header { gap: 8px; }
-   .aurora .time { font-size: 40px; }
-   .aurora .wx { font-size: 22px; }
-   .aurora .dashboard-assistant { width: 65px; }
- }
-"""
-
 DASHBOARD_JS = """<script>
 (() => {
   const heading = document.getElementById('dashboard-title');
   if (heading) heading.textContent = 'Applications';
   document.documentElement.lang = navigator.language || 'en';
-  if (/^fr/i.test(navigator.language || '')) {
-    document.querySelectorAll('[data-aurora-label]').forEach(el => {
-      el.textContent = el.dataset.auroraLabel === 'scenes' ? 'Ambiances' : 'Domotique';
-    });
-  }
 })();
 </script>"""
 
@@ -2802,42 +2690,6 @@ def _tile(entry, dark, dashboard):
     return TILE % fields
 
 
-def _aurora_groups(groups, dark):
-    """Real configured links only, each drawn exactly once.
-
-    Preserve app groups, put live Home Assistant tiles in a side column,
-    and put explicitly configured scenes/scripts under the apps.
-    """
-    apps, controls, scenes = [], [], []
-    for name, entries in groups.items():
-        pages = []
-        for entry in entries:
-            entity = entities.entity_of(entry.get("url")) if entities else None
-            if not entity:
-                pages.append(entry)
-            elif entity.split(".")[0] in ("scene", "script"):
-                scenes.append(entry)
-            else:
-                controls.append(entry)
-        if pages:
-            heading = f"<h2>{html.escape(name)}</h2>" if name else ""
-            apps.append(f'<section>{heading}<div class="group">'
-                        + "".join(_tile(entry, dark, True) for entry in pages)
-                        + "</div></section>")
-    if scenes:
-        apps.append('<section class="aurora-scenes"><h2 data-aurora-label="scenes">'
-                    'Scenes</h2><div class="group">'
-                    + "".join(_tile(entry, dark, True) for entry in scenes)
-                    + "</div></section>")
-    aside = ('<aside class="aurora-side"><h2 data-aurora-label="controls">'
-             'Smart home</h2><div class="group">'
-             + "".join(_tile(entry, dark, True) for entry in controls)
-             + "</div></aside>") if controls else ""
-    cls = "aurora-content" + ("" if controls else " no-controls")
-    return (f'<div class="{cls}"><div class="aurora-apps">'
-            + "".join(apps) + "</div>" + aside + "</div>")
-
-
 def render(links, title="", subtitle="", theme="dark",
            color=DEFAULT_PALETTE, background="", blur="off", dim=40,
            columns=0, clock=True, weather=None,
@@ -2863,15 +2715,14 @@ def render(links, title="", subtitle="", theme="dark",
     typo rather than an attack -- and a typo that silently breaks the page a
     panel comes home to is still the worst kind of bug to chase.
     """
+    layout = appearance.migrate_layout(layout)
     prism = str(layout).lower() == "prism" and not saver
     if prism:
         prism_state = prism_ui.normalize(links, prism_state)
     prism_palette = prism_ui.palette(prism_state, theme) if prism else None
     dark = (prism_palette not in prism_ui.LIGHT_PALETTES) if prism else str(theme).lower() != "light"
     accent = PALETTES.get(str(color).lower(), PALETTES[DEFAULT_PALETTE])
-    nexus = str(layout).lower() == "nexus" and not saver
-    aurora = str(layout).lower() == "aurora" and not saver
-    dashboard = (str(layout).lower() == "dashboard" or aurora or nexus or prism) and not saver
+    dashboard = (str(layout).lower() == "dashboard" or prism) and not saver
     settings = bool(settings) and not saver
 
     addresses = _addresses(urls)
@@ -2935,11 +2786,6 @@ def render(links, title="", subtitle="", theme="dark",
         heading = f"<h2>{html.escape(name)}</h2>" if name else ""
         body.append(f'<section>{heading}<div class="group">{tiles}</div></section>')
 
-    if nexus and groups:
-        body = [nexus_ui.groups(groups, dark, _tile, entities)]
-    elif aurora and groups:
-        body = [_aurora_groups(groups, dark)]
-
     # Nought means let the panel decide, which is what a launcher shown on
     # three different shapes of screen wants: a fixed count either wastes a
     # wide one or crushes a narrow one.
@@ -2955,8 +2801,6 @@ def render(links, title="", subtitle="", theme="dark",
     if buttons:
         grid = (f"repeat({columns}, minmax(0, 26vmin))" if columns > 0
                 else "repeat(auto-fill, 26vmin)")
-    elif aurora or nexus:
-        grid = f"repeat({max(1, min(5, columns or 5))}, minmax(0, 1fr))"
     elif dashboard:
         grid = f"repeat({max(1, min(6, columns or 3))}, minmax(0, 1fr))"
 
@@ -3039,21 +2883,17 @@ def render(links, title="", subtitle="", theme="dark",
         for selector in ("main", ".group", ".time", ".date", ".wx", ".now"):
             bar_rules = bar_rules.replace(" " + selector, " .dashboard " + selector)
         ring = PALETTES.get(str(focus_color).lower(), "#72b9ff" if dark else "#075de0")
-        sheet = DASHBOARD_CSS + (AURORA_CSS if aurora else "") + bar_rules + f" .dashboard {{ --ring: {ring}; }}\n"
+        sheet = DASHBOARD_CSS + bar_rules + f" .dashboard {{ --ring: {ring}; }}\n"
     else:
         sheet = bar_rules
-    if nexus:
-        sheet += nexus_ui.CSS + nexus_ui.size_rules(tile_size)
-        if str(tile_background).lower() == "transparent":
-            sheet += " .nexus main a.tile { background:transparent; border-color:transparent; }\n"
     if prism:
         sheet += prism_ui.CSS + prism_ui.column_rules(columns)
-    if (aurora or nexus or prism) and has_wall and BLURS.get(str(blur).lower(), "0px") == "0px":
+    if prism and has_wall and BLURS.get(str(blur).lower(), "0px") == "0px":
         # The 6% overscan exists to hide blurred edges. With blur off it
         # needlessly crops and resamples the original wallpaper.
-        sheet += " .aurora .wall, .nexus .wall, .prism .wall { transform: none; }\n"
+        sheet += " .prism .wall { transform: none; }\n"
         if dim == 0:
-            sheet += " .aurora .wall, .nexus .wall, .prism .wall { filter: none; }\n"
+            sheet += " .prism .wall { filter: none; }\n"
     if saver:
         sheet += SAVER_CSS + saver_rules
     if acting:
@@ -3112,12 +2952,6 @@ def render(links, title="", subtitle="", theme="dark",
             body = [prism_ui.render(links, prism_state, dark, _tile, robot, voice,
                                     settings, theme)]
             moving.append(prism_ui.JS)
-        elif nexus:
-            if avatar:
-                body.append(nexus_ui.assistant_card(robot, voice))
-            if settings:
-                body.append(nexus_ui.navigation(bool(groups), speedtest))
-            moving.append(nexus_ui.NEXUS_JS)
         elif '<span class="wx">' in now:
             now = now.replace('<span class="wx">', assistant + '<span class="wx">', 1)
         else:
@@ -3131,9 +2965,6 @@ def render(links, title="", subtitle="", theme="dark",
     if settings:
         sheet += appearance.CSS
         moving.append(appearance.JS)
-        if nexus:
-            sheet += nexus_ui.QUICK_CSS
-            moving.append(nexus_ui.quick_html(speedtest, nexus=True))
     settings_dialog = ""
     if settings:
         fields = json.dumps(appearance.FIELDS, ensure_ascii=True).replace("<", "\\u003c")
@@ -3147,9 +2978,8 @@ def render(links, title="", subtitle="", theme="dark",
 
     return PAGE % {
         "css": sheet,
-        "page_class": ("dashboard" + (" aurora" if aurora else " nexus" if nexus else " prism prism-" + prism_palette + (" prism-crystal" if prism_palette in prism_ui.CRYSTAL else "") if prism else "")
-                       + (" plain" if not has_wall else "")
-                       + (" aurora-motion" if aurora and motion and not has_wall else "")) if dashboard else "",
+        "page_class": ("dashboard" + (" prism prism-" + prism_palette + (" prism-crystal" if prism_palette in prism_ui.CRYSTAL else "") if prism else "")
+                       + (" plain" if not has_wall else "")) if dashboard else "",
         "brand": brand,
         "main_heading": main_heading,
         "settings_button": appearance.OPEN_BUTTON if settings else "",
@@ -3281,10 +3111,6 @@ def start(links, title="", subtitle="", theme="dark",
     avatar_files = {"classic": avatar_file,
                     "dashboard": (appearance_file + ".avatar" if appearance_file
                                   else avatar_file + ".dashboard" if avatar_file else None),
-                    "aurora": (appearance_file + ".aurora-avatar" if appearance_file
-                               else avatar_file + ".aurora" if avatar_file else None),
-                    "nexus": (appearance_file + ".nexus-avatar" if appearance_file
-                              else avatar_file + ".nexus" if avatar_file else None),
                     "prism": (appearance_file + ".prism-avatar" if appearance_file
                               else avatar_file + ".prism" if avatar_file else None)}
     prism_store = prism_ui.Store(links, appearance_file + ".prism.json" if appearance_file else None)
@@ -3422,7 +3248,7 @@ def start(links, title="", subtitle="", theme="dark",
 
     # Where the avatar was last put, read once and kept in memory. A spot that
     # cannot be read is the corner it starts in -- never a reason to fail.
-    spots = {"classic": None, "dashboard": None, "aurora": None, "nexus": None, "prism": None}
+    spots = {"classic": None, "dashboard": None, "prism": None}
     for name, stored_file in avatar_files.items():
         if stored_file:
             try:

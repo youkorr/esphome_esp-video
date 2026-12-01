@@ -30,7 +30,6 @@ on:
       - "claude/**"
       - experimental-portall-speedtest
       - experimental-portall-video-fast
-      - experimental-portall-nexus
       - experimental-portall-prism
     paths:
       - "portall/**"
@@ -38,10 +37,10 @@ on:
       - "components/portall/udisp_send.py"
       - ".github/workflows/portall-image.yml"
       - "tools/checkimage.py"
-      - "tools/checknexus*.py"
+      - "tools/checkdiagnostics.py"
+      - "tools/checklayoutmigration.py"
       - "tools/checkprism*.py"
       - "tools/checkavatar.py"
-      - "tools/checkaurora.py"
       - "tools/checkdashboard.py"
   workflow_dispatch:
   # From portall-chrome.yml, with the commit that moves the version for a new
@@ -71,10 +70,7 @@ jobs:
       - run: pip install playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 pyyaml
       - run: python -m playwright install --with-deps chromium
       - run: python tools/checkavatar.py
-      - run: python tools/checkaurora.py
-      - run: python tools/checknexus_browser.py
-        env:
-          NEXUS_SCREENSHOTS: /tmp/nexus-screenshots
+      - run: python tools/checkdashboard.py
       - run: python tools/checkprism_browser.py
         env:
           PRISM_SCREENSHOTS: /tmp/prism-screenshots
@@ -83,12 +79,6 @@ jobs:
         with:
           name: prism-screenshots
           path: /tmp/prism-screenshots
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: nexus-screenshots
-          path: /tmp/nexus-screenshots
           if-no-files-found: ignore
   image:
     needs: browser-regression
@@ -115,10 +105,11 @@ jobs:
           python3 -m py_compile components/portall/ha_send.py components/portall/udisp_send.py
           python3 tools/checknetwork.py
 
-      - name: Check Nexus and diagnostics
+      - name: Check layouts, migration and diagnostics
         run: |
           python3 -m py_compile portall/*.py
-          python3 tools/checknexus.py
+          python3 tools/checkdiagnostics.py
+          python3 tools/checklayoutmigration.py
           python3 tools/checkprism.py
 
       - name: Read the version

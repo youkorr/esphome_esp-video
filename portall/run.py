@@ -2331,10 +2331,12 @@ def _show_enabled_switch():
                 f"{SUPERVISOR_API}/addons/self/info", headers=headers),
                 timeout=10) as answer:
             options = json.loads(answer.read().decode())["data"]["options"]
+        migrated = (launcher.appearance.migrate_options(options)
+                    if launcher is not None else 0)
         panels = options.get("panels") or []
         say_dropped_exceptions(panels)
         missing = [p for p in panels if isinstance(p, dict) and "enabled" not in p]
-        if not missing:
+        if not missing and not migrated:
             return False
         # Right after the name, which is where the form lists it.
         options["panels"] = [
@@ -2353,8 +2355,11 @@ def _show_enabled_switch():
             f"({err}). They are all on; add enabled: false by hand in Edit in "
             f"YAML to switch one off.")
         return False
-    say(f"Added the \"Screen in use\" switch to {len(missing)} saved screen(s), "
-        "switched on. It shows in the form under My screens from now on.")
+    if missing:
+        say(f"Added the \"Screen in use\" switch to {len(missing)} saved screen(s), "
+            "switched on. It shows in the form under My screens from now on.")
+    if migrated:
+        say(f"Migrated {migrated} retired launcher layout(s) to Prism.")
     return True
 
 
