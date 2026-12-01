@@ -37,6 +37,10 @@ on:
       - "components/portall/udisp_send.py"
       - ".github/workflows/portall-image.yml"
       - "tools/checkimage.py"
+      - "tools/checknexus*.py"
+      - "tools/checkavatar.py"
+      - "tools/checkaurora.py"
+      - "tools/checkdashboard.py"
   workflow_dispatch:
   # From portall-chrome.yml, with the commit that moves the version for a new
   # Chrome: a push made by a workflow's own token starts no workflow, so that
