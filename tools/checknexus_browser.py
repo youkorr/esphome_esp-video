@@ -27,9 +27,9 @@ with tempfile.TemporaryDirectory() as temp:
             assert page.locator("#quick-panel").is_visible()
             assert page.locator("#q-grid button").count() >= 2
             page.locator("#q-appearance").click()
-            assert page.locator("#appearance-dialog").is_visible()
+            page.locator("#appearance-dialog").wait_for(state="visible", timeout=10000)
             page.locator("#appearance-close").click()
-            assert not page.locator("#quick-panel").is_visible()
+            page.locator("#quick-panel").wait_for(state="hidden")
             assert not errors, errors
             page.close()
         browser.close()
