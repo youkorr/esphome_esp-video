@@ -90,5 +90,8 @@ def quick_html(speedtest=False):
  document.addEventListener('touchstart',e=>{const t=e.touches[0];start=e.touches.length===1&&t.clientY<20?[t.clientX,t.clientY]:null;},{passive:true});
  document.addEventListener('touchend',e=>{const t=e.changedTouches[0];if(start&&t.clientY-start[1]>65&&Math.abs(t.clientX-start[0])<45)open();start=null;},{passive:true});
  document.addEventListener('touchcancel',()=>{start=null;},{passive:true});
+ // The physical Portall sender replays many drags as wheel events.
+ let wheelSum=0, wheelAt=0;
+ document.addEventListener('wheel',e=>{if(e.clientY>24||e.deltaY>=0||Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.target.closest('#av')){wheelSum=0;return;}const now=performance.now();if(now-wheelAt>350)wheelSum=0;wheelAt=now;wheelSum-=e.deltaY;if(wheelSum>65){wheelSum=0;open();}},{passive:true});
 })();
 </script>"""

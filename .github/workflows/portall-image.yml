@@ -53,7 +53,22 @@ permissions:
   packages: write
 
 jobs:
+  browser-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 pyyaml
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/checkavatar.py
+      - run: python tools/checkaurora.py
+      - run: python tools/checknexus_browser.py
   image:
+    needs: browser-regression
     strategy:
       fail-fast: false
       matrix:
@@ -81,8 +96,6 @@ jobs:
         run: |
           python3 -m py_compile portall/*.py
           python3 tools/checknexus.py
-          python3 tools/checkavatar.py
-          python3 tools/checkaurora.py
 
       - name: Read the version
         id: version
