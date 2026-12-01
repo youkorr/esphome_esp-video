@@ -2,7 +2,7 @@
 
 - Remove decorative headings, subtitles and empty-page text across all Prism views. Retain all app names, navigation labels, assistant status and functional Studio instructions.
 - Give the dedicated Assistant view a full-size luminous sphere, static blue/violet backdrop, optical rim and projection ring around the original animated SVG. React to existing real voice states (listening, thinking, speaking) using state-based halo colors. No added idle animation loop. Home wallpaper, tile size and saved composition are unchanged; the dedicated scene temporarily uses its own backdrop and hides the header.
-- Browser tests exercise the real SVG visibility, responsive orb, actual voice-state updates and restoration of the Home header. Physical panel performance remains to be validated.
+- Map the original voice engine's surprised/thinking/happy states to the listening/thinking/speaking halo and status. Browser tests check the actual moving mouth, eye shapes, expression overlays, weather reactions, responsive orb and restoration of Home. Restore keyboard focus to the actual Settings opener when closing the appearance dialog. Physical panel performance remains to be validated.
 
 ## 4.72.4 — A clean Prism home
 

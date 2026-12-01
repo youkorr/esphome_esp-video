@@ -698,7 +698,8 @@ JS = """<script>
  const av=by('av'), v=by('prism-voice');
  if(av&&v){
    const mood=()=>{
-     const state=av.dataset.voice||'neutral';
+     const raw=av.dataset.voice||'neutral';
+     const state=({surprised:'listen',thinking:'think',happy:'speak'})[raw]||raw;
      v.textContent=v.dataset.voiceEnabled==='1'?(words[state]||words.ready):words.companion;
      av.closest('.prism-companion').dataset.voiceState=state;
    };

@@ -546,7 +546,7 @@ JS = """<script>
   }
   open.addEventListener('click', async () => {
     if (loading || dialog.open) return;
-    loading = true; previousFocus = document.activeElement;
+    loading = true; previousFocus = open;
     open.disabled = true; open.setAttribute('aria-busy', 'true'); loadError.hidden = true; error.hidden = true;
     try {
       const response = await fetch('/appearance.json', {cache: 'no-store', credentials: 'same-origin'});
@@ -570,7 +570,9 @@ JS = """<script>
     event.stopPropagation();
     if (event.key === 'Escape') {
       const picker = pickers.find(item => !item.list.hidden);
-      if (picker) { event.preventDefault(); picker.close(); picker.toggle.focus(); }
+      event.preventDefault();
+      if (picker) { picker.close(); picker.toggle.focus(); }
+      else if (!saving) dialog.close();
     }
   });
   dialog.addEventListener('cancel', event => { event.preventDefault(); if (!saving) dialog.close(); });

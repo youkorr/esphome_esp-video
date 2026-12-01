@@ -55,10 +55,40 @@ def hologram(page):
     assert page.locator("header").is_hidden()
     assert page.locator(".wall").first.is_hidden()
     assert page.locator("#av").count()==1
-    for state in ("listen","think","speak","neutral"):
-        page.evaluate("(state)=>window.portallAvatar.stand(state)",state)
+    for raw,state in (("surprised","listen"),("thinking","think"),("happy","speak"),("neutral","neutral")):
+        page.evaluate("(raw)=>window.portallAvatar.stand(raw)",raw)
         page.wait_for_function("(state)=>document.querySelector('.prism-companion').dataset.voiceState===state",arg=state)
+        if state!="neutral":
+            page.wait_for_function("(state)=>document.querySelector('#av').dataset.px===state",arg=state)
+        if state=="speak":
+            mouth=page.locator("#av .px-talk")
+            assert mouth.is_visible()
+            first=mouth.get_attribute("ry")
+            page.wait_for_function("(ry)=>document.querySelector('#av .px-talk').getAttribute('ry')!==ry",arg=first)
+        if state=="neutral":
+            page.wait_for_function("getComputedStyle(document.querySelector('#av .px-talk')).display==='none'")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+def hologram_expressions(page):
+    # Test the original face in the actual holographic view, not a second avatar.
+    av=page.locator("#av")
+    page.evaluate("window.portallAvatar.weather('');window.portallAvatar.stand('neutral');window.portallAvatar.set('neutral')")
+    eye=av.locator(".pb.l .pr")
+    page.wait_for_function("document.querySelector('#av').dataset.px==='neutral'")
+    normal=eye.evaluate("(e)=>getComputedStyle(e).d")
+    for expression in ("happy","wink","surprised","angry","sad","tired","laugh","love","dizzy","suspicious"):
+        page.evaluate("(m)=>window.portallAvatar.set(m)",expression)
+        page.wait_for_function("(m)=>document.querySelector('#av').dataset.px===m",arg=expression)
+        if expression in ("laugh","love","dizzy"):
+            assert av.locator(".px-"+expression).is_visible()
+        else:
+            assert eye.evaluate("(e)=>getComputedStyle(e).d")!=normal,expression
+    page.evaluate("window.portallAvatar.set('neutral');window.portallAvatar.weather('hot')")
+    page.wait_for_function("document.querySelector('#av').dataset.px==='hot'")
+    assert av.locator(".acc.sweat").is_visible()
+    page.evaluate("window.portallAvatar.weather('cold')")
+    assert av.locator(".acc.flake").is_visible()
+    page.evaluate("window.portallAvatar.weather('');window.portallAvatar.set('neutral')")
 
 def nav(page,name):
     page.locator('[data-crystal-nav="'+name+'"]').click()
@@ -103,6 +133,7 @@ with tempfile.TemporaryDirectory() as tmp:
         nav(page,"assistant")
         assert visible.count()==1
         hologram(page)
+        hologram_expressions(page)
         nav(page,"home")
         order=cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")
         page.locator("#prism-edit").click()
