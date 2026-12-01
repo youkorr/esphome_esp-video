@@ -1,3 +1,9 @@
+## 4.72.5 — Prism holographic assistant and clean views
+
+- Remove decorative headings, subtitles and empty-page text across all Prism views. Retain all app names, navigation labels, assistant status and functional Studio instructions.
+- Give the dedicated Assistant view a full-size luminous sphere, static blue/violet backdrop, optical rim and projection ring around the original animated SVG. React to existing real voice states (listening, thinking, speaking) using state-based halo colors. No added idle animation loop. Home wallpaper, tile size and saved composition are unchanged; the dedicated scene temporarily uses its own backdrop and hides the header.
+- Browser tests exercise the real SVG visibility, responsive orb, actual voice-state updates and restoration of the Home header. Physical panel performance remains to be validated.
+
 ## 4.72.4 — A clean Prism home
 
 - Remove the Home heading and introductory subtitle from the visible Home canvas, including their reserved space. Keep the contextual heading in Applications, Assistant and Studio. Clock, date, weather and user-selected favorites remain unchanged.
