@@ -73,16 +73,16 @@ def hologram_expressions(page):
     # Test the original face in the actual holographic view, not a second avatar.
     av=page.locator("#av")
     page.evaluate("window.portallAvatar.weather('');window.portallAvatar.stand('neutral');window.portallAvatar.set('neutral')")
-    eye=av.locator(".pb.l .pr")
+    eyes=av.locator(".pb .pr")
     page.wait_for_function("document.querySelector('#av').dataset.px==='neutral'")
-    normal=eye.evaluate("(e)=>getComputedStyle(e).d")
+    normal=eyes.evaluate_all("(els)=>els.map(e=>getComputedStyle(e).d)")
     for expression in ("happy","wink","surprised","angry","sad","tired","laugh","love","dizzy","suspicious"):
         page.evaluate("(m)=>window.portallAvatar.set(m)",expression)
         page.wait_for_function("(m)=>document.querySelector('#av').dataset.px===m",arg=expression)
         if expression in ("laugh","love","dizzy"):
             assert av.locator(".px-"+expression).is_visible()
         else:
-            assert eye.evaluate("(e)=>getComputedStyle(e).d")!=normal,expression
+            page.wait_for_function("(normal)=>Array.from(document.querySelectorAll('#av .pb .pr')).some((e,i)=>getComputedStyle(e).d!==normal[i])",arg=normal)
     page.evaluate("window.portallAvatar.set('neutral');window.portallAvatar.weather('hot')")
     page.wait_for_function("document.querySelector('#av').dataset.px==='hot'")
     assert av.locator(".acc.sweat").is_visible()
