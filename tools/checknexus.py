@@ -11,12 +11,17 @@ links = [{"name":"YouTube","url":"https://www.youtube.com/tv"}, {"name":"TV","ur
 for layout in ("classic", "dashboard", "aurora", "nexus"):
     page = launcher.render(links, layout=layout, avatar=True, settings=True, speedtest=True)
     assert page.count('id="av"') == 1, layout
-    assert 'id="quick-panel"' in page and 'id="q-network"' in page
+    assert 'id="appearance-open"' in page
     assert 'data-entity="switch.tv"' in page
     if layout == "nexus":
+        assert 'id="quick-panel"' in page and 'id="q-network"' in page
         assert 'class="dashboard nexus' in page
         assert 'nexus-side' in page
         assert 'id="nexus-assistant"' in page and 'class="nexus-nav"' in page
+    else:
+        assert 'id="quick-open"' not in page, layout
+        assert 'id="quick-panel"' not in page, layout
+        assert "wheelSum" not in page, layout
 assert 'id="quick-panel"' not in launcher.render(links, layout="nexus", saver=True, settings=True)
 diagnostics.configure(["Salon"])
 diagnostics.lifecycle("Salon","starting")
