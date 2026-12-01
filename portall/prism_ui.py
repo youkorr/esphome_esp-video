@@ -389,7 +389,7 @@ CSS += """
    backdrop-filter:none; -webkit-backdrop-filter:none;
    min-height:0; padding:4px 0; isolation:auto;
  }
- .prism-crystal header .now::before { content:none; }
+ .prism header .now::before,.prism-crystal header .now::before { content:none; }
  .prism:not(.plain) .time,.prism:not(.plain) .date,.prism:not(.plain) .wx {
    text-shadow:0 1px 5px #000b,0 0 12px #0008;
  }
