@@ -1,3 +1,9 @@
+## 4.70.1 — Nexus layout refinement (experimental)
+
+- Give Nexus its own continuous applications grid, a separate smart-home column, and a real bottom assistant card with live voice state. Keep the wallpaper visible without a dark header strip.
+- Size the content rather than zooming the entire grid; keep touch targets readable even with tiny tiles. Add functional bottom navigation for home, applications, quick controls, optional network test and appearance.
+- Preserve the original avatar, movement, voice links, themes, wallpaper and other layouts. No invented entities or camera previews.
+
 ## 4.70.0 — Nexus (experimental)
 
 - Optional fourth launcher layout, with real configured applications and entity tiles, the existing animated assistant, wallpaper and appearance preferences. Classic, Dashboard and Aurora remain selectable.
