@@ -15,7 +15,8 @@ for layout in ("classic", "dashboard", "aurora", "nexus"):
     assert 'data-entity="switch.tv"' in page
     if layout == "nexus":
         assert 'class="dashboard nexus' in page
-        assert 'aurora-side' in page
+        assert 'nexus-side' in page
+        assert 'id="nexus-assistant"' in page and 'class="nexus-nav"' in page
 assert 'id="quick-panel"' not in launcher.render(links, layout="nexus", saver=True, settings=True)
 diagnostics.configure(["Salon"])
 diagnostics.lifecycle("Salon","starting")

@@ -71,6 +71,14 @@ jobs:
       - run: python tools/checkavatar.py
       - run: python tools/checkaurora.py
       - run: python tools/checknexus_browser.py
+        env:
+          NEXUS_SCREENSHOTS: /tmp/nexus-screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nexus-screenshots
+          path: /tmp/nexus-screenshots
+          if-no-files-found: ignore
   image:
     needs: browser-regression
     strategy:

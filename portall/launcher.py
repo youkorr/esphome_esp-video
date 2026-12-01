@@ -2925,7 +2925,9 @@ def render(links, title="", subtitle="", theme="dark",
         heading = f"<h2>{html.escape(name)}</h2>" if name else ""
         body.append(f'<section>{heading}<div class="group">{tiles}</div></section>')
 
-    if (aurora or nexus) and groups:
+    if nexus and groups:
+        body = [nexus_ui.groups(groups, dark, _tile, entities)]
+    elif aurora and groups:
         body = [_aurora_groups(groups, dark)]
 
     # Nought means let the panel decide, which is what a launcher shown on
@@ -3031,7 +3033,9 @@ def render(links, title="", subtitle="", theme="dark",
     else:
         sheet = bar_rules
     if nexus:
-        sheet += nexus_ui.CSS
+        sheet += nexus_ui.CSS + nexus_ui.size_rules(tile_size)
+        if str(tile_background).lower() == "transparent":
+            sheet += " .nexus main a.tile { background:transparent; border-color:transparent; }\n"
     if (aurora or nexus) and has_wall and BLURS.get(str(blur).lower(), "0px") == "0px":
         # The 6% overscan exists to hide blurred edges. With blur off it
         # needlessly crops and resamples the original wallpaper.
@@ -3092,7 +3096,13 @@ def render(links, title="", subtitle="", theme="dark",
             sheet += (" .dashboard .brand-mark #av { position: fixed; right: auto; bottom: auto;"
                       f" width: {width}; height: {height}; "
                       + _avatar_place(avatar_at, width, height) + " }\n")
-        if '<span class="wx">' in now:
+        if nexus:
+            if avatar:
+                body.append(nexus_ui.assistant_card(robot, voice))
+            if settings:
+                body.append(nexus_ui.navigation(bool(groups), speedtest))
+            moving.append(nexus_ui.NEXUS_JS)
+        elif '<span class="wx">' in now:
             now = now.replace('<span class="wx">', assistant + '<span class="wx">', 1)
         else:
             now += assistant
@@ -3104,7 +3114,7 @@ def render(links, title="", subtitle="", theme="dark",
         moving.append(DASHBOARD_JS)
     if settings:
         sheet += appearance.CSS + nexus_ui.QUICK_CSS
-        moving.append(appearance.JS + nexus_ui.quick_html(speedtest))
+        moving.append(appearance.JS + nexus_ui.quick_html(speedtest, nexus=nexus))
     settings_dialog = ""
     if settings:
         fields = json.dumps(appearance.FIELDS, ensure_ascii=True).replace("<", "\\u003c")
