@@ -1,3 +1,17 @@
+## 4.71.1 — Prism Crystal (experimental)
+
+- Four additional translucent Prism finishes: Obsidian, Opal, Spectrum and Amber. Static chromatic rims, optical edge highlights, restrained backdrop blur and a layered ambient background when no wallpaper is set.
+- Floating navigation rail on landscape screens, bottom dock on portrait/narrow screens. Real home, applications, assistant, Studio and appearance actions; no duplicate Quick Control.
+- Retain all Prism tile formats, per-tile colors, composition persistence and the original three solid palettes. No live distortion animation or streaming/firmware changes.
+- Browser tests cover all seven palettes, responsive rail, save/cancel and a real wallpaper fixture. Physical-panel performance still needs validation.
+
+## 4.71.0 — Prism Studio (experimental)
+
+- Optional fifth launcher with a colorful, responsive bento grid. Three static palettes (Midnight, Dusk, Daylight), individual tile colors, four tile sizes and touch-friendly swap/move controls. Auto palette follows the existing light/dark setting.
+- Studio previews edits in the real page; Save persists a validated composition atomically in the add-on data directory. Cancel restores the original composition; new configured links appear automatically. Individual launchers keep their own composition; shared launchers share it.
+- The original animated avatar is a movable card, with live voice state when configured. Real configured links and Home Assistant entity actions are reused; no fake controls or media previews. Existing appearance settings and Nexus-only Quick Control remain available.
+- No changes to the sender, protocol or ESPHome firmware. Browser and physical-panel validation are required.
+
 ## 4.70.2 — Nexus-only quick controls
 
 - Keep Quick Control exclusively in Nexus, in its bottom navigation and top-edge gesture. Classic, Dashboard and Aurora retain their original appearance settings button, with no quick-control button, dialog or gesture listener.

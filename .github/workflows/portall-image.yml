@@ -31,6 +31,7 @@ on:
       - experimental-portall-speedtest
       - experimental-portall-video-fast
       - experimental-portall-nexus
+      - experimental-portall-prism
     paths:
       - "portall/**"
       - "components/portall/ha_send.py"
@@ -38,6 +39,7 @@ on:
       - ".github/workflows/portall-image.yml"
       - "tools/checkimage.py"
       - "tools/checknexus*.py"
+      - "tools/checkprism*.py"
       - "tools/checkavatar.py"
       - "tools/checkaurora.py"
       - "tools/checkdashboard.py"
@@ -73,6 +75,15 @@ jobs:
       - run: python tools/checknexus_browser.py
         env:
           NEXUS_SCREENSHOTS: /tmp/nexus-screenshots
+      - run: python tools/checkprism_browser.py
+        env:
+          PRISM_SCREENSHOTS: /tmp/prism-screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prism-screenshots
+          path: /tmp/prism-screenshots
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -108,6 +119,7 @@ jobs:
         run: |
           python3 -m py_compile portall/*.py
           python3 tools/checknexus.py
+          python3 tools/checkprism.py
 
       - name: Read the version
         id: version

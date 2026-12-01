@@ -29,6 +29,7 @@ is allowed to be fetched at all.
 """
 import html
 import nexus_ui
+import prism_ui
 import http.server
 import json
 import math
@@ -2845,7 +2846,7 @@ def render(links, title="", subtitle="", theme="dark",
            tile_background="solid", tile_size=DEFAULT_SIZE,
            tile_text_color=FOLLOW_THEME, status=False,
            saver=False, saver_date=True, saver_clock=True, look=None,
-           layout="classic", settings=False, speedtest=False):
+           layout="classic", settings=False, speedtest=False, prism_state=None):
     """The page, as one string.
 
     `saver` draws the screen saver instead of the page of links: the
@@ -2857,11 +2858,15 @@ def render(links, title="", subtitle="", theme="dark",
     typo rather than an attack -- and a typo that silently breaks the page a
     panel comes home to is still the worst kind of bug to chase.
     """
-    dark = str(theme).lower() != "light"
+    prism = str(layout).lower() == "prism" and not saver
+    if prism:
+        prism_state = prism_ui.normalize(links, prism_state)
+    prism_palette = prism_ui.palette(prism_state, theme) if prism else None
+    dark = (prism_palette not in prism_ui.LIGHT_PALETTES) if prism else str(theme).lower() != "light"
     accent = PALETTES.get(str(color).lower(), PALETTES[DEFAULT_PALETTE])
     nexus = str(layout).lower() == "nexus" and not saver
     aurora = str(layout).lower() == "aurora" and not saver
-    dashboard = (str(layout).lower() == "dashboard" or aurora or nexus) and not saver
+    dashboard = (str(layout).lower() == "dashboard" or aurora or nexus or prism) and not saver
     settings = bool(settings) and not saver
 
     addresses = _addresses(urls)
@@ -2920,7 +2925,7 @@ def render(links, title="", subtitle="", theme="dark",
         groups.setdefault(str(link.get("group") or "").strip(), []).append(link)
 
     body = []
-    for name, entries in ({} if saver else groups).items():
+    for name, entries in ({} if saver or prism else groups).items():
         tiles = "".join(_tile(entry, dark, dashboard) for entry in entries)
         heading = f"<h2>{html.escape(name)}</h2>" if name else ""
         body.append(f'<section>{heading}<div class="group">{tiles}</div></section>')
@@ -3036,12 +3041,14 @@ def render(links, title="", subtitle="", theme="dark",
         sheet += nexus_ui.CSS + nexus_ui.size_rules(tile_size)
         if str(tile_background).lower() == "transparent":
             sheet += " .nexus main a.tile { background:transparent; border-color:transparent; }\n"
-    if (aurora or nexus) and has_wall and BLURS.get(str(blur).lower(), "0px") == "0px":
+    if prism:
+        sheet += prism_ui.CSS + prism_ui.column_rules(columns)
+    if (aurora or nexus or prism) and has_wall and BLURS.get(str(blur).lower(), "0px") == "0px":
         # The 6% overscan exists to hide blurred edges. With blur off it
         # needlessly crops and resamples the original wallpaper.
-        sheet += " .aurora .wall, .nexus .wall { transform: none; }\n"
+        sheet += " .aurora .wall, .nexus .wall, .prism .wall { transform: none; }\n"
         if dim == 0:
-            sheet += " .aurora .wall, .nexus .wall { filter: none; }\n"
+            sheet += " .aurora .wall, .nexus .wall, .prism .wall { filter: none; }\n"
     if saver:
         sheet += SAVER_CSS + saver_rules
     if acting:
@@ -3096,7 +3103,11 @@ def render(links, title="", subtitle="", theme="dark",
             sheet += (" .dashboard .brand-mark #av { position: fixed; right: auto; bottom: auto;"
                       f" width: {width}; height: {height}; "
                       + _avatar_place(avatar_at, width, height) + " }\n")
-        if nexus:
+        if prism:
+            body = [prism_ui.render(links, prism_state, dark, _tile, robot, voice,
+                                    settings, theme)]
+            moving.append(prism_ui.JS)
+        elif nexus:
             if avatar:
                 body.append(nexus_ui.assistant_card(robot, voice))
             if settings:
@@ -3131,7 +3142,7 @@ def render(links, title="", subtitle="", theme="dark",
 
     return PAGE % {
         "css": sheet,
-        "page_class": ("dashboard" + (" aurora" if aurora else " nexus" if nexus else "")
+        "page_class": ("dashboard" + (" aurora" if aurora else " nexus" if nexus else " prism prism-" + prism_palette + (" prism-crystal" if prism_palette in prism_ui.CRYSTAL else "") if prism else "")
                        + (" plain" if not has_wall else "")
                        + (" aurora-motion" if aurora and motion and not has_wall else "")) if dashboard else "",
         "brand": brand,
@@ -3268,7 +3279,10 @@ def start(links, title="", subtitle="", theme="dark",
                     "aurora": (appearance_file + ".aurora-avatar" if appearance_file
                                else avatar_file + ".aurora" if avatar_file else None),
                     "nexus": (appearance_file + ".nexus-avatar" if appearance_file
-                              else avatar_file + ".nexus" if avatar_file else None)}
+                              else avatar_file + ".nexus" if avatar_file else None),
+                    "prism": (appearance_file + ".prism-avatar" if appearance_file
+                              else avatar_file + ".prism" if avatar_file else None)}
+    prism_store = prism_ui.Store(links, appearance_file + ".prism.json" if appearance_file else None)
     kind = where = files = picture = addresses = None
     mime, mirrored = "application/octet-stream", False
     initial_look = preferences.snapshot()
@@ -3403,7 +3417,7 @@ def start(links, title="", subtitle="", theme="dark",
 
     # Where the avatar was last put, read once and kept in memory. A spot that
     # cannot be read is the corner it starts in -- never a reason to fail.
-    spots = {"classic": None, "dashboard": None, "aurora": None, "nexus": None}
+    spots = {"classic": None, "dashboard": None, "aurora": None, "nexus": None, "prism": None}
     for name, stored_file in avatar_files.items():
         if stored_file:
             try:
@@ -3422,8 +3436,10 @@ def start(links, title="", subtitle="", theme="dark",
         # The avatar's spot is part of the page: a panel coming home finds
         # the face where it was left, drawn there from the first frame rather
         # than jumping there after a script has run.
+        composition = prism_store.snapshot() if look_preferences["layout"] == "prism" and not saver else None
         key = (weather_block(state) if state else None, spot,
-               wall_rev["n"], json.dumps(look_preferences, sort_keys=True))
+               wall_rev["n"], json.dumps(look_preferences, sort_keys=True),
+               json.dumps(composition, sort_keys=True))
         which = "saver" if saver else "page"
         held = cache.get(which)
         if held is None or held[0] != key:
@@ -3455,7 +3471,7 @@ def start(links, title="", subtitle="", theme="dark",
                 status=status is not None,
                 saver=saver, saver_date=saver_date, saver_clock=saver_clock,
                 look=saver_layout, layout=look_preferences["layout"], settings=True,
-                speedtest=tester is not None).encode()
+                speedtest=tester is not None, prism_state=composition).encode()
             held = cache[which] = (key, body)
         return held[1]
 
@@ -3821,6 +3837,35 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(404)
 
         def do_POST(self):
+            if self.path == prism_ui.PATH:
+                expected = f"127.0.0.1:{self.server.server_address[1]}"
+                if (self.headers.get("Host") != expected or
+                        self.headers.get("Origin") != "http://" + expected):
+                    self.send_error(403)
+                    return
+                if self.headers.get_content_type() != "application/json":
+                    self.send_error(415)
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < length <= 65536:
+                        self.send_error(413)
+                        return
+                    requested = json.loads(self.rfile.read(length))
+                    with look_lock:
+                        if preferences.snapshot()["layout"] != "prism":
+                            self.send_error(403)
+                            return
+                        result = prism_store.save(requested)
+                        cache.clear()
+                except (ValueError, TypeError, UnicodeError):
+                    self.send_error(400, "Invalid Prism composition")
+                    return
+                except OSError:
+                    self.send_error(500, "Could not save Prism composition")
+                    return
+                self._reply(json.dumps(result).encode(), "application/json")
+                return
             if self.path == "/network-test":
                 expected = f"127.0.0.1:{self.server.server_address[1]}"
                 if tester is None or self.headers.get("Host") != expected or self.headers.get("Origin") != "http://" + expected:
