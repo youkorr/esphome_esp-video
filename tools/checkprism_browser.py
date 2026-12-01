@@ -50,6 +50,7 @@ def single_navigation(page):
 def nav(page,name):
     page.locator('[data-crystal-nav="'+name+'"]').click()
     assert page.locator('[data-crystal-nav="'+name+'"]').get_attribute("aria-current")=="page"
+    assert page.locator("#prism-head").is_visible() == (name!="home")
 
 with tempfile.TemporaryDirectory() as tmp:
     look=str(pathlib.Path(tmp)/"look.json")
@@ -66,6 +67,8 @@ with tempfile.TemporaryDirectory() as tmp:
         cells=grid.locator(".prism-cell")
         visible=grid.locator(".prism-cell:not([hidden])")
         assert cells.count()==12 and visible.count()==0
+        assert not page.locator("#prism-head").is_visible()
+        assert page.locator("#prism-head").evaluate("(el)=>el.getBoundingClientRect().height")==0
         single_navigation(page)
         assert page.locator("#quick-panel").count()==0
         assert not page.locator("#av").is_visible()
@@ -90,6 +93,7 @@ with tempfile.TemporaryDirectory() as tmp:
         page.locator("#prism-edit").click()
         assert visible.count()==12
         assert page.locator('#prism-edit').get_attribute('aria-expanded')=='true'
+        assert page.locator('#prism-head').is_visible()
         cells.nth(1).locator(".prism-pick").click()
         cells.nth(2).locator(".prism-pick").click()
         assert cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")[1:3]==order[1:3][::-1]
@@ -135,6 +139,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert page.locator("body.prism-crystal").count()==int(crystal)
                 assert page.locator("#crystal-rail").is_visible()
                 single_navigation(page)
+                assert not page.locator("#prism-head").is_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 floating(page)
                 avatar_visible(page)

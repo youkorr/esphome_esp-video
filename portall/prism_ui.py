@@ -164,6 +164,7 @@ CSS = """
  .prism main { padding:8px 3vw 24px;min-width:0; flex:1; }
  .prism .dashboard-heading { display:none; }
  .prism #prism-head { display:flex; align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px; }
+ .prism #prism-head[hidden] { display:none !important; }
  .prism #prism-head h2 { font-size:clamp(18px,2.8vmin,26px); text-transform:none; letter-spacing:-.02em;color:var(--ink);margin:0;border:0;padding:0; }
  .prism #prism-head p { margin:2px 0 0;color:var(--faint);font-size:clamp(12px,1.8vmin,16px); }
  .prism #prism-grid { display:grid;grid-template-columns:repeat(var(--prism-cols),minmax(0,1fr));
@@ -549,7 +550,7 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
     data = {"current":state,"default":defaults(links),"theme":theme,"ha":ha_key}
     encoded = json.dumps(data,ensure_ascii=True).replace("<","\\u003c")
     toolbar = EDITOR if settings else ""
-    return ('<div id="prism-head"><div><h2 data-prism-text="home">Your space</h2>'
+    return ('<div id="prism-head" hidden><div><h2 data-prism-text="home">Your space</h2>'
             '<p data-prism-text="subtitle">Make it yours.</p></div>'
             +'</div>'+toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
             +'<p id="prism-empty" hidden data-prism-text="empty">Choose your favorites in Studio.</p>'
@@ -629,7 +630,10 @@ JS = """<script>
    }
    // An empty Home is a valid minimalist view, not an error.
    by('prism-empty').hidden=!!count||view==='home';
-   const title=by('prism-head').querySelector('h2'), subtitle=by('prism-head').querySelector('p');
+   const head=by('prism-head');
+   // Home is a blank canvas for the user's own composition.
+   head.hidden=!active&&view==='home';
+   const title=head.querySelector('h2'), subtitle=head.querySelector('p');
    title.textContent=active?labels.studio:labels[view];
    subtitle.textContent=active?words.studioSubtitle:view==='apps'?words.appsSubtitle:words.subtitle;
    document.querySelectorAll('[data-crystal-nav]').forEach(b=>{

@@ -3131,3 +3131,5 @@ Prism 4.71.2 separates Home, Applications and Assistant. Since 4.72.1, Home star
 The `stremio` icon is the official full-color SVG from [Stremio's brand repository](https://github.com/Stremio/stremio-brand/blob/master/logos/SVG/stremio-logo-icon-only-fullcolor.svg), embedded locally like other carried logos. Use `icon: stremio` in a link.
 
 Since 4.72.3, Prism's Studio and Settings buttons live only in its navigation rail/dock; there are no duplicate buttons in the header or content. Classic and Dashboard keep their existing settings button.
+
+Since 4.72.4, Prism Home has no introductory heading or subtitle, leaving the wallpaper and selected favorites unobstructed. The other views retain their headings.

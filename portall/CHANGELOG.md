@@ -1,3 +1,7 @@
+## 4.72.4 — A clean Prism home
+
+- Remove the Home heading and introductory subtitle from the visible Home canvas, including their reserved space. Keep the contextual heading in Applications, Assistant and Studio. Clock, date, weather and user-selected favorites remain unchanged.
+
 ## 4.72.3 — Clean Prism navigation
 
 - Remove duplicate Settings and Studio buttons from the header and main content. Both actions now live exclusively in Prism's navigation rail (bottom dock in portrait/solid palettes). Keep the original appearance dialog, Studio persistence and Classic/Dashboard settings buttons unchanged.
