@@ -49,16 +49,11 @@ def entries(links):
 
 def defaults(links):
     items = []
-    app_count = 0
     for index,(key,link) in enumerate(entries(links)):
         color = AUTO_COLORS.get(str(link.get("icon") or "").lower(),index%6)
-        entity = bool(entities.entity_of(link.get("url")))
-        favorite = entity or app_count < 3
-        if not entity:
-            app_count += 1
         items.append({"id":key,"size":"2x1" if index == 0 else "1x1",
-                      "color":color,"home":favorite,"frame":True})
-    items.insert(0,{"id":ASSISTANT,"size":"2x1","color":1,"home":True,"frame":True})
+                      "color":color,"home":False,"frame":True})
+    items.insert(0,{"id":ASSISTANT,"size":"2x1","color":1,"home":False,"frame":True})
     return {"palette":"auto","tiles":items}
 
 def normalize(links, value=None, *, strict=False):
@@ -466,19 +461,46 @@ CSS += """
    border-color:color-mix(in srgb,var(--ink) 24%,transparent);
  }
  .prism #crystal-rail button:disabled { opacity:.45; }
+ .prism #crystal-rail button[data-crystal-nav="ha"] span { max-width:100%; overflow-wrap:normal; white-space:normal; }
+ @media (max-width:480px) {
+   .prism #crystal-rail button { padding:3px 2px; min-width:0; font-size:9px; }
+   .prism:not(.prism-crystal) #crystal-rail { width:calc(100% - 20px); justify-content:space-evenly; gap:2px; padding:5px; }
+ }
+ @media (max-height:600px) and (orientation:landscape) {
+   .prism-crystal #crystal-rail { gap:3px; }
+   .prism-crystal #crystal-rail button { min-height:46px; }
+ }
  .prism #prism-tools button[data-toggle="home"][aria-pressed="true"]::before { content:'★ '; }
  .prism #prism-tools button[data-toggle="frame"][aria-pressed="true"]::before { content:'✓ '; }
 """
 
-def crystal_rail(assistant):
+def ha_shortcut(links):
+    """Reuse a configured HA page, never expose its token to the browser."""
+    candidates = [(key, link) for key, link in entries(links)
+                  if str(link.get("url","")).strip().lower().startswith(("http://","https://"))]
+    for key, link in candidates:
+        if str(link.get("icon") or "").strip().lower() == "home-assistant":
+            return key
+    for key, link in candidates:
+        if str(link.get("name") or "").strip().casefold() == "home assistant":
+            return key
+    for key, link in candidates:
+        if str(link.get("token") or "").strip():
+            return key
+    return None
+
+def crystal_rail(assistant, ha_key=None):
     icons = {
         "home": '<path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/>',
         "apps": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+        "ha": '<path d="M12 2 2 12v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8z"/><path d="M12 20v-9m0 4-5-4m5 7 5-4"/><circle cx="7" cy="10" r="1"/><circle cx="17" cy="13" r="1"/><circle cx="12" cy="10" r="1"/>',
         "assistant": '<rect x="4" y="6" width="16" height="14" rx="5"/><path d="M12 3v3M1 11v4M23 11v4M8 11v2M16 11v2"/>',
         "studio": '<path d="m12 2 2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7z"/>',
         "settings": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
     }
     tabs = [("home","Home"),("apps","Apps")]
+    if ha_key:
+        tabs.append(("ha","Home Assistant"))
     if assistant:
         tabs.append(("assistant","Assistant"))
     tabs.extend((("studio","Studio"),("settings","Settings")))
@@ -510,7 +532,8 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
         cards.append(f'<div class="prism-cell" data-key="{key}" data-size="{size}" data-color="{color}"'
                      f' data-home="{favorite}" data-frame="{frame}"{hidden}>'
                      +content+picker+'</div>')
-    data = {"current":state,"default":defaults(links),"theme":theme}
+    ha_key = ha_shortcut(links)
+    data = {"current":state,"default":defaults(links),"theme":theme,"ha":ha_key}
     encoded = json.dumps(data,ensure_ascii=True).replace("<","\\u003c")
     toolbar = EDITOR if settings else ""
     return ('<div id="prism-head"><div><h2 data-prism-text="home">Your space</h2>'
@@ -518,7 +541,7 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
             +('<button type="button" class="prism-action" id="prism-edit">✦ Studio</button>' if settings else '')
             +'</div>'+toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
             +'<p id="prism-empty" hidden data-prism-text="empty">Choose your favorites in Studio.</p>'
-            +(crystal_rail(bool(robot)) if settings else '')
+            +(crystal_rail(bool(robot), ha_key) if settings else '')
             +'<script type="application/json" id="prism-data">'+encoded+'</script>')
 
 EDITOR = """
@@ -549,6 +572,7 @@ EDITOR = """
  <div class="prism-toolbar-row">
  <button type="button" data-toggle="home" data-prism-text="favorite" aria-pressed="false">On home</button>
  <button type="button" data-toggle="frame" data-prism-text="frame" aria-pressed="false">Border</button>
+ <button type="button" id="prism-clear-home" data-prism-text="clearHome">Empty home</button>
  </div>
  <div class="prism-toolbar-row">
  <strong data-prism-text="color">Color</strong>
@@ -577,9 +601,9 @@ JS = """<script>
    mood();new MutationObserver(mood).observe(av,{attributes:true,attributeFilter:['data-voice']});
  }
  const edit=by('prism-edit'), tools=by('prism-tools');
- const labels=fr?{home:'Accueil',apps:'Applications',assistant:'Assistant',studio:'Studio',settings:'Réglages'}:
- {home:'Home',apps:'Applications',assistant:'Assistant',studio:'Studio',settings:'Settings'};
- Object.assign(words,fr?{favorite:'Sur l’accueil',frame:'Contour',empty:'Choisis tes favoris dans Studio.',appsSubtitle:'Tous tes liens et commandes.',studioSubtitle:'Sélectionne les tuiles à personnaliser.'}:{favorite:'On home',frame:'Border',empty:'Choose your favorites in Studio.',appsSubtitle:'All your links and controls.',studioSubtitle:'Choose cards to customize.'});
+ const labels=fr?{home:'Accueil',apps:'Applications',ha:'Home Assistant',assistant:'Assistant',studio:'Studio',settings:'Réglages'}:
+ {home:'Home',apps:'Applications',ha:'Home Assistant',assistant:'Assistant',studio:'Studio',settings:'Settings'};
+ Object.assign(words,fr?{favorite:'Sur l’accueil',frame:'Contour',clearHome:'Vider l’accueil',empty:'Choisis tes favoris dans Studio.',appsSubtitle:'Tous tes liens et commandes.',studioSubtitle:'Sélectionne les tuiles à personnaliser.'}:{favorite:'On home',frame:'Border',clearHome:'Empty home',empty:'Choose your favorites in Studio.',appsSubtitle:'All your links and controls.',studioSubtitle:'Choose cards to customize.'});
  document.querySelectorAll('[data-prism-text]').forEach(n=>n.textContent=words[n.dataset.prismText]);
  const base=JSON.parse(data.textContent), cells=new Map(Array.from(grid.children).map(n=>[n.dataset.key,n]));
  let current=structuredClone(base.current), draft=structuredClone(current), selected=null, active=false, saving=false;
@@ -591,7 +615,8 @@ JS = """<script>
      const show=active||(view==='home'?t.home:view==='assistant'?t.id==='assistant':t.id!=='assistant');
      cell.hidden=!show;if(show)count++;
    }
-   by('prism-empty').hidden=!!count;
+   // An empty Home is a valid minimalist view, not an error.
+   by('prism-empty').hidden=!!count||view==='home';
    const title=by('prism-head').querySelector('h2'), subtitle=by('prism-head').querySelector('p');
    title.textContent=active?labels.studio:labels[view];
    subtitle.textContent=active?words.studioSubtitle:view==='apps'?words.appsSubtitle:words.subtitle;
@@ -609,6 +634,13 @@ JS = """<script>
      if(active&&key!=='studio')return;
      if(['home','apps','assistant'].includes(key)){
        view=key;showView();window.scrollTo(0,0);
+     }
+     if(key==='ha'){
+       const link=cells.get(base.ha)?.querySelector('a.tile');
+       if(link){
+         if(window.__udispFollow)window.__udispFollow(link.href);
+         else location.href=link.href;
+       }
      }
      if(key==='studio'){
        if(edit&&!edit.hidden)edit.click();
@@ -667,7 +699,8 @@ JS = """<script>
      const visible=draft.tiles.filter(x=>cells.has(x.id));
      const i=visible.findIndex(x=>x.id===selected), j=i+Number(b.dataset.move);
      if(j>=0&&j<visible.length){const a=draft.tiles.indexOf(t),k=draft.tiles.indexOf(visible[j]);[draft.tiles[a],draft.tiles[k]]=[draft.tiles[k],draft.tiles[a]];}
-   }else if(b.id==='prism-reset'){draft=structuredClone(base.default);selected=null;}
+   }else if(b.id==='prism-clear-home'){draft.tiles.forEach(tile=>tile.home=false);selected=null;}
+   else if(b.id==='prism-reset'){draft=structuredClone(base.default);selected=null;}
    else if(b.id==='prism-cancel'){draft=structuredClone(current);mode(false);return;}
    else if(b.id==='prism-save'){save();return;}
    draw();

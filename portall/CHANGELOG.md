@@ -1,3 +1,8 @@
+## 4.72.1 — A completely user-defined Prism home
+
+- New/reset Prism compositions have zero favorites, including the assistant and entity tiles. Newly configured links are not pinned automatically. Existing saved favorites stay intact; Studio's Empty home removes all favorites without resetting palette, sizes or colors.
+- Add a direct Home Assistant navigation shortcut when a configured HA web link is present. It follows the real configured URL through the sender, preserving per-link behavior and never exposing credentials. Assistant remains independently accessible.
+
 ## 4.72.0 — Three launcher layouts
 
 - Retire Aurora and Nexus and their private CSS, markup, quick-control code and browser tests. Classic, Dashboard and Prism (all seven finishes) remain.

@@ -9,6 +9,9 @@ import prism_ui
 links=[{"name":"Jellyfin","url":"https://example.test/one","icon":"jellyfin","token":"SECRET"},
        {"name":"TV","url":"switch.tv"}]
 assert appearance.configured({"layout":"prism"})["layout"]=="prism"
+assert all(not t["home"] for t in prism_ui.defaults(links)["tiles"])
+assert prism_ui.ha_shortcut(links)==prism_ui.entries(links)[0][0]  # existing token marker
+assert prism_ui.ha_shortcut([{"url":"switch.tv"}]) is None
 with tempfile.TemporaryDirectory() as tmp:
     path=str(pathlib.Path(tmp)/"studio.json")
     store=prism_ui.Store(links,path)
@@ -30,7 +33,13 @@ with tempfile.TemporaryDirectory() as tmp:
     store.save(value)
     old={"palette":"dusk","tiles":[{k:v for k,v in t.items() if k not in ("home","frame")} for t in value["tiles"]]}
     assert prism_ui.normalize(links,old)==value
-    assert len(prism_ui.Store(links+[{"url":"https://example.test/new"}],path).snapshot()["tiles"])==4
+    expanded=prism_ui.Store(links+[{"url":"https://example.test/new"}],path).snapshot()["tiles"]
+    assert len(expanded)==4 and not expanded[-1]["home"]
+    chosen=store.snapshot()
+    chosen["tiles"][0]["home"]=True
+    assert store.save(chosen)==chosen
+    assert prism_ui.Store(links,path).snapshot()==chosen
+    store.save(value)
     invalid=store.snapshot()
     invalid["tiles"][0]["color"]=9
     try:
