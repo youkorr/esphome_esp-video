@@ -1,3 +1,9 @@
+## 4.71.2 — Prism navigation and floating widgets
+
+- Separate Home (selected favorites), Applications (all configured links and entity controls), and Assistant views; the active navigation item follows the actual view. Studio can freely add/remove any tile from Home, resize/reorder and change its color or border.
+- Center application icons and labels, restore the original avatar as a properly sized in-flow card, ignore obsolete detached Prism avatar positions, and keep the clock/date/weather floating without a frame, fill, blur or shadow. Other layouts unchanged.
+- Migrate previous Studio compositions while preserving their order, sizes and colors. Add browser checks for actual avatar geometry and visible SVG pixels, view navigation, favorites persistence, border removal and floating widgets.
+
 ## 4.71.1 — Prism Crystal (experimental)
 
 - Four additional translucent Prism finishes: Obsidian, Opal, Spectrum and Amber. Static chromatic rims, optical edge highlights, restrained backdrop blur and a layered ambient background when no wallpaper is set.

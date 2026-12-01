@@ -28,6 +28,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert 'id="crystal-rail"' in page
         assert 'id="quick-panel"' not in page
     store.save(value)
+    old={"palette":"dusk","tiles":[{k:v for k,v in t.items() if k not in ("home","frame")} for t in value["tiles"]]}
+    assert prism_ui.normalize(links,old)==value
     assert len(prism_ui.Store(links+[{"url":"https://example.test/new"}],path).snapshot()["tiles"])==4
     invalid=store.snapshot()
     invalid["tiles"][0]["color"]=9

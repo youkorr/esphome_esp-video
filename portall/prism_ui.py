@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import threading
+import entities
 
 PATH = "/prism.json"
 ASSISTANT = "assistant"
@@ -48,10 +49,16 @@ def entries(links):
 
 def defaults(links):
     items = []
+    app_count = 0
     for index,(key,link) in enumerate(entries(links)):
         color = AUTO_COLORS.get(str(link.get("icon") or "").lower(),index%6)
-        items.append({"id":key,"size":"2x1" if index == 0 else "1x1","color":color})
-    items.insert(min(2,len(items)),{"id":ASSISTANT,"size":"2x1","color":1})
+        entity = bool(entities.entity_of(link.get("url")))
+        favorite = entity or app_count < 3
+        if not entity:
+            app_count += 1
+        items.append({"id":key,"size":"2x1" if index == 0 else "1x1",
+                      "color":color,"home":favorite,"frame":True})
+    items.insert(0,{"id":ASSISTANT,"size":"2x1","color":1,"home":True,"frame":True})
     return {"palette":"auto","tiles":items}
 
 def normalize(links, value=None, *, strict=False):
@@ -75,16 +82,20 @@ def normalize(links, value=None, *, strict=False):
     seen = set()
     tiles = []
     for item in value["tiles"]:
-        valid = (isinstance(item,dict) and set(item)=={"id","size","color"}
+        valid = (isinstance(item,dict) and {"id","size","color"} <= set(item)
+                 and set(item) <= {"id","size","color","home","frame"}
                  and isinstance(item["id"],str) and item["id"] in known
                  and item["id"] not in seen and item["size"] in SIZES
-                 and type(item["color"]) is int and 0 <= item["color"] < 6)
+                 and type(item["color"]) is int and 0 <= item["color"] < 6
+                 and ("home" not in item or type(item["home"]) is bool)
+                 and ("frame" not in item or type(item["frame"]) is bool))
         if not valid:
             if strict:
                 raise ValueError("Invalid tile")
             continue
         seen.add(item["id"])
-        tiles.append(dict(item))
+        # Migrate old Studio compositions without losing their order or format.
+        tiles.append({**known[item["id"]], **item})
     # Preserve newly configured links, even after a previous edit or a restart.
     tiles.extend(dict(item) for item in default["tiles"] if item["id"] not in seen)
     return {"palette":palette_name,"tiles":tiles}
@@ -370,6 +381,95 @@ CSS += """
  }
 """
 
+# Correct the original layout: the face is sized in flow, not a fixed-position
+# descendant of a filtered glass card. Studio moves the entire card instead.
+CSS += """
+ .prism header .now,.prism-crystal header .now,.prism:not(.plain) .now {
+   background:none; border:0; border-radius:0; box-shadow:none;
+   backdrop-filter:none; -webkit-backdrop-filter:none;
+   min-height:0; padding:4px 0; isolation:auto;
+ }
+ .prism header .now::before,.prism-crystal header .now::before { content:none; }
+ .prism:not(.plain) .time,.prism:not(.plain) .date,.prism:not(.plain) .wx {
+   text-shadow:0 1px 5px #000b,0 0 12px #0008;
+ }
+ .prism-daylight:not(.plain) .time,.prism-daylight:not(.plain) .date,.prism-daylight:not(.plain) .wx,
+ .prism-opal:not(.plain) .time,.prism-opal:not(.plain) .date,.prism-opal:not(.plain) .wx {
+   text-shadow:0 0 5px #fffd,0 0 12px #fffa;
+ }
+ .prism .prism-cell .tile .in,.prism-crystal .prism-cell .tile .in {
+   box-sizing:border-box; align-items:center; justify-content:center;
+   text-align:center; gap:7px; padding:9px 7px;
+ }
+ .prism .prism-cell .tile .icon {
+   margin:0 auto; flex:none; --side:clamp(34px,6.6vmin,58px);
+ }
+ .prism .prism-cell .tile .text {
+   display:flex; flex-direction:column; align-items:center; justify-content:center;
+   width:100%; min-width:0; text-align:center;
+ }
+ .prism .prism-cell .tile .name,.prism .prism-cell .tile .desc {
+   text-align:center; max-width:100%;
+ }
+ .prism .prism-cell .tile .name { font-size:clamp(12px,2.1vmin,20px); }
+ .prism .prism-cell .tile .desc { line-height:1.15; }
+ .prism .prism-companion {
+   box-sizing:border-box; flex-wrap:nowrap; align-items:center; justify-content:center;
+   gap:10px; padding:6px; overflow:hidden;
+ }
+ .prism .prism-companion .brand-mark {
+   display:block; position:relative; flex:0 0 auto; aspect-ratio:174 / 142;
+   width:clamp(75px,15vmin,128px); max-width:100%; max-height:100%;
+ }
+ .prism .prism-companion .brand-mark #av {
+   position:relative; inset:auto; width:100%; height:100%; margin:0;
+   z-index:1; display:block; visibility:visible; opacity:1;
+ }
+ .prism .prism-companion .brand-mark #av svg {
+   width:100%; height:100%; display:block; overflow:visible;
+ }
+ .prism .prism-companion .companion-copy { flex:0 1 auto; text-align:center; }
+ .prism .prism-cell[data-size="1x2"] .prism-companion,
+ .prism .prism-cell[data-size="2x2"] .prism-companion { flex-direction:column; }
+ .prism .prism-cell[data-size="1x1"] .prism-companion .brand-mark { width:clamp(64px,12vmin,100px); }
+ .prism .prism-cell[hidden],.prism #prism-empty[hidden] { display:none !important; }
+ .prism .prism-cell[data-frame="false"] > .tile,
+ .prism .prism-cell[data-frame="false"] .prism-companion {
+   border-color:transparent; box-shadow:none;
+ }
+ .prism .prism-cell[data-frame="false"] > .tile::before,
+ .prism .prism-cell[data-frame="false"] .prism-companion::before { content:none; }
+ .prism .prism-cell[data-frame="false"] > .tile:focus-visible,
+ .prism .prism-cell[data-frame="false"] > .tile.chosen { outline:2px solid var(--ring); }
+ .prism #prism-empty { text-align:center; padding:24px; color:var(--ink); }
+ .prism #prism-head h2 { font-size:clamp(20px,3vmin,28px); }
+ .prism #prism-head p { text-shadow:0 1px 6px var(--ground); }
+ .prism:not(.prism-crystal) #crystal-rail {
+   display:flex; position:fixed; bottom:10px; left:50%; transform:translateX(-50%);
+   z-index:35; gap:8px; align-items:center; padding:6px 12px; max-width:96vw;
+   background:var(--card); border:1px solid var(--edge); border-radius:18px;
+ }
+ .prism:not(.prism-crystal) #crystal-rail .crystal-monogram { display:none; }
+ .prism:not(.prism-crystal) #crystal-rail button {
+   display:flex; flex-direction:column; gap:3px; align-items:center; justify-content:center;
+   border:0; border-radius:10px; background:none; color:var(--ink);
+   min-height:48px; padding:5px 8px; font:inherit; font-size:11px;
+ }
+ .prism:not(.prism-crystal) #crystal-rail button svg {
+   width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.65;
+   stroke-linecap:round;stroke-linejoin:round;
+ }
+ .prism:not(.prism-crystal) main { padding-bottom:90px; }
+ .prism #crystal-rail button[data-crystal-nav] { background:transparent; border-color:transparent; }
+ .prism #crystal-rail button[aria-current="page"] {
+   background:color-mix(in srgb,var(--ink) 15%,transparent);
+   border-color:color-mix(in srgb,var(--ink) 24%,transparent);
+ }
+ .prism #crystal-rail button:disabled { opacity:.45; }
+ .prism #prism-tools button[data-toggle="home"][aria-pressed="true"]::before { content:'★ '; }
+ .prism #prism-tools button[data-toggle="frame"][aria-pressed="true"]::before { content:'✓ '; }
+"""
+
 def crystal_rail(assistant):
     icons = {
         "home": '<path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/>',
@@ -404,7 +504,11 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
             name = str(link.get("name") or link["url"])
         picker = ('<button type="button" class="prism-pick" aria-label="'
                   +html.escape(name,quote=True)+'" hidden><span>↔</span></button>') if settings else ""
-        cards.append(f'<div class="prism-cell" data-key="{key}" data-size="{size}" data-color="{color}">'
+        favorite = str(item["home"]).lower()
+        frame = str(item["frame"]).lower()
+        hidden = "" if item["home"] else " hidden"
+        cards.append(f'<div class="prism-cell" data-key="{key}" data-size="{size}" data-color="{color}"'
+                     f' data-home="{favorite}" data-frame="{frame}"{hidden}>'
                      +content+picker+'</div>')
     data = {"current":state,"default":defaults(links),"theme":theme}
     encoded = json.dumps(data,ensure_ascii=True).replace("<","\\u003c")
@@ -413,6 +517,7 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
             '<p data-prism-text="subtitle">Make it yours.</p></div>'
             +('<button type="button" class="prism-action" id="prism-edit">✦ Studio</button>' if settings else '')
             +'</div>'+toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
+            +'<p id="prism-empty" hidden data-prism-text="empty">Choose your favorites in Studio.</p>'
             +(crystal_rail(bool(robot)) if settings else '')
             +'<script type="application/json" id="prism-data">'+encoded+'</script>')
 
@@ -442,6 +547,10 @@ EDITOR = """
  <button type="button" data-move="1" aria-label="Later">→</button>
  </div>
  <div class="prism-toolbar-row">
+ <button type="button" data-toggle="home" data-prism-text="favorite" aria-pressed="false">On home</button>
+ <button type="button" data-toggle="frame" data-prism-text="frame" aria-pressed="false">Border</button>
+ </div>
+ <div class="prism-toolbar-row">
  <strong data-prism-text="color">Color</strong>
  """ + "".join(f'<button type="button" class="swatch" data-color="{i}" aria-label="Color {i+1}"></button>' for i in range(6)) + """
  </div>
@@ -469,14 +578,38 @@ JS = """<script>
  }
  const edit=by('prism-edit'), tools=by('prism-tools');
  const labels=fr?{home:'Accueil',apps:'Applications',assistant:'Assistant',studio:'Studio',settings:'Réglages'}:
- {home:'Home',apps:'Apps',assistant:'Assistant',studio:'Studio',settings:'Settings'};
+ {home:'Home',apps:'Applications',assistant:'Assistant',studio:'Studio',settings:'Settings'};
+ Object.assign(words,fr?{favorite:'Sur l’accueil',frame:'Contour',empty:'Choisis tes favoris dans Studio.',appsSubtitle:'Tous tes liens et commandes.',studioSubtitle:'Sélectionne les tuiles à personnaliser.'}:{favorite:'On home',frame:'Border',empty:'Choose your favorites in Studio.',appsSubtitle:'All your links and controls.',studioSubtitle:'Choose cards to customize.'});
+ document.querySelectorAll('[data-prism-text]').forEach(n=>n.textContent=words[n.dataset.prismText]);
+ const base=JSON.parse(data.textContent), cells=new Map(Array.from(grid.children).map(n=>[n.dataset.key,n]));
+ let current=structuredClone(base.current), draft=structuredClone(current), selected=null, active=false, saving=false;
+ let view='home';
+ function showView(){
+   let count=0;
+   for(const t of (active?draft:current).tiles){
+     const cell=cells.get(t.id);if(!cell)continue;
+     const show=active||(view==='home'?t.home:view==='assistant'?t.id==='assistant':t.id!=='assistant');
+     cell.hidden=!show;if(show)count++;
+   }
+   by('prism-empty').hidden=!!count;
+   const title=by('prism-head').querySelector('h2'), subtitle=by('prism-head').querySelector('p');
+   title.textContent=active?labels.studio:labels[view];
+   subtitle.textContent=active?words.studioSubtitle:view==='apps'?words.appsSubtitle:words.subtitle;
+   document.querySelectorAll('[data-crystal-nav]').forEach(b=>{
+     const k=b.dataset.crystalNav;
+     if(k===(active?'studio':view))b.setAttribute('aria-current','page');
+     else b.removeAttribute('aria-current');
+     b.disabled=active&&!['studio'].includes(k);
+   });
+ }
  document.querySelectorAll('[data-crystal-nav]').forEach(button=>{
    const key=button.dataset.crystalNav;
    button.querySelector('span').textContent=labels[key];
    button.onclick=()=>{
-     if(key==='home')window.scrollTo(0,0);
-     if(key==='apps')grid.scrollIntoView({block:'start'});
-     if(key==='assistant')grid.querySelector('[data-key="assistant"]')?.scrollIntoView({block:'center'});
+     if(active&&key!=='studio')return;
+     if(['home','apps','assistant'].includes(key)){
+       view=key;showView();window.scrollTo(0,0);
+     }
      if(key==='studio'){
        if(edit&&!edit.hidden)edit.click();
        tools?.scrollIntoView({block:'start'});
@@ -484,27 +617,28 @@ JS = """<script>
      if(key==='settings')by('appearance-open')?.click();
    };
  });
+ showView();
  if(!edit||!tools)return;
- const base=JSON.parse(data.textContent), cells=new Map(Array.from(grid.children).map(n=>[n.dataset.key,n]));
- let current=structuredClone(base.current), draft=structuredClone(current), selected=null, active=false, saving=false;
  const hint=by('prism-hint');
  const palette=()=>draft.palette==='auto'?(base.theme==='light'?'daylight':'midnight'):draft.palette;
  function draw(){
    const p=palette();document.body.classList.remove('prism-midnight','prism-dusk','prism-daylight','prism-obsidian','prism-opal','prism-spectrum','prism-amber');document.body.classList.add('prism-'+p);
    document.body.classList.toggle('prism-crystal',['obsidian','opal','spectrum','amber'].includes(p));
-   for(const t of draft.tiles){const cell=cells.get(t.id);if(!cell)continue;cell.dataset.size=t.size;cell.dataset.color=t.color;
+   for(const t of draft.tiles){const cell=cells.get(t.id);if(!cell)continue;cell.dataset.size=t.size;cell.dataset.color=t.color;cell.dataset.home=String(t.home);cell.dataset.frame=String(t.frame);
      cell.classList.toggle('selected',t.id===selected);grid.append(cell);
      const pick=cell.querySelector('.prism-pick');if(pick){pick.hidden=!active;pick.setAttribute('aria-pressed',String(t.id===selected));}
      const link=cell.querySelector('a.tile');if(link){if(active){if(!link.hasAttribute('data-old-tab'))link.setAttribute('data-old-tab',link.getAttribute('tabindex')||'');link.tabIndex=-1;}else if(link.hasAttribute('data-old-tab')){const old=link.getAttribute('data-old-tab');if(old)link.setAttribute('tabindex',old);else link.removeAttribute('tabindex');link.removeAttribute('data-old-tab');}}
    }
    const t=draft.tiles.find(x=>x.id===selected);
    tools.querySelectorAll('[data-palette]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.palette===draft.palette)));
-   tools.querySelectorAll('[data-size],[data-color],[data-move]').forEach(b=>{
+   tools.querySelectorAll('[data-size],[data-color],[data-move],[data-toggle]').forEach(b=>{
      b.disabled=!t||saving;
      if(b.dataset.size)b.setAttribute('aria-pressed',String(t&&t.size===b.dataset.size));
-     if(b.dataset.color!==undefined)b.setAttribute('aria-pressed',String(t&&t.color===Number(b.dataset.color)));
+     if(b.dataset.color!==undefined)b.setAttribute('aria-pressed',String(!!t&&t.color===Number(b.dataset.color)));
+     if(b.dataset.toggle)b.setAttribute('aria-pressed',String(!!t&&t[b.dataset.toggle]));
    });
    hint.textContent=t?words.swap:words.pick;
+   showView();
  }
  function mode(on){active=on;selected=null;tools.hidden=!on;edit.hidden=on;grid.classList.toggle('editing',on);draw();}
  edit.onclick=()=>{draft=structuredClone(current);mode(true);};
@@ -528,6 +662,7 @@ JS = """<script>
    if(b.dataset.palette)draft.palette=b.dataset.palette;
    else if(t&&b.dataset.size)t.size=b.dataset.size;
    else if(t&&b.dataset.color!==undefined)t.color=Number(b.dataset.color);
+   else if(t&&b.dataset.toggle)t[b.dataset.toggle]=!t[b.dataset.toggle];
    else if(t&&b.dataset.move){
      const visible=draft.tiles.filter(x=>cells.has(x.id));
      const i=visible.findIndex(x=>x.id===selected), j=i+Number(b.dataset.move);
