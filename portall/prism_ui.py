@@ -155,7 +155,6 @@ CSS = """
    grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:16px 3vw 8px; background:transparent;border:0; }
  .prism .identity { grid-column:1;grid-row:1;font-size:clamp(19px,3vmin,28px); }
  .prism .identity > span::after { content:'  /  PRISM'; font-size:.55em; letter-spacing:.18em; font-weight:550; }
- .prism header > .appearance-open { grid-column:2;grid-row:1;justify-self:end;margin:0; }
  .prism .now { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; margin:4px 0; gap:10px; }
  .prism .when { flex:1; }
  .prism .time { font-size:clamp(40px,7vmin,70px);font-weight:620;letter-spacing:-.05em; }
@@ -460,6 +459,13 @@ CSS += """
    background:color-mix(in srgb,var(--ink) 15%,transparent);
    border-color:color-mix(in srgb,var(--ink) 24%,transparent);
  }
+ .prism #crystal-rail #appearance-open {
+   display:flex; flex-direction:column; align-items:center; justify-content:center;
+   gap:4px; min-width:0; min-height:48px; padding:5px 2px;
+   background:transparent; color:var(--ink); border:1px solid transparent;
+   border-radius:15px; font-size:10px; font-weight:600; line-height:1.1;
+ }
+ .prism #crystal-rail #appearance-open:focus-visible { outline:2px solid var(--ring); outline-offset:0; }
  .prism #crystal-rail button:disabled { opacity:.45; }
  .prism #crystal-rail button[data-crystal-nav="ha"] span { max-width:100%; overflow-wrap:normal; white-space:normal; }
  @media (max-width:480px) {
@@ -504,9 +510,16 @@ def crystal_rail(assistant, ha_key=None):
     if assistant:
         tabs.append(("assistant","Assistant"))
     tabs.extend((("studio","Studio"),("settings","Settings")))
-    return ('<nav id="crystal-rail" aria-label="Crystal"><span class="crystal-monogram" aria-hidden="true">P</span>'
-            + "".join(f'<button type="button" data-crystal-nav="{key}"><svg viewBox="0 0 24 24" aria-hidden="true">{icons[key]}</svg><span>{label}</span></button>'
-                      for key,label in tabs)+'</nav>')
+    def button(key, label):
+        extra = (' id="appearance-open" aria-haspopup="dialog" aria-controls="appearance-dialog"'
+                 if key == "settings" else
+                 ' id="prism-edit" aria-controls="prism-tools" aria-expanded="false"'
+                 if key == "studio" else "")
+        return (f'<button type="button" data-crystal-nav="{key}"{extra}>'
+                f'<svg viewBox="0 0 24 24" aria-hidden="true">{icons[key]}</svg>'
+                f'<span>{label}</span></button>')
+    return ('<nav id="crystal-rail" aria-label="Prism"><span class="crystal-monogram" aria-hidden="true">P</span>'
+            + "".join(button(key,label) for key,label in tabs)+'</nav>')
 
 def render(links,state,dark,tile,robot,voice,settings,theme):
     by_id = dict(entries(links))
@@ -538,7 +551,6 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
     toolbar = EDITOR if settings else ""
     return ('<div id="prism-head"><div><h2 data-prism-text="home">Your space</h2>'
             '<p data-prism-text="subtitle">Make it yours.</p></div>'
-            +('<button type="button" class="prism-action" id="prism-edit">✦ Studio</button>' if settings else '')
             +'</div>'+toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
             +'<p id="prism-empty" hidden data-prism-text="empty">Choose your favorites in Studio.</p>'
             +(crystal_rail(bool(robot), ha_key) if settings else '')
@@ -642,11 +654,12 @@ JS = """<script>
          else location.href=link.href;
        }
      }
-     if(key==='studio'){
-       if(edit&&!edit.hidden)edit.click();
-       tools?.scrollIntoView({block:'start'});
+     if(key==='studio'&&tools&&!active){
+       draft=structuredClone(current);
+       mode(true);
+       tools.scrollIntoView({block:'start'});
      }
-     if(key==='settings')by('appearance-open')?.click();
+     // Settings is the appearance editor's real opener, bound by appearance.JS.
    };
  });
  showView();
@@ -672,8 +685,7 @@ JS = """<script>
    hint.textContent=t?words.swap:words.pick;
    showView();
  }
- function mode(on){active=on;selected=null;tools.hidden=!on;edit.hidden=on;grid.classList.toggle('editing',on);draw();}
- edit.onclick=()=>{draft=structuredClone(current);mode(true);};
+ function mode(on){active=on;selected=null;tools.hidden=!on;edit.setAttribute('aria-expanded',String(on));grid.classList.toggle('editing',on);draw();}
  grid.addEventListener('click',e=>{
    if(!active)return;
    const cell=e.target.closest('.prism-cell');if(!cell)return;

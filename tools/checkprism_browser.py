@@ -40,6 +40,13 @@ def centered(page):
             b=tile.locator(selector).bounding_box()
             assert r and b and abs((r["x"]+r["width"]/2)-(b["x"]+b["width"]/2))<=3,(selector,r,b)
 
+def single_navigation(page):
+    assert page.locator('#appearance-open').count()==1
+    assert page.locator('#prism-edit').count()==1
+    assert page.locator('#crystal-rail #appearance-open').is_visible()
+    assert page.locator('#crystal-rail #prism-edit').is_visible()
+    assert page.locator('header #appearance-open, #prism-head button').count()==0
+
 def nav(page,name):
     page.locator('[data-crystal-nav="'+name+'"]').click()
     assert page.locator('[data-crystal-nav="'+name+'"]').get_attribute("aria-current")=="page"
@@ -59,6 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
         cells=grid.locator(".prism-cell")
         visible=grid.locator(".prism-cell:not([hidden])")
         assert cells.count()==12 and visible.count()==0
+        single_navigation(page)
         assert page.locator("#quick-panel").count()==0
         assert not page.locator("#av").is_visible()
         floating(page)
@@ -81,6 +89,7 @@ with tempfile.TemporaryDirectory() as tmp:
         order=cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")
         page.locator("#prism-edit").click()
         assert visible.count()==12
+        assert page.locator('#prism-edit').get_attribute('aria-expanded')=='true'
         cells.nth(1).locator(".prism-pick").click()
         cells.nth(2).locator(".prism-pick").click()
         assert cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")[1:3]==order[1:3][::-1]
@@ -125,6 +134,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 crystal=palette in ("obsidian","opal","spectrum","amber")
                 assert page.locator("body.prism-crystal").count()==int(crystal)
                 assert page.locator("#crystal-rail").is_visible()
+                single_navigation(page)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 floating(page)
                 avatar_visible(page)

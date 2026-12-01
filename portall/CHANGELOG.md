@@ -1,3 +1,7 @@
+## 4.72.3 — Clean Prism navigation
+
+- Remove duplicate Settings and Studio buttons from the header and main content. Both actions now live exclusively in Prism's navigation rail (bottom dock in portrait/solid palettes). Keep the original appearance dialog, Studio persistence and Classic/Dashboard settings buttons unchanged.
+
 ## 4.72.2 — Stremio icon
 
 - Embed the official full-color Stremio SVG in the local icon library. `icon: stremio` now displays the purple/blue service mark in all launcher layouts, without network requests or configuration changes.
