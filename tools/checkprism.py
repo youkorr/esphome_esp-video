@@ -1,0 +1,41 @@
+"""Unit regression: persistence, known links, no effect on existing layouts."""
+import pathlib
+import tempfile
+import sys
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"portall"))
+import appearance
+import launcher
+import prism_ui
+links=[{"name":"Jellyfin","url":"https://example.test/one","icon":"jellyfin","token":"SECRET"},
+       {"name":"TV","url":"switch.tv"}]
+assert appearance.configured({"layout":"prism"})["layout"]=="prism"
+with tempfile.TemporaryDirectory() as tmp:
+    path=str(pathlib.Path(tmp)/"studio.json")
+    store=prism_ui.Store(links,path)
+    value=store.snapshot()
+    value["palette"]="dusk"
+    value["tiles"][0]["size"]="2x2"
+    value["tiles"].reverse()
+    assert store.save(value)==value
+    assert prism_ui.Store(links,path).snapshot()==value
+    assert "SECRET" not in pathlib.Path(path).read_text()
+    assert len(prism_ui.Store(links+[{"url":"https://example.test/new"}],path).snapshot()["tiles"])==4
+    invalid=store.snapshot()
+    invalid["tiles"][0]["color"]=9
+    try:
+        store.save(invalid)
+        raise AssertionError("invalid color accepted")
+    except ValueError:
+        pass
+    assert store.snapshot()==value
+for layout in ("classic","dashboard","aurora","nexus","prism"):
+    page=launcher.render(links,layout=layout,avatar=True,settings=True,prism_state=value)
+    assert page.count('id="av"')==1,layout
+    assert 'id="appearance-open"' in page
+    assert ('id="prism-grid"' in page)==(layout=="prism")
+    assert ('id="quick-panel"' in page)==(layout=="nexus")
+    if layout=="prism":
+        assert 'prism-dusk' in page and 'data-entity="switch.tv"' in page
+        assert 'data-size="2x2"' in page
+assert 'id="prism-grid"' not in launcher.render(links,layout="prism",saver=True,settings=True)
+print("Prism composition and layout checks passed")

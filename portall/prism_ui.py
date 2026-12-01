@@ -1,0 +1,355 @@
+"""Prism: a touch-first composition editor. No sender or entity API changes."""
+import hashlib
+import html
+import json
+import os
+import tempfile
+import threading
+
+PATH = "/prism.json"
+ASSISTANT = "assistant"
+PALETTES = {
+    # bg, panel, foreground, muted, six tile colors. All static: no idle repaint.
+    "midnight": ("#10131f","#20263a","#f6f7ff","#b8c5dd",
+                 ("#49338c","#174e70","#8a304e","#245e53","#81471e","#354275")),
+    "dusk": ("#363c4d","#4a5266","#ffffff","#e0e5f1",
+             ("#62539d","#32657f","#91536b","#367362","#805734","#505d97")),
+    "daylight": ("#edf1f8","#ffffff","#20273b","#536078",
+                 ("#e0d6ff","#cbe9ff","#fbd6e1","#c8ecdf","#ffdec0","#dce2ff")),
+}
+SIZES = ("1x1", "2x1", "1x2", "2x2")
+AUTO_COLORS = {"youtube":2,"netflix":2,"jellyfin":0,"stremio":5,"home-assistant":1,
+               "orange":4,"internet":1,"dossier":4,"web":3,"music":0}
+MAX_TILES = 512
+
+def entries(links):
+    """Stable identifiers, no URL or credential stored in the composition."""
+    counts = {}
+    out = []
+    for link in links:
+        if not isinstance(link, dict) or not link.get("url"):
+            continue
+        base = hashlib.sha256(json.dumps([str(link["url"]),str(link.get("name") or "")],
+                                        ensure_ascii=True).encode()).hexdigest()[:24]
+        n = counts.get(base, 0)
+        counts[base] = n+1
+        out.append((base + "-" + str(n), link))
+    return out
+
+def defaults(links):
+    items = []
+    for index,(key,link) in enumerate(entries(links)):
+        color = AUTO_COLORS.get(str(link.get("icon") or "").lower(),index%6)
+        items.append({"id":key,"size":"2x1" if index == 0 else "1x1","color":color})
+    items.insert(min(2,len(items)),{"id":ASSISTANT,"size":"2x1","color":1})
+    return {"palette":"auto","tiles":items}
+
+def normalize(links, value=None, *, strict=False):
+    default = defaults(links)
+    if value is None and not strict:
+        return default
+    if not isinstance(value,dict) or set(value) != {"palette","tiles"}:
+        if strict:
+            raise ValueError("Invalid composition")
+        return default
+    palette_name = value["palette"]
+    if not isinstance(palette_name,str) or palette_name not in ("auto",*PALETTES):
+        if strict:
+            raise ValueError("Invalid palette")
+        palette_name = "auto"
+    known = {item["id"]:item for item in default["tiles"]}
+    if not isinstance(value["tiles"],list) or len(value["tiles"]) > max(MAX_TILES,len(known)):
+        if strict:
+            raise ValueError("Invalid tiles")
+        return default
+    seen = set()
+    tiles = []
+    for item in value["tiles"]:
+        valid = (isinstance(item,dict) and set(item)=={"id","size","color"}
+                 and isinstance(item["id"],str) and item["id"] in known
+                 and item["id"] not in seen and item["size"] in SIZES
+                 and type(item["color"]) is int and 0 <= item["color"] < 6)
+        if not valid:
+            if strict:
+                raise ValueError("Invalid tile")
+            continue
+        seen.add(item["id"])
+        tiles.append(dict(item))
+    # Preserve newly configured links, even after a previous edit or a restart.
+    tiles.extend(dict(item) for item in default["tiles"] if item["id"] not in seen)
+    return {"palette":palette_name,"tiles":tiles}
+
+def palette(state, theme):
+    name = (state or {}).get("palette","auto")
+    return name if name in PALETTES else ("daylight" if theme=="light" else "midnight")
+
+class Store:
+    def __init__(self, links, path=None):
+        self.links, self.path = list(links), path
+        self.lock = threading.RLock()
+        data = None
+        if path:
+            try:
+                with open(path,encoding="utf-8") as handle:
+                    data = json.loads(handle.read(65537))
+            except (OSError,ValueError,UnicodeError):
+                pass
+        self.value = normalize(self.links,data)
+
+    def snapshot(self):
+        with self.lock:
+            return {"palette":self.value["palette"],
+                    "tiles":[dict(item) for item in self.value["tiles"]]}
+
+    def save(self, request):
+        value = normalize(self.links, request, strict=True)
+        with self.lock:
+            if self.path:
+                directory = os.path.dirname(self.path) or "."
+                os.makedirs(directory,exist_ok=True)
+                name = None
+                try:
+                    with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",
+                            dir=directory,prefix=".prism-",delete=False) as handle:
+                        name = handle.name
+                        json.dump(value,handle,separators=(",",":"))
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                    os.replace(name,self.path)
+                finally:
+                    if name and os.path.exists(name):
+                        os.unlink(name)
+            self.value = value
+            return self.snapshot()
+
+def column_rules(columns):
+    try:
+        cols = max(3,min(6,int(columns) or 6))
+    except (ValueError,TypeError):
+        cols = 6
+    return f" body.prism {{ --prism-cols: {cols}; }}"
+
+CSS = """
+ body.dashboard.prism {
+   display:flex; flex-direction:column; min-height:100vh; --prism-cols:6;
+   --assistant-width:clamp(90px,18vmin,148px); background:var(--ground); color:var(--ink);
+ }
+ .prism.plain .wall { background:radial-gradient(ellipse at 85% 0%, color-mix(in srgb,var(--prism-0) 38%,transparent),transparent 55%),var(--ground); }
+ .prism header { position:relative; height:auto; min-height:0; display:grid;
+   grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:16px 3vw 8px; background:transparent;border:0; }
+ .prism .identity { grid-column:1;grid-row:1;font-size:clamp(19px,3vmin,28px); }
+ .prism .identity > span::after { content:'  /  PRISM'; font-size:.55em; letter-spacing:.18em; font-weight:550; }
+ .prism header > .appearance-open { grid-column:2;grid-row:1;justify-self:end;margin:0; }
+ .prism .now { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; margin:4px 0; gap:10px; }
+ .prism .when { flex:1; }
+ .prism .time { font-size:clamp(40px,7vmin,70px);font-weight:620;letter-spacing:-.05em; }
+ .prism .date { font-size:clamp(13px,2.1vmin,20px); }
+ .prism .wx { margin-left:auto;align-self:center;font-size:clamp(23px,4vmin,38px); }
+ .prism:not(.plain) .identity,.prism:not(.plain) .now { background:color-mix(in srgb,var(--ground) 82%,transparent); border-radius:14px;padding:8px 12px; }
+ .prism main { padding:8px 3vw 24px;min-width:0; flex:1; }
+ .prism .dashboard-heading { display:none; }
+ .prism #prism-head { display:flex; align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px; }
+ .prism #prism-head h2 { font-size:clamp(18px,2.8vmin,26px); text-transform:none; letter-spacing:-.02em;color:var(--ink);margin:0;border:0;padding:0; }
+ .prism #prism-head p { margin:2px 0 0;color:var(--faint);font-size:clamp(12px,1.8vmin,16px); }
+ .prism #prism-grid { display:grid;grid-template-columns:repeat(var(--prism-cols),minmax(0,1fr));
+   grid-auto-rows:clamp(108px,18vmin,148px);gap:clamp(9px,1.4vmin,16px);zoom:1; }
+ .prism .prism-cell { position:relative;min-width:0;min-height:0;grid-column:span 1;grid-row:span 1; }
+ .prism .prism-cell[data-size="2x1"],.prism .prism-cell[data-size="2x2"] { grid-column:span 2; }
+ .prism .prism-cell[data-size="1x2"],.prism .prism-cell[data-size="2x2"] { grid-row:span 2; }
+ .prism .prism-cell[data-color="0"] { --cell:var(--prism-0); }
+ .prism .prism-cell[data-color="1"] { --cell:var(--prism-1); }
+ .prism .prism-cell[data-color="2"] { --cell:var(--prism-2); }
+ .prism .prism-cell[data-color="3"] { --cell:var(--prism-3); }
+ .prism .prism-cell[data-color="4"] { --cell:var(--prism-4); }
+ .prism .prism-cell[data-color="5"] { --cell:var(--prism-5); }
+ .prism .prism-cell > .tile,.prism .prism-companion {
+   display:flex;align-items:center;width:100%;height:100%;min-height:0;
+   border-radius:clamp(15px,2.4vmin,24px);border:1px solid color-mix(in srgb,var(--ink) 14%,transparent);
+   background:linear-gradient(145deg,color-mix(in srgb,var(--cell) 88%,var(--ink)),var(--cell) 65%);
+   color:var(--ink);box-shadow:none;backdrop-filter:none;overflow:hidden;
+ }
+ .prism .prism-cell .tile .in { display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;
+   text-align:left;padding:clamp(10px,1.8vmin,18px);gap:8px;width:100%;height:100%;min-width:0; }
+ .prism .prism-cell .tile .icon { --side:clamp(33px,6.6vmin,58px);background:none; }
+ .prism .prism-cell .tile .text { width:100%;min-width:0; }
+ .prism .prism-cell .tile .name { font-size:clamp(12px,2vmin,20px);line-height:1.13;font-weight:680;overflow-wrap:anywhere; }
+ .prism .prism-cell .tile .desc { font-size:clamp(10px,1.55vmin,14px);color:var(--ink);opacity:.85; }
+ .prism .prism-cell .tile .desc:not(.state) { display:none; }
+ .prism .prism-cell[data-size^="2"] .tile .desc:not(.state) { display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+ .prism .prism-cell .tile:active,.prism .prism-cell .tile.press,.prism .prism-cell .tile.chosen,.prism .prism-cell .tile:focus-visible { border-color:var(--ring);box-shadow:0 0 0 3px var(--ring); }
+ .prism .prism-companion { padding:10px 12px;gap:8px;justify-content:center;flex-wrap:wrap; }
+ .prism .prism-companion .brand-mark { flex:none;width:min(var(--assistant-width),100%); }
+ .prism .prism-companion .brand-mark #av svg > path:first-of-type { stroke:revert; }
+ .prism .prism-companion .brand-mark #av svg > rect:nth-of-type(1),
+ .prism .prism-companion .brand-mark #av svg > rect:nth-of-type(3),
+ .prism .prism-companion .brand-mark #av svg > rect:nth-of-type(4) { fill:revert;stroke:revert; }
+ .prism .prism-companion .companion-copy { min-width:0;flex:1; }
+ .prism .prism-companion strong { display:block;font-size:clamp(13px,2vmin,20px); }
+ .prism .prism-companion small { color:var(--ink);opacity:.85; }
+ .prism .prism-cell[data-size="1x1"] .companion-copy { display:none; }
+ .prism button.prism-action,.prism #prism-tools button { font:inherit;font-weight:600;color:var(--ink);background:var(--card);
+   border:1px solid var(--edge);border-radius:12px;padding:9px 13px;min-height:44px; }
+ .prism #prism-tools { position:sticky;top:0;z-index:60;margin-bottom:12px;background:var(--ground);
+   border:1px solid var(--edge);border-radius:16px;padding:12px; }
+ .prism #prism-tools[hidden],.prism .prism-pick[hidden] { display:none; }
+ .prism .prism-toolbar-row { display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0; }
+ .prism #prism-tools button[aria-pressed="true"] { outline:2px solid var(--ring); }
+ .prism #prism-tools button:disabled { opacity:.45; }
+ .prism #prism-tools .swatch { width:44px;height:44px;padding:0;background:var(--swatch); }
+ .prism #prism-tools .swatch[data-color="0"] { --swatch:var(--prism-0); }
+ .prism #prism-tools .swatch[data-color="1"] { --swatch:var(--prism-1); }
+ .prism #prism-tools .swatch[data-color="2"] { --swatch:var(--prism-2); }
+ .prism #prism-tools .swatch[data-color="3"] { --swatch:var(--prism-3); }
+ .prism #prism-tools .swatch[data-color="4"] { --swatch:var(--prism-4); }
+ .prism #prism-tools .swatch[data-color="5"] { --swatch:var(--prism-5); }
+ .prism #prism-hint { margin:6px 0;color:var(--faint);font-size:14px; }
+ .prism .prism-pick { position:absolute;inset:0;z-index:55;border:2px dashed color-mix(in srgb,var(--ink) 55%,transparent);
+   border-radius:20px;background:transparent;color:var(--ink);cursor:pointer;text-align:right;vertical-align:top; }
+ .prism .prism-pick span { position:absolute;right:9px;top:9px;background:var(--ground);border-radius:9px;padding:5px 9px; }
+ .prism .prism-cell.selected .prism-pick { border:4px solid var(--ring); }
+ .prism .prism-cell.selected .prism-pick span { background:var(--ring);color:#10131f; }
+ .prism .prism-studio #prism-grid .tile,.prism .prism-studio #prism-grid #av { pointer-events:none; }
+ .prism #prism-grid.editing a.tile,.prism #prism-grid.editing #av { pointer-events:none; }
+ @media (max-width:950px) { .prism #prism-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+ @media (orientation:portrait) { .prism #prism-grid { grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:clamp(110px,21vmin,164px); } }
+ @media (max-width:480px) { .prism #prism-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+"""
+for _name,(_bg,_card,_ink,_muted,_colors) in PALETTES.items():
+    CSS += (f" body.prism.prism-{_name} {{ --ground:{_bg}; --card:{_card}; --ink:{_ink}; --faint:{_muted};"
+            f" --edge:color-mix(in srgb,{_ink} 20%,{_card}); color-scheme:{'light' if _name=='daylight' else 'dark'};"
+            + "".join(f"--prism-{i}:{color};" for i,color in enumerate(_colors))+" }\n")
+
+def render(links,state,dark,tile,robot,voice,settings,theme):
+    by_id = dict(entries(links))
+    cards = []
+    for item in state["tiles"]:
+        key, size, color = item["id"],item["size"],item["color"]
+        if key == ASSISTANT:
+            if not robot:
+                continue
+            content = ('<div class="prism-companion">'+robot
+                       +'<div class="companion-copy"><strong>Portall Assistant</strong>'
+                       +'<small id="prism-voice" data-voice-enabled="'+("1" if voice else "0")+'"></small></div></div>')
+            name = "Portall Assistant"
+        else:
+            link = by_id[key]
+            content = tile(link,dark,True)
+            name = str(link.get("name") or link["url"])
+        picker = ('<button type="button" class="prism-pick" aria-label="'
+                  +html.escape(name,quote=True)+'" hidden><span>↔</span></button>') if settings else ""
+        cards.append(f'<div class="prism-cell" data-key="{key}" data-size="{size}" data-color="{color}">'
+                     +content+picker+'</div>')
+    data = {"current":state,"default":defaults(links),"theme":theme}
+    encoded = json.dumps(data,ensure_ascii=True).replace("<","\\u003c")
+    toolbar = EDITOR if settings else ""
+    return ('<div id="prism-head"><div><h2 data-prism-text="home">Your space</h2>'
+            '<p data-prism-text="subtitle">Make it yours.</p></div>'
+            +('<button type="button" class="prism-action" id="prism-edit">✦ Studio</button>' if settings else '')
+            +'</div>'+toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
+            +'<script type="application/json" id="prism-data">'+encoded+'</script>')
+
+EDITOR = """
+<div id="prism-tools" hidden>
+ <div class="prism-toolbar-row">
+ <strong data-prism-text="ambience">Ambience</strong>
+ <button type="button" data-palette="auto">Auto</button>
+ <button type="button" data-palette="midnight">Midnight</button>
+ <button type="button" data-palette="dusk">Dusk</button>
+ <button type="button" data-palette="daylight">Daylight</button>
+ </div>
+ <div class="prism-toolbar-row">
+ <strong data-prism-text="format">Format</strong>
+ <button type="button" data-size="1x1">1 × 1</button>
+ <button type="button" data-size="2x1">2 × 1</button>
+ <button type="button" data-size="1x2">1 × 2</button>
+ <button type="button" data-size="2x2">2 × 2</button>
+ <button type="button" data-move="-1" aria-label="Earlier">←</button>
+ <button type="button" data-move="1" aria-label="Later">→</button>
+ </div>
+ <div class="prism-toolbar-row">
+ <strong data-prism-text="color">Color</strong>
+ """ + "".join(f'<button type="button" class="swatch" data-color="{i}" aria-label="Color {i+1}"></button>' for i in range(6)) + """
+ </div>
+ <div class="prism-toolbar-row">
+ <button type="button" id="prism-save" data-prism-text="save">Save</button>
+ <button type="button" id="prism-cancel" data-prism-text="cancel">Cancel</button>
+ <button type="button" id="prism-reset" data-prism-text="reset">Reset</button>
+ </div>
+ <p id="prism-hint" role="status"></p>
+</div>
+"""
+
+JS = """<script>
+(()=>{
+ const by=id=>document.getElementById(id);
+ const grid=by('prism-grid'), data=by('prism-data');
+ if(!grid||!data)return;
+ const fr=/^fr/i.test(navigator.language||'');
+ const words=fr?{home:'Ton espace',subtitle:'Compose ton accueil à ta façon.',ambience:'Ambiance',format:'Format',color:'Couleur',save:'Enregistrer',cancel:'Annuler',reset:'Réinitialiser',pick:'Choisis une tuile.',swap:'Choisis une autre tuile pour échanger leurs places, ou ajuste son format.',error:'Impossible d’enregistrer. Tes modifications sont conservées.',ready:'En attente',listen:'Je t’écoute…',think:'Je réfléchis…',speak:'Je te réponds…',companion:'Ton compagnon Portall'}:{home:'Your space',subtitle:'Make it yours.',ambience:'Ambience',format:'Format',color:'Color',save:'Save',cancel:'Cancel',reset:'Reset',pick:'Choose a tile.',swap:'Choose another tile to swap, or adjust its size.',error:'Could not save. Your changes are kept.',ready:'Ready',listen:'Listening…',think:'Thinking…',speak:'Speaking…',companion:'Your Portall companion'};
+ document.querySelectorAll('[data-prism-text]').forEach(n=>n.textContent=words[n.dataset.prismText]);
+ const av=by('av'), v=by('prism-voice');
+ if(av&&v){
+   const mood=()=>{v.textContent=v.dataset.voiceEnabled==='1'?(words[av.dataset.voice]||words.ready):words.companion;};
+   mood();new MutationObserver(mood).observe(av,{attributes:true,attributeFilter:['data-voice']});
+ }
+ const edit=by('prism-edit'), tools=by('prism-tools');
+ if(!edit||!tools)return;
+ const base=JSON.parse(data.textContent), cells=new Map(Array.from(grid.children).map(n=>[n.dataset.key,n]));
+ let current=structuredClone(base.current), draft=structuredClone(current), selected=null, active=false, saving=false;
+ const hint=by('prism-hint');
+ const palette=()=>draft.palette==='auto'?(base.theme==='light'?'daylight':'midnight'):draft.palette;
+ function draw(){
+   const p=palette();document.body.classList.remove('prism-midnight','prism-dusk','prism-daylight');document.body.classList.add('prism-'+p);
+   for(const t of draft.tiles){const cell=cells.get(t.id);if(!cell)continue;cell.dataset.size=t.size;cell.dataset.color=t.color;
+     cell.classList.toggle('selected',t.id===selected);grid.append(cell);
+     const pick=cell.querySelector('.prism-pick');if(pick){pick.hidden=!active;pick.setAttribute('aria-pressed',String(t.id===selected));}
+     const link=cell.querySelector('a.tile');if(link){if(active){if(!link.hasAttribute('data-old-tab'))link.setAttribute('data-old-tab',link.getAttribute('tabindex')||'');link.tabIndex=-1;}else if(link.hasAttribute('data-old-tab')){const old=link.getAttribute('data-old-tab');if(old)link.setAttribute('tabindex',old);else link.removeAttribute('tabindex');link.removeAttribute('data-old-tab');}}
+   }
+   const t=draft.tiles.find(x=>x.id===selected);
+   tools.querySelectorAll('[data-palette]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.palette===draft.palette)));
+   tools.querySelectorAll('[data-size],[data-color],[data-move]').forEach(b=>{
+     b.disabled=!t||saving;
+     if(b.dataset.size)b.setAttribute('aria-pressed',String(t&&t.size===b.dataset.size));
+     if(b.dataset.color!==undefined)b.setAttribute('aria-pressed',String(t&&t.color===Number(b.dataset.color)));
+   });
+   hint.textContent=t?words.swap:words.pick;
+ }
+ function mode(on){active=on;selected=null;tools.hidden=!on;edit.hidden=on;grid.classList.toggle('editing',on);draw();}
+ edit.onclick=()=>{draft=structuredClone(current);mode(true);};
+ grid.addEventListener('click',e=>{
+   if(!active)return;
+   const cell=e.target.closest('.prism-cell');if(!cell)return;
+   e.preventDefault();e.stopImmediatePropagation();
+   if(saving)return;
+   const id=cell.dataset.key;
+   if(!selected)selected=id;
+   else if(selected===id)selected=null;
+   else{const a=draft.tiles.findIndex(x=>x.id===selected),b=draft.tiles.findIndex(x=>x.id===id);
+     [draft.tiles[a],draft.tiles[b]]=[draft.tiles[b],draft.tiles[a]];}
+   draw();
+ },true);
+ // Keep the existing remote's tile key handling out of the editor.
+ document.addEventListener('keydown',e=>{if(active&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))e.stopPropagation();},true);
+ tools.addEventListener('click',e=>{
+   const b=e.target.closest('button');if(!b||saving)return;
+   const t=draft.tiles.find(x=>x.id===selected);
+   if(b.dataset.palette)draft.palette=b.dataset.palette;
+   else if(t&&b.dataset.size)t.size=b.dataset.size;
+   else if(t&&b.dataset.color!==undefined)t.color=Number(b.dataset.color);
+   else if(t&&b.dataset.move){
+     const visible=draft.tiles.filter(x=>cells.has(x.id));
+     const i=visible.findIndex(x=>x.id===selected), j=i+Number(b.dataset.move);
+     if(j>=0&&j<visible.length){const a=draft.tiles.indexOf(t),k=draft.tiles.indexOf(visible[j]);[draft.tiles[a],draft.tiles[k]]=[draft.tiles[k],draft.tiles[a]];}
+   }else if(b.id==='prism-reset'){draft=structuredClone(base.default);selected=null;}
+   else if(b.id==='prism-cancel'){draft=structuredClone(current);mode(false);return;}
+   else if(b.id==='prism-save'){save();return;}
+   draw();
+ });
+ async function save(){
+   saving=true;tools.querySelectorAll('button').forEach(b=>b.disabled=true);
+   try{const response=await fetch('/prism.json',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)});
+     if(!response.ok)throw Error();current=await response.json();location.reload();
+   }catch{saving=false;tools.querySelectorAll('button').forEach(b=>b.disabled=false);draw();hint.textContent=words.error;}
+ }
+})();
+</script>"""
