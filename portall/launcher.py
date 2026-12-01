@@ -2862,7 +2862,7 @@ def render(links, title="", subtitle="", theme="dark",
     if prism:
         prism_state = prism_ui.normalize(links, prism_state)
     prism_palette = prism_ui.palette(prism_state, theme) if prism else None
-    dark = (prism_palette != "daylight") if prism else str(theme).lower() != "light"
+    dark = (prism_palette not in prism_ui.LIGHT_PALETTES) if prism else str(theme).lower() != "light"
     accent = PALETTES.get(str(color).lower(), PALETTES[DEFAULT_PALETTE])
     nexus = str(layout).lower() == "nexus" and not saver
     aurora = str(layout).lower() == "aurora" and not saver
@@ -3142,7 +3142,7 @@ def render(links, title="", subtitle="", theme="dark",
 
     return PAGE % {
         "css": sheet,
-        "page_class": ("dashboard" + (" aurora" if aurora else " nexus" if nexus else " prism prism-" + prism_palette if prism else "")
+        "page_class": ("dashboard" + (" aurora" if aurora else " nexus" if nexus else " prism prism-" + prism_palette + (" prism-crystal" if prism_palette in prism_ui.CRYSTAL else "") if prism else "")
                        + (" plain" if not has_wall else "")
                        + (" aurora-motion" if aurora and motion and not has_wall else "")) if dashboard else "",
         "brand": brand,

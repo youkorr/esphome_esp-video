@@ -16,7 +16,17 @@ PALETTES = {
              ("#62539d","#32657f","#91536b","#367362","#805734","#505d97")),
     "daylight": ("#edf1f8","#ffffff","#20273b","#536078",
                  ("#e0d6ff","#cbe9ff","#fbd6e1","#c8ecdf","#ffdec0","#dce2ff")),
+    "obsidian": ("#111722","#202837","#f8fbff","#c6d1e2",
+                 ("#6e75c7","#4597b8","#bb657f","#47998a","#c19a62","#7881bd")),
+    "opal": ("#e5eaf5","#f8faff","#202b42","#44536b",
+                 ("#a49ada","#80c6e4","#e7a6bb","#82c6b8","#e2bc82","#9ca8da")),
+    "spectrum": ("#13172b","#262b45","#fbf9ff","#d2d5ee",
+                 ("#a570f5","#47cbf3","#ff699d","#54cfa7","#ffb65c","#7489ef")),
+    "amber": ("#231b19","#3c2b26","#fff7eb","#e1ccbd",
+                 ("#b58bd5","#72a9c5","#ce7780","#83ad91","#e1aa64","#b2a1c8")),
 }
+CRYSTAL = frozenset(("obsidian","opal","spectrum","amber"))
+LIGHT_PALETTES = frozenset(("daylight","opal"))
 SIZES = ("1x1", "2x1", "1x2", "2x2")
 AUTO_COLORS = {"youtube":2,"netflix":2,"jellyfin":0,"stremio":5,"home-assistant":1,
                "orange":4,"internet":1,"dossier":4,"web":3,"music":0}
@@ -216,8 +226,165 @@ CSS = """
 """
 for _name,(_bg,_card,_ink,_muted,_colors) in PALETTES.items():
     CSS += (f" body.prism.prism-{_name} {{ --ground:{_bg}; --card:{_card}; --ink:{_ink}; --faint:{_muted};"
-            f" --edge:color-mix(in srgb,{_ink} 20%,{_card}); color-scheme:{'light' if _name=='daylight' else 'dark'};"
+            f" --edge:color-mix(in srgb,{_ink} 20%,{_card}); color-scheme:{'light' if _name in LIGHT_PALETTES else 'dark'};"
             + "".join(f"--prism-{i}:{color};" for i,color in enumerate(_colors))+" }\n")
+
+# Crystal draws a static optical approximation, not an animated distortion map.
+# The gradient rim is a hollow masked layer: the underlying wallpaper remains
+# visible through the translucent fill. A bounded blur only on each surface
+# avoids a full-screen continuously updating filter.
+CSS += """
+ body.prism-crystal {
+   --glass-fill:rgba(15,21,32,.61);
+   --glass-glint:rgba(255,255,255,.16);
+   --glass-shadow:rgba(0,0,0,.28);
+   --glass-rim:linear-gradient(145deg,#fff9 0%,#b5cbff55 18%,#fff2 42%,#9ee9ff88 76%,#ffddb1aa 100%);
+   --glass-halo-a:#526de2;
+   --glass-halo-b:#ab6b87;
+   --glass-halo-c:#367e8c;
+   --crystal-rail-width:78px;
+ }
+ body.prism-crystal.prism-opal {
+   --glass-fill:rgba(247,250,255,.66); --glass-glint:rgba(255,255,255,.64);
+   --glass-shadow:rgba(68,88,125,.18);
+   --glass-rim:linear-gradient(145deg,#ffff 0%,#aec6e8aa 24%,#fff8 47%,#c2a8f3aa 74%,#f4cb9baa);
+   --glass-halo-a:#9bb8f0; --glass-halo-b:#edbedc; --glass-halo-c:#9dd6d8;
+ }
+ body.prism-crystal.prism-spectrum {
+   --glass-fill:rgba(18,19,37,.58);
+   --glass-rim:linear-gradient(140deg,#fff9 0%,#db91ffbb 16%,#67d9ff99 34%,#ffffff22 50%,#77f1c999 72%,#ffc26acc 88%,#f7baffaa);
+   --glass-halo-a:#8054cc; --glass-halo-b:#d05a8c; --glass-halo-c:#247ea9;
+ }
+ body.prism-crystal.prism-amber {
+   --glass-fill:rgba(37,25,22,.58);
+   --glass-rim:linear-gradient(145deg,#fff3dacc 0%,#ffd1a080 20%,#fff2 47%,#f3a97b88 74%,#ffdea6cc);
+   --glass-halo-a:#b37741; --glass-halo-b:#905777; --glass-halo-c:#426d80;
+ }
+ body.prism-crystal.plain {
+   background:radial-gradient(ellipse at 2% 5%,color-mix(in srgb,var(--glass-halo-a) 70%,transparent),transparent 54%),
+      radial-gradient(ellipse at 100% 11%,color-mix(in srgb,var(--glass-halo-b) 68%,transparent),transparent 50%),
+      radial-gradient(ellipse at 65% 100%,color-mix(in srgb,var(--glass-halo-c) 60%,transparent),transparent 60%),var(--ground);
+   background-attachment:fixed;
+ }
+ .prism-crystal.plain .wall { background:transparent; }
+ .prism-crystal header,.prism-crystal main { margin-left:calc(var(--crystal-rail-width) + 24px);width:auto; }
+ .prism-crystal header { padding:18px 22px 4px; }
+ .prism-crystal main { padding:8px 22px 24px; }
+ .prism-crystal header .now {
+   position:relative; isolation:isolate; padding:10px 20px; margin:4px 0 0;
+   min-height:84px; border-radius:24px;
+ }
+ .prism-crystal:not(.plain) .identity { background:none;padding:0; }
+ .prism-crystal .identity,.prism-crystal #prism-head h2,.prism-crystal #prism-head p {
+   text-shadow:0 1px 5px var(--ground),0 0 12px var(--ground);
+ }
+ .prism-crystal.prism-opal .identity,.prism-crystal.prism-opal #prism-head h2,.prism-crystal.prism-opal #prism-head p { text-shadow:0 0 8px #fff; }
+ .prism-crystal #prism-grid { gap:14px;grid-auto-rows:clamp(110px,18vmin,148px); }
+ .prism-crystal .prism-cell > .tile,.prism-crystal .prism-companion,
+ .prism-crystal header .now,.prism-crystal #prism-tools,.prism-crystal #crystal-rail {
+   border:1px solid #ffffff36;
+   background:linear-gradient(150deg,var(--glass-glint),transparent 48%),var(--glass-fill);
+   box-shadow:inset 0 1px 2px #ffffff38,inset 0 -2px 6px #ffffff12,0 6px 18px var(--glass-shadow);
+   backdrop-filter:blur(10px) saturate(125%);-webkit-backdrop-filter:blur(10px) saturate(125%);
+ }
+ .prism-crystal .prism-cell > .tile,.prism-crystal .prism-companion {
+   position:relative;isolation:isolate;
+   background:radial-gradient(ellipse at 6% 0%,color-mix(in srgb,var(--cell) 28%,transparent),transparent 64%),
+       linear-gradient(145deg,var(--glass-glint),transparent 54%),var(--glass-fill);
+   border-radius:22px;
+ }
+ .prism-crystal .prism-cell > .tile::before,.prism-crystal .prism-companion::before,
+ .prism-crystal header .now::before,.prism-crystal #crystal-rail::before {
+   content:"";position:absolute;inset:0;border-radius:inherit;padding:1.6px;
+   background:var(--glass-rim);pointer-events:none;z-index:2;
+   -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+   -webkit-mask-composite:xor;mask-composite:exclude;
+ }
+ .prism-crystal .prism-cell > .tile::after,.prism-crystal .prism-companion::after {
+   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+   background:radial-gradient(ellipse at 100% 100%,color-mix(in srgb,var(--cell) 32%,transparent),transparent 57%);
+ }
+ .prism-crystal .prism-cell .tile .in { padding:12px 15px; }
+ .prism-crystal .prism-cell .tile .icon {
+   filter:drop-shadow(0 1px 6px color-mix(in srgb,var(--cell) 55%,transparent));
+ }
+ .prism-crystal .prism-cell .tile:active,.prism-crystal .prism-cell .tile.press,
+ .prism-crystal .prism-cell .tile:focus-visible,.prism-crystal .prism-cell .tile.chosen {
+   border-color:var(--ring);box-shadow:0 0 0 3px var(--ring);
+ }
+ #crystal-rail { display:none; }
+ .prism-crystal #crystal-rail {
+   display:flex;flex-direction:column;align-items:center;gap:8px;
+   position:fixed;left:12px;top:14px;bottom:14px;width:var(--crystal-rail-width);
+   border-radius:25px;padding:12px 6px;z-index:35;isolation:isolate;
+ }
+ .prism-crystal #crystal-rail .crystal-monogram {
+   display:grid;place-items:center;width:45px;height:45px;border-radius:15px;
+   font-weight:750;font-size:23px;background:linear-gradient(140deg,#ffffff38,#ffffff05);
+   border:1px solid #ffffff66;margin-bottom:8px;
+ }
+ .prism-crystal #crystal-rail button {
+   display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;
+   width:100%;min-height:56px;padding:6px 2px;border-radius:15px;
+   border:1px solid transparent;background:transparent;color:var(--ink);
+   font:inherit;font-size:10px;font-weight:600;line-height:1.1;
+ }
+ .prism-crystal #crystal-rail button svg {
+   width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.65;
+   stroke-linecap:round;stroke-linejoin:round;
+ }
+ .prism-crystal #crystal-rail button:first-of-type {
+   border-color:#ffffff30;background:color-mix(in srgb,var(--ink) 11%,transparent);
+ }
+ .prism-crystal #crystal-rail button:active,.prism-crystal #crystal-rail button:focus-visible {
+   border-color:var(--ring);background:var(--glass-glint);
+ }
+ .prism-crystal #crystal-rail button:last-child { margin-top:auto; }
+ .prism-crystal #prism-tools { border-radius:22px;z-index:60; }
+ .prism #prism-tools [data-palette="obsidian"] { background:#202837;color:#f8fbff; }
+ .prism #prism-tools [data-palette="opal"] { background:#e5eaf5;color:#202b42; }
+ .prism #prism-tools [data-palette="spectrum"] { background:linear-gradient(135deg,#493875,#285a6d);color:#fff; }
+ .prism #prism-tools [data-palette="amber"] { background:#5b3e2d;color:#fff4e3; }
+ @supports not (backdrop-filter:blur(10px)) {
+   .prism-crystal .prism-cell > .tile,.prism-crystal .prism-companion,
+   .prism-crystal header .now,.prism-crystal #prism-tools,.prism-crystal #crystal-rail {
+     background:color-mix(in srgb,var(--card) 90%,transparent);
+   }
+ }
+ @media (orientation:portrait),(max-width:740px) {
+   .prism-crystal header,.prism-crystal main { margin-left:0; }
+   .prism-crystal main { padding:8px 16px 98px; }
+   .prism-crystal header { padding:12px 16px 4px; }
+   .prism-crystal #crystal-rail {
+     flex-direction:row;justify-content:space-evenly;top:auto;bottom:10px;left:10px;right:10px;
+     width:auto;height:70px;padding:5px 8px;gap:4px;border-radius:20px;
+   }
+   .prism-crystal #crystal-rail .crystal-monogram { display:none; }
+   .prism-crystal #crystal-rail button { flex:1;min-width:0;min-height:54px; }
+   .prism-crystal #crystal-rail button:last-child { margin-top:0; }
+ }
+ @media (max-height:430px) and (orientation:landscape) {
+   .prism-crystal #crystal-rail { gap:2px;overflow:auto; }
+   .prism-crystal #crystal-rail .crystal-monogram { display:none; }
+   .prism-crystal #crystal-rail button { min-height:42px; }
+ }
+"""
+
+def crystal_rail(assistant):
+    icons = {
+        "home": '<path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/>',
+        "apps": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+        "assistant": '<rect x="4" y="6" width="16" height="14" rx="5"/><path d="M12 3v3M1 11v4M23 11v4M8 11v2M16 11v2"/>',
+        "studio": '<path d="m12 2 2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7z"/>',
+        "settings": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+    }
+    tabs = [("home","Home"),("apps","Apps")]
+    if assistant:
+        tabs.append(("assistant","Assistant"))
+    tabs.extend((("studio","Studio"),("settings","Settings")))
+    return ('<nav id="crystal-rail" aria-label="Crystal"><span class="crystal-monogram" aria-hidden="true">P</span>'
+            + "".join(f'<button type="button" data-crystal-nav="{key}"><svg viewBox="0 0 24 24" aria-hidden="true">{icons[key]}</svg><span>{label}</span></button>'
+                      for key,label in tabs)+'</nav>')
 
 def render(links,state,dark,tile,robot,voice,settings,theme):
     by_id = dict(entries(links))
@@ -246,6 +413,7 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
             '<p data-prism-text="subtitle">Make it yours.</p></div>'
             +('<button type="button" class="prism-action" id="prism-edit">✦ Studio</button>' if settings else '')
             +'</div>'+toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
+            +(crystal_rail(bool(robot)) if settings else '')
             +'<script type="application/json" id="prism-data">'+encoded+'</script>')
 
 EDITOR = """
@@ -256,6 +424,13 @@ EDITOR = """
  <button type="button" data-palette="midnight">Midnight</button>
  <button type="button" data-palette="dusk">Dusk</button>
  <button type="button" data-palette="daylight">Daylight</button>
+ </div>
+ <div class="prism-toolbar-row">
+ <strong>Crystal</strong>
+ <button type="button" data-palette="obsidian">Obsidian</button>
+ <button type="button" data-palette="opal">Opal</button>
+ <button type="button" data-palette="spectrum">Spectrum</button>
+ <button type="button" data-palette="amber">Amber</button>
  </div>
  <div class="prism-toolbar-row">
  <strong data-prism-text="format">Format</strong>
@@ -293,13 +468,30 @@ JS = """<script>
    mood();new MutationObserver(mood).observe(av,{attributes:true,attributeFilter:['data-voice']});
  }
  const edit=by('prism-edit'), tools=by('prism-tools');
+ const labels=fr?{home:'Accueil',apps:'Applications',assistant:'Assistant',studio:'Studio',settings:'Réglages'}:
+ {home:'Home',apps:'Apps',assistant:'Assistant',studio:'Studio',settings:'Settings'};
+ document.querySelectorAll('[data-crystal-nav]').forEach(button=>{
+   const key=button.dataset.crystalNav;
+   button.querySelector('span').textContent=labels[key];
+   button.onclick=()=>{
+     if(key==='home')window.scrollTo(0,0);
+     if(key==='apps')grid.scrollIntoView({block:'start'});
+     if(key==='assistant')grid.querySelector('[data-key="assistant"]')?.scrollIntoView({block:'center'});
+     if(key==='studio'){
+       if(edit&&!edit.hidden)edit.click();
+       tools?.scrollIntoView({block:'start'});
+     }
+     if(key==='settings')by('appearance-open')?.click();
+   };
+ });
  if(!edit||!tools)return;
  const base=JSON.parse(data.textContent), cells=new Map(Array.from(grid.children).map(n=>[n.dataset.key,n]));
  let current=structuredClone(base.current), draft=structuredClone(current), selected=null, active=false, saving=false;
  const hint=by('prism-hint');
  const palette=()=>draft.palette==='auto'?(base.theme==='light'?'daylight':'midnight'):draft.palette;
  function draw(){
-   const p=palette();document.body.classList.remove('prism-midnight','prism-dusk','prism-daylight');document.body.classList.add('prism-'+p);
+   const p=palette();document.body.classList.remove('prism-midnight','prism-dusk','prism-daylight','prism-obsidian','prism-opal','prism-spectrum','prism-amber');document.body.classList.add('prism-'+p);
+   document.body.classList.toggle('prism-crystal',['obsidian','opal','spectrum','amber'].includes(p));
    for(const t of draft.tiles){const cell=cells.get(t.id);if(!cell)continue;cell.dataset.size=t.size;cell.dataset.color=t.color;
      cell.classList.toggle('selected',t.id===selected);grid.append(cell);
      const pick=cell.querySelector('.prism-pick');if(pick){pick.hidden=!active;pick.setAttribute('aria-pressed',String(t.id===selected));}

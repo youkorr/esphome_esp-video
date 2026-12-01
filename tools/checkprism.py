@@ -19,6 +19,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert store.save(value)==value
     assert prism_ui.Store(links,path).snapshot()==value
     assert "SECRET" not in pathlib.Path(path).read_text()
+    for finish in prism_ui.CRYSTAL:
+        crystal={**value,"palette":finish}
+        assert store.save(crystal)==crystal
+        assert prism_ui.Store(links,path).snapshot()==crystal
+        page=launcher.render(links,layout="prism",avatar=True,settings=True,prism_state=crystal)
+        assert "prism-"+finish+" prism-crystal" in page
+        assert 'id="crystal-rail"' in page
+        assert 'id="quick-panel"' not in page
+    store.save(value)
     assert len(prism_ui.Store(links+[{"url":"https://example.test/new"}],path).snapshot()["tiles"])==4
     invalid=store.snapshot()
     invalid["tiles"][0]["color"]=9
