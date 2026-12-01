@@ -227,6 +227,8 @@ ADD ${RAW}/ha_send.py /app/ha_send.py
 COPY run.py /app/run.py
 COPY kiosk.py /app/kiosk.py
 COPY launcher.py /app/launcher.py
+COPY nexus_ui.py /app/nexus_ui.py
+COPY diagnostics.py /app/diagnostics.py
 COPY speedtest.py /app/speedtest.py
 COPY appearance.py /app/appearance.py
 COPY appearance_store.py /app/appearance_store.py

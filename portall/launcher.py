@@ -28,6 +28,7 @@ wallpaper that will not load leaves the plain colour behind it, which is why it
 is allowed to be fetched at all.
 """
 import html
+import nexus_ui
 import http.server
 import json
 import math
@@ -2858,8 +2859,9 @@ def render(links, title="", subtitle="", theme="dark",
     """
     dark = str(theme).lower() != "light"
     accent = PALETTES.get(str(color).lower(), PALETTES[DEFAULT_PALETTE])
+    nexus = str(layout).lower() == "nexus" and not saver
     aurora = str(layout).lower() == "aurora" and not saver
-    dashboard = (str(layout).lower() == "dashboard" or aurora) and not saver
+    dashboard = (str(layout).lower() == "dashboard" or aurora or nexus) and not saver
     settings = bool(settings) and not saver
 
     addresses = _addresses(urls)
@@ -2923,7 +2925,7 @@ def render(links, title="", subtitle="", theme="dark",
         heading = f"<h2>{html.escape(name)}</h2>" if name else ""
         body.append(f'<section>{heading}<div class="group">{tiles}</div></section>')
 
-    if aurora and groups:
+    if (aurora or nexus) and groups:
         body = [_aurora_groups(groups, dark)]
 
     # Nought means let the panel decide, which is what a launcher shown on
@@ -2941,7 +2943,7 @@ def render(links, title="", subtitle="", theme="dark",
     if buttons:
         grid = (f"repeat({columns}, minmax(0, 26vmin))" if columns > 0
                 else "repeat(auto-fill, 26vmin)")
-    elif aurora:
+    elif aurora or nexus:
         grid = f"repeat({max(1, min(5, columns or 5))}, minmax(0, 1fr))"
     elif dashboard:
         grid = f"repeat({max(1, min(6, columns or 3))}, minmax(0, 1fr))"
@@ -3028,12 +3030,14 @@ def render(links, title="", subtitle="", theme="dark",
         sheet = DASHBOARD_CSS + (AURORA_CSS if aurora else "") + bar_rules + f" .dashboard {{ --ring: {ring}; }}\n"
     else:
         sheet = bar_rules
-    if aurora and has_wall and BLURS.get(str(blur).lower(), "0px") == "0px":
+    if nexus:
+        sheet += nexus_ui.CSS
+    if (aurora or nexus) and has_wall and BLURS.get(str(blur).lower(), "0px") == "0px":
         # The 6% overscan exists to hide blurred edges. With blur off it
         # needlessly crops and resamples the original wallpaper.
-        sheet += " .aurora .wall { transform: none; }\n"
+        sheet += " .aurora .wall, .nexus .wall { transform: none; }\n"
         if dim == 0:
-            sheet += " .aurora .wall { filter: none; }\n"
+            sheet += " .aurora .wall, .nexus .wall { filter: none; }\n"
     if saver:
         sheet += SAVER_CSS + saver_rules
     if acting:
@@ -3099,8 +3103,8 @@ def render(links, title="", subtitle="", theme="dark",
         heading = ""
         moving.append(DASHBOARD_JS)
     if settings:
-        sheet += appearance.CSS
-        moving.append(appearance.JS)
+        sheet += appearance.CSS + nexus_ui.QUICK_CSS
+        moving.append(appearance.JS + nexus_ui.quick_html(speedtest))
     settings_dialog = ""
     if settings:
         fields = json.dumps(appearance.FIELDS, ensure_ascii=True).replace("<", "\\u003c")
@@ -3114,7 +3118,7 @@ def render(links, title="", subtitle="", theme="dark",
 
     return PAGE % {
         "css": sheet,
-        "page_class": ("dashboard" + (" aurora" if aurora else "")
+        "page_class": ("dashboard" + (" aurora" if aurora else " nexus" if nexus else "")
                        + (" plain" if not has_wall else "")
                        + (" aurora-motion" if aurora and motion and not has_wall else "")) if dashboard else "",
         "brand": brand,
@@ -3249,7 +3253,9 @@ def start(links, title="", subtitle="", theme="dark",
                     "dashboard": (appearance_file + ".avatar" if appearance_file
                                   else avatar_file + ".dashboard" if avatar_file else None),
                     "aurora": (appearance_file + ".aurora-avatar" if appearance_file
-                               else avatar_file + ".aurora" if avatar_file else None)}
+                               else avatar_file + ".aurora" if avatar_file else None),
+                    "nexus": (appearance_file + ".nexus-avatar" if appearance_file
+                              else avatar_file + ".nexus" if avatar_file else None)}
     kind = where = files = picture = addresses = None
     mime, mirrored = "application/octet-stream", False
     initial_look = preferences.snapshot()
@@ -3384,7 +3390,7 @@ def start(links, title="", subtitle="", theme="dark",
 
     # Where the avatar was last put, read once and kept in memory. A spot that
     # cannot be read is the corner it starts in -- never a reason to fail.
-    spots = {"classic": None, "dashboard": None, "aurora": None}
+    spots = {"classic": None, "dashboard": None, "aurora": None, "nexus": None}
     for name, stored_file in avatar_files.items():
         if stored_file:
             try:

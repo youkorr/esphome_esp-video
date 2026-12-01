@@ -43,6 +43,7 @@ Two rules this file lives under, both the add-on's own:
 """
 
 import glob
+import diagnostics
 import html
 import json
 import os
@@ -707,6 +708,10 @@ class SignIn:
                 self._reply(conn, 200, "application/json", json.dumps({
                     "panel": session.name if session else None,
                     "message": self.message}))
+            elif method == "GET" and path == "/diagnostics":
+                self._reply(conn, 200, "text/html; charset=utf-8", diagnostics.PAGE)
+            elif method == "GET" and path == "/diagnostics-data":
+                self._reply(conn, 200, "application/json", json.dumps(diagnostics.snapshot()))
             elif method == "GET" and path in ("/", ""):
                 prefix = headers.get("x-ingress-path", "")
                 self._reply(conn, 200, "text/html; charset=utf-8",
@@ -891,6 +896,7 @@ PAGE = """<!doctype html>
  data-missing="%(missing)s" data-message="%(message)s">
  <div id="pick">
   <h1 data-k="title"></h1>
+  <p><a href="diagnostics">Portall Diagnostics</a></p>
   <p data-k="intro"></p>
   <p class="warn" id="warn"></p>
   <ul>%(rows)s</ul>
