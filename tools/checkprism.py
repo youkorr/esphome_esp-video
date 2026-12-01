@@ -61,10 +61,15 @@ with tempfile.TemporaryDirectory() as tmp:
 for layout in ("classic","dashboard","prism"):
     page=launcher.render(links,layout=layout,avatar=True,settings=True,prism_state=value)
     assert page.count('id="av"')==1,layout
-    assert 'id="appearance-open"' in page
+    assert page.count('id="appearance-open"')==1
     assert ('id="prism-grid"' in page)==(layout=="prism")
     assert 'id="quick-panel"' not in page
     if layout=="prism":
+        assert page.count('id="prism-edit"')==1
+        assert 'id="prism-head"' not in page and 'id="prism-empty"' not in page
+        assert 'prism-assistant-view' in page
+        assert 'data-crystal-nav="settings" id="appearance-open"' in page
+        assert 'data-crystal-nav="studio" id="prism-edit"' in page
         assert 'prism-dusk' in page and 'data-entity="switch.tv"' in page
         assert 'data-size="2x2"' in page
 assert 'id="prism-grid"' not in launcher.render(links,layout="prism",saver=True,settings=True)

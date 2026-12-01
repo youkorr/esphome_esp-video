@@ -1,3 +1,17 @@
+## 4.72.5 — Prism holographic assistant and clean views
+
+- Remove decorative headings, subtitles and empty-page text across all Prism views. Retain all app names, navigation labels, assistant status and functional Studio instructions.
+- Give the dedicated Assistant view a full-size luminous sphere, static blue/violet backdrop, optical rim and projection ring around the original animated SVG. React to existing real voice states (listening, thinking, speaking) using state-based halo colors. No added idle animation loop. Home wallpaper, tile size and saved composition are unchanged; the dedicated scene temporarily uses its own backdrop and hides the header.
+- Map the original voice engine's surprised/thinking/happy states to the listening/thinking/speaking halo and status. Browser tests check the actual moving mouth, eye shapes, expression overlays, weather reactions, responsive orb and restoration of Home. Restore keyboard focus to the actual Settings opener when closing the appearance dialog. Physical panel performance remains to be validated.
+
+## 4.72.4 — A clean Prism home
+
+- Remove the Home heading and introductory subtitle from the visible Home canvas, including their reserved space. Keep the contextual heading in Applications, Assistant and Studio. Clock, date, weather and user-selected favorites remain unchanged.
+
+## 4.72.3 — Clean Prism navigation
+
+- Remove duplicate Settings and Studio buttons from the header and main content. Both actions now live exclusively in Prism's navigation rail (bottom dock in portrait/solid palettes). Keep the original appearance dialog, Studio persistence and Classic/Dashboard settings buttons unchanged.
+
 ## 4.72.2 — Stremio icon
 
 - Embed the official full-color Stremio SVG in the local icon library. `icon: stremio` now displays the purple/blue service mark in all launcher layouts, without network requests or configuration changes.

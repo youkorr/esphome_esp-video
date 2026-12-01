@@ -155,7 +155,6 @@ CSS = """
    grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:16px 3vw 8px; background:transparent;border:0; }
  .prism .identity { grid-column:1;grid-row:1;font-size:clamp(19px,3vmin,28px); }
  .prism .identity > span::after { content:'  /  PRISM'; font-size:.55em; letter-spacing:.18em; font-weight:550; }
- .prism header > .appearance-open { grid-column:2;grid-row:1;justify-self:end;margin:0; }
  .prism .now { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; margin:4px 0; gap:10px; }
  .prism .when { flex:1; }
  .prism .time { font-size:clamp(40px,7vmin,70px);font-weight:620;letter-spacing:-.05em; }
@@ -164,9 +163,6 @@ CSS = """
  .prism:not(.plain) .identity,.prism:not(.plain) .now { background:color-mix(in srgb,var(--ground) 82%,transparent); border-radius:14px;padding:8px 12px; }
  .prism main { padding:8px 3vw 24px;min-width:0; flex:1; }
  .prism .dashboard-heading { display:none; }
- .prism #prism-head { display:flex; align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px; }
- .prism #prism-head h2 { font-size:clamp(18px,2.8vmin,26px); text-transform:none; letter-spacing:-.02em;color:var(--ink);margin:0;border:0;padding:0; }
- .prism #prism-head p { margin:2px 0 0;color:var(--faint);font-size:clamp(12px,1.8vmin,16px); }
  .prism #prism-grid { display:grid;grid-template-columns:repeat(var(--prism-cols),minmax(0,1fr));
    grid-auto-rows:clamp(108px,18vmin,148px);gap:clamp(9px,1.4vmin,16px);zoom:1; }
  .prism .prism-cell { position:relative;min-width:0;min-height:0;grid-column:span 1;grid-row:span 1; }
@@ -281,10 +277,10 @@ CSS += """
    min-height:84px; border-radius:24px;
  }
  .prism-crystal:not(.plain) .identity { background:none;padding:0; }
- .prism-crystal .identity,.prism-crystal #prism-head h2,.prism-crystal #prism-head p {
+ .prism-crystal .identity {
    text-shadow:0 1px 5px var(--ground),0 0 12px var(--ground);
  }
- .prism-crystal.prism-opal .identity,.prism-crystal.prism-opal #prism-head h2,.prism-crystal.prism-opal #prism-head p { text-shadow:0 0 8px #fff; }
+ .prism-crystal.prism-opal .identity { text-shadow:0 0 8px #fff; }
  .prism-crystal #prism-grid { gap:14px;grid-auto-rows:clamp(110px,18vmin,148px); }
  .prism-crystal .prism-cell > .tile,.prism-crystal .prism-companion,
  .prism-crystal header .now,.prism-crystal #prism-tools,.prism-crystal #crystal-rail {
@@ -427,7 +423,7 @@ CSS += """
  .prism .prism-cell[data-size="1x2"] .prism-companion,
  .prism .prism-cell[data-size="2x2"] .prism-companion { flex-direction:column; }
  .prism .prism-cell[data-size="1x1"] .prism-companion .brand-mark { width:clamp(64px,12vmin,100px); }
- .prism .prism-cell[hidden],.prism #prism-empty[hidden] { display:none !important; }
+ .prism .prism-cell[hidden] { display:none !important; }
  .prism .prism-cell[data-frame="false"] > .tile,
  .prism .prism-cell[data-frame="false"] .prism-companion {
    border-color:transparent; box-shadow:none;
@@ -436,9 +432,6 @@ CSS += """
  .prism .prism-cell[data-frame="false"] .prism-companion::before { content:none; }
  .prism .prism-cell[data-frame="false"] > .tile:focus-visible,
  .prism .prism-cell[data-frame="false"] > .tile.chosen { outline:2px solid var(--ring); }
- .prism #prism-empty { text-align:center; padding:24px; color:var(--ink); }
- .prism #prism-head h2 { font-size:clamp(20px,3vmin,28px); }
- .prism #prism-head p { text-shadow:0 1px 6px var(--ground); }
  .prism:not(.prism-crystal) #crystal-rail {
    display:flex; position:fixed; bottom:10px; left:50%; transform:translateX(-50%);
    z-index:35; gap:8px; align-items:center; padding:6px 12px; max-width:96vw;
@@ -460,6 +453,13 @@ CSS += """
    background:color-mix(in srgb,var(--ink) 15%,transparent);
    border-color:color-mix(in srgb,var(--ink) 24%,transparent);
  }
+ .prism #crystal-rail #appearance-open {
+   display:flex; flex-direction:column; align-items:center; justify-content:center;
+   gap:4px; min-width:0; min-height:48px; padding:5px 2px;
+   background:transparent; color:var(--ink); border:1px solid transparent;
+   border-radius:15px; font-size:10px; font-weight:600; line-height:1.1;
+ }
+ .prism #crystal-rail #appearance-open:focus-visible { outline:2px solid var(--ring); outline-offset:0; }
  .prism #crystal-rail button:disabled { opacity:.45; }
  .prism #crystal-rail button[data-crystal-nav="ha"] span { max-width:100%; overflow-wrap:normal; white-space:normal; }
  @media (max-width:480px) {
@@ -472,6 +472,103 @@ CSS += """
  }
  .prism #prism-tools button[data-toggle="home"][aria-pressed="true"]::before { content:'★ '; }
  .prism #prism-tools button[data-toggle="frame"][aria-pressed="true"]::before { content:'✓ '; }
+"""
+
+# Holographic assistant: a static scene around the one real animated SVG.
+# The scene exists only in the dedicated view, never replaces the home wallpaper
+# or modifies the user's saved tile dimensions and colors.
+CSS += """
+ body.prism.prism-assistant-view {
+   --ground:#080f2b; --card:#141d42; --ink:#f0f7ff; --faint:#b5c5ee; --edge:#5867a0;
+   color-scheme:dark;
+   background:
+     radial-gradient(ellipse at 63% 45%,#202e7c77,transparent 46%),
+     radial-gradient(ellipse at 95% 100%,#7b20ae88,transparent 46%),
+     radial-gradient(ellipse at 12% 90%,#0078d555,transparent 50%),
+     linear-gradient(150deg,#070e23,#111446 65%,#17113b);
+ }
+ .prism.prism-assistant-view .wall { visibility:hidden; }
+ .prism.prism-assistant-view header { display:none; }
+ .prism.prism-assistant-view main { display:flex; flex:1; min-height:100vh; padding:24px 24px 40px; }
+ .prism.prism-assistant-view #prism-grid {
+   display:flex; align-items:center; justify-content:center;
+   flex:1; min-width:0; width:100%;
+ }
+ .prism.prism-assistant-view #prism-grid > [data-key="assistant"] {
+   --orb:clamp(210px,48vmin,420px);
+   width:min(100%,calc(var(--orb) * 1.65)); height:auto;
+ }
+ .prism.prism-assistant-view #prism-grid .prism-companion {
+   --halo:#49b6ff; --rim:#975cff; --halo-dim:#0a8fff44;
+   min-height:calc(var(--orb) * 1.38); height:auto; flex-direction:column;
+   gap:clamp(8px,2vmin,18px); padding:12px 0;
+   background:none; border:0; border-radius:0; box-shadow:none;
+   backdrop-filter:none; -webkit-backdrop-filter:none;
+   overflow:visible; isolation:isolate; justify-content:center;
+ }
+ .prism.prism-assistant-view #prism-grid .prism-companion::before,
+ .prism.prism-assistant-view #prism-grid .prism-companion::after { content:none; }
+ .prism.prism-assistant-view #prism-grid .prism-companion[data-voice-state="listen"] { --halo:#39e6ff; --rim:#647bff; --halo-dim:#23ddff66; }
+ .prism.prism-assistant-view #prism-grid .prism-companion[data-voice-state="think"] { --halo:#b296ff; --rim:#ef77fa; --halo-dim:#a550ff66; }
+ .prism.prism-assistant-view #prism-grid .prism-companion[data-voice-state="speak"] { --halo:#60f6d3; --rim:#3eafff; --halo-dim:#25dca655; }
+ .prism.prism-assistant-view #prism-grid .prism-companion .brand-mark {
+   display:grid; place-items:center; position:relative; isolation:isolate;
+   width:min(var(--orb),85vw); height:min(var(--orb),85vw);
+   aspect-ratio:1; max-width:100%; max-height:none;
+   border-radius:50%;
+   border:1.5px solid var(--halo);
+   background:
+     radial-gradient(ellipse at 24% 15%,#b1e8ff28,transparent 40%),
+     radial-gradient(ellipse at 75% 85%,var(--halo-dim),transparent 65%),
+     radial-gradient(circle,#21325d66,#07132d55 70%,#1a1e5144);
+   box-shadow:inset 0 0 24px var(--halo-dim),inset -12px 0 24px #9877ff30,
+     0 0 28px var(--halo-dim),0 0 65px #6457ff25;
+ }
+ .prism.prism-assistant-view #prism-grid .brand-mark::before {
+   content:""; position:absolute; inset:-2px; border-radius:50%; pointer-events:none;
+   border-top:2px solid #d5faff99; border-right:2px solid var(--rim);
+   border-bottom:2px solid var(--halo); border-left:2px solid transparent;
+   transform:rotate(-25deg);
+ }
+ .prism.prism-assistant-view #prism-grid .brand-mark::after {
+   content:"";position:absolute; left:-9%;right:-9%;bottom:-10%;
+   height:15%;border-radius:50%;pointer-events:none;z-index:-1;
+   border:2px solid var(--halo);
+   box-shadow:inset 0 0 16px var(--halo-dim),0 0 22px var(--halo-dim);
+   background:radial-gradient(ellipse,transparent 54%,var(--halo-dim) 56%,transparent 62%);
+ }
+ .prism.prism-assistant-view #prism-grid .brand-mark #av {
+   position:relative;inset:auto;width:72%;height:auto;aspect-ratio:174 / 142;
+   max-width:none;transform:none;margin:0;
+ }
+ .prism.prism-assistant-view #prism-grid .brand-mark #av svg {
+   width:100%;height:100%;overflow:visible;
+   filter:drop-shadow(0 0 8px var(--halo-dim));
+ }
+ .prism.prism-assistant-view #prism-grid #av svg > path:first-of-type {
+   stroke:var(--halo);
+ }
+ .prism.prism-assistant-view #prism-grid #av svg > rect:nth-of-type(1) {
+   fill:url(#pxhead);stroke:var(--halo);stroke-width:2;
+ }
+ .prism.prism-assistant-view #prism-grid #av svg > rect:nth-of-type(3),
+ .prism.prism-assistant-view #prism-grid #av svg > rect:nth-of-type(4) {
+   fill:url(#pxcup);stroke:var(--rim);stroke-width:1;
+ }
+ .prism.prism-assistant-view #prism-grid .companion-copy {
+   display:block;flex:none;text-align:center;padding-top:calc(var(--orb) * .10);
+ }
+ .prism.prism-assistant-view #prism-grid .companion-copy strong {
+   font-size:clamp(18px,3vmin,28px);font-weight:600;letter-spacing:.03em;
+ }
+ .prism.prism-assistant-view #prism-grid .companion-copy small {
+   display:block;margin-top:6px;color:var(--halo);font-size:clamp(13px,2vmin,18px);
+ }
+ .prism.prism-assistant-view #crystal-rail { background:#151c3cdd; color:var(--ink); }
+ @media (orientation:portrait),(max-width:740px) {
+   .prism.prism-assistant-view main { padding:18px 12px 100px; }
+ }
+ .prism.prism-assistant-view:not(.prism-crystal) main { padding-bottom:100px; }
 """
 
 def ha_shortcut(links):
@@ -504,9 +601,16 @@ def crystal_rail(assistant, ha_key=None):
     if assistant:
         tabs.append(("assistant","Assistant"))
     tabs.extend((("studio","Studio"),("settings","Settings")))
-    return ('<nav id="crystal-rail" aria-label="Crystal"><span class="crystal-monogram" aria-hidden="true">P</span>'
-            + "".join(f'<button type="button" data-crystal-nav="{key}"><svg viewBox="0 0 24 24" aria-hidden="true">{icons[key]}</svg><span>{label}</span></button>'
-                      for key,label in tabs)+'</nav>')
+    def button(key, label):
+        extra = (' id="appearance-open" aria-haspopup="dialog" aria-controls="appearance-dialog"'
+                 if key == "settings" else
+                 ' id="prism-edit" aria-controls="prism-tools" aria-expanded="false"'
+                 if key == "studio" else "")
+        return (f'<button type="button" data-crystal-nav="{key}"{extra}>'
+                f'<svg viewBox="0 0 24 24" aria-hidden="true">{icons[key]}</svg>'
+                f'<span>{label}</span></button>')
+    return ('<nav id="crystal-rail" aria-label="Prism"><span class="crystal-monogram" aria-hidden="true">P</span>'
+            + "".join(button(key,label) for key,label in tabs)+'</nav>')
 
 def render(links,state,dark,tile,robot,voice,settings,theme):
     by_id = dict(entries(links))
@@ -518,7 +622,7 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
                 continue
             content = ('<div class="prism-companion">'+robot
                        +'<div class="companion-copy"><strong>Portall Assistant</strong>'
-                       +'<small id="prism-voice" data-voice-enabled="'+("1" if voice else "0")+'"></small></div></div>')
+                       +'<small id="prism-voice" role="status" data-voice-enabled="'+("1" if voice else "0")+'"></small></div></div>')
             name = "Portall Assistant"
         else:
             link = by_id[key]
@@ -536,11 +640,7 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
     data = {"current":state,"default":defaults(links),"theme":theme,"ha":ha_key}
     encoded = json.dumps(data,ensure_ascii=True).replace("<","\\u003c")
     toolbar = EDITOR if settings else ""
-    return ('<div id="prism-head"><div><h2 data-prism-text="home">Your space</h2>'
-            '<p data-prism-text="subtitle">Make it yours.</p></div>'
-            +('<button type="button" class="prism-action" id="prism-edit">✦ Studio</button>' if settings else '')
-            +'</div>'+toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
-            +'<p id="prism-empty" hidden data-prism-text="empty">Choose your favorites in Studio.</p>'
+    return (toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
             +(crystal_rail(bool(robot), ha_key) if settings else '')
             +'<script type="application/json" id="prism-data">'+encoded+'</script>')
 
@@ -593,33 +693,33 @@ JS = """<script>
  const grid=by('prism-grid'), data=by('prism-data');
  if(!grid||!data)return;
  const fr=/^fr/i.test(navigator.language||'');
- const words=fr?{home:'Ton espace',subtitle:'Compose ton accueil à ta façon.',ambience:'Ambiance',format:'Format',color:'Couleur',save:'Enregistrer',cancel:'Annuler',reset:'Réinitialiser',pick:'Choisis une tuile.',swap:'Choisis une autre tuile pour échanger leurs places, ou ajuste son format.',error:'Impossible d’enregistrer. Tes modifications sont conservées.',ready:'En attente',listen:'Je t’écoute…',think:'Je réfléchis…',speak:'Je te réponds…',companion:'Ton compagnon Portall'}:{home:'Your space',subtitle:'Make it yours.',ambience:'Ambience',format:'Format',color:'Color',save:'Save',cancel:'Cancel',reset:'Reset',pick:'Choose a tile.',swap:'Choose another tile to swap, or adjust its size.',error:'Could not save. Your changes are kept.',ready:'Ready',listen:'Listening…',think:'Thinking…',speak:'Speaking…',companion:'Your Portall companion'};
+ const words=fr?{ambience:'Ambiance',format:'Format',color:'Couleur',save:'Enregistrer',cancel:'Annuler',reset:'Réinitialiser',pick:'Choisis une tuile.',swap:'Choisis une autre tuile pour échanger leurs places, ou ajuste son format.',error:'Impossible d’enregistrer. Tes modifications sont conservées.',ready:'En attente',listen:'Je t’écoute…',think:'Je réfléchis…',speak:'Je te réponds…',companion:'Ton compagnon Portall'}:{ambience:'Ambience',format:'Format',color:'Color',save:'Save',cancel:'Cancel',reset:'Reset',pick:'Choose a tile.',swap:'Choose another tile to swap, or adjust its size.',error:'Could not save. Your changes are kept.',ready:'Ready',listen:'Listening…',think:'Thinking…',speak:'Speaking…',companion:'Your Portall companion'};
  document.querySelectorAll('[data-prism-text]').forEach(n=>n.textContent=words[n.dataset.prismText]);
  const av=by('av'), v=by('prism-voice');
  if(av&&v){
-   const mood=()=>{v.textContent=v.dataset.voiceEnabled==='1'?(words[av.dataset.voice]||words.ready):words.companion;};
+   const mood=()=>{
+     const raw=av.dataset.voice||'neutral';
+     const state=({surprised:'listen',thinking:'think',happy:'speak'})[raw]||raw;
+     v.textContent=v.dataset.voiceEnabled==='1'?(words[state]||words.ready):words.companion;
+     av.closest('.prism-companion').dataset.voiceState=state;
+   };
    mood();new MutationObserver(mood).observe(av,{attributes:true,attributeFilter:['data-voice']});
  }
  const edit=by('prism-edit'), tools=by('prism-tools');
  const labels=fr?{home:'Accueil',apps:'Applications',ha:'Home Assistant',assistant:'Assistant',studio:'Studio',settings:'Réglages'}:
  {home:'Home',apps:'Applications',ha:'Home Assistant',assistant:'Assistant',studio:'Studio',settings:'Settings'};
- Object.assign(words,fr?{favorite:'Sur l’accueil',frame:'Contour',clearHome:'Vider l’accueil',empty:'Choisis tes favoris dans Studio.',appsSubtitle:'Tous tes liens et commandes.',studioSubtitle:'Sélectionne les tuiles à personnaliser.'}:{favorite:'On home',frame:'Border',clearHome:'Empty home',empty:'Choose your favorites in Studio.',appsSubtitle:'All your links and controls.',studioSubtitle:'Choose cards to customize.'});
+ Object.assign(words,fr?{favorite:'Sur l’accueil',frame:'Contour',clearHome:'Vider l’accueil'}:{favorite:'On home',frame:'Border',clearHome:'Empty home'});
  document.querySelectorAll('[data-prism-text]').forEach(n=>n.textContent=words[n.dataset.prismText]);
  const base=JSON.parse(data.textContent), cells=new Map(Array.from(grid.children).map(n=>[n.dataset.key,n]));
  let current=structuredClone(base.current), draft=structuredClone(current), selected=null, active=false, saving=false;
  let view='home';
  function showView(){
-   let count=0;
+   document.body.classList.toggle('prism-assistant-view',!active&&view==='assistant'&&!!av);
    for(const t of (active?draft:current).tiles){
      const cell=cells.get(t.id);if(!cell)continue;
      const show=active||(view==='home'?t.home:view==='assistant'?t.id==='assistant':t.id!=='assistant');
-     cell.hidden=!show;if(show)count++;
+     cell.hidden=!show;
    }
-   // An empty Home is a valid minimalist view, not an error.
-   by('prism-empty').hidden=!!count||view==='home';
-   const title=by('prism-head').querySelector('h2'), subtitle=by('prism-head').querySelector('p');
-   title.textContent=active?labels.studio:labels[view];
-   subtitle.textContent=active?words.studioSubtitle:view==='apps'?words.appsSubtitle:words.subtitle;
    document.querySelectorAll('[data-crystal-nav]').forEach(b=>{
      const k=b.dataset.crystalNav;
      if(k===(active?'studio':view))b.setAttribute('aria-current','page');
@@ -642,11 +742,12 @@ JS = """<script>
          else location.href=link.href;
        }
      }
-     if(key==='studio'){
-       if(edit&&!edit.hidden)edit.click();
-       tools?.scrollIntoView({block:'start'});
+     if(key==='studio'&&tools&&!active){
+       draft=structuredClone(current);
+       mode(true);
+       tools.scrollIntoView({block:'start'});
      }
-     if(key==='settings')by('appearance-open')?.click();
+     // Settings is the appearance editor's real opener, bound by appearance.JS.
    };
  });
  showView();
@@ -672,8 +773,7 @@ JS = """<script>
    hint.textContent=t?words.swap:words.pick;
    showView();
  }
- function mode(on){active=on;selected=null;tools.hidden=!on;edit.hidden=on;grid.classList.toggle('editing',on);draw();}
- edit.onclick=()=>{draft=structuredClone(current);mode(true);};
+ function mode(on){active=on;selected=null;tools.hidden=!on;edit.setAttribute('aria-expanded',String(on));grid.classList.toggle('editing',on);draw();}
  grid.addEventListener('click',e=>{
    if(!active)return;
    const cell=e.target.closest('.prism-cell');if(!cell)return;
