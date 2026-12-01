@@ -3113,8 +3113,11 @@ def render(links, title="", subtitle="", theme="dark",
         heading = ""
         moving.append(DASHBOARD_JS)
     if settings:
-        sheet += appearance.CSS + nexus_ui.QUICK_CSS
-        moving.append(appearance.JS + nexus_ui.quick_html(speedtest, nexus=nexus))
+        sheet += appearance.CSS
+        moving.append(appearance.JS)
+        if nexus:
+            sheet += nexus_ui.QUICK_CSS
+            moving.append(nexus_ui.quick_html(speedtest, nexus=True))
     settings_dialog = ""
     if settings:
         fields = json.dumps(appearance.FIELDS, ensure_ascii=True).replace("<", "\\u003c")

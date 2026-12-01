@@ -1,3 +1,8 @@
+## 4.70.2 — Nexus-only quick controls
+
+- Keep Quick Control exclusively in Nexus, in its bottom navigation and top-edge gesture. Classic, Dashboard and Aurora retain their original appearance settings button, with no quick-control button, dialog or gesture listener.
+- No changes to the streaming engine, firmware, or other launcher layouts.
+
 ## 4.70.1 — Nexus layout refinement (experimental)
 
 - Give Nexus its own continuous applications grid, a separate smart-home column, and a real bottom assistant card with live voice state. Keep the wallpaper visible without a dark header strip.
