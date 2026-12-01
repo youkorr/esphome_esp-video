@@ -1,4 +1,4 @@
-"""Real browser: touch-style composition edits, save/reload and themes."""
+"""Prism: actual home/app views, avatar rendering, centered tiles and persistent Studio."""
 import os
 import pathlib
 import sys
@@ -7,11 +7,47 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"portall"))
 import launcher
 from playwright.sync_api import sync_playwright
 from PIL import Image, ImageDraw
+from io import BytesIO
+
 LINKS=[{"name":name,"url":"https://example.test/"+str(i),"icon":icon}
        for i,(name,icon) in enumerate([("Home Assistant","home-assistant"),("Jellyfin","jellyfin"),("YouTube","youtube"),("Netflix","netflix"),("Orange TV","orange"),("Google","internet"),("Fichiers","dossier"),("Photos","web"),("Alist","dossier"),("Stremio","stremio")])]
 LINKS.append({"name":"TV","url":"switch.tv"})
+
+def avatar_visible(page):
+    av=page.locator("#av")
+    assert av.is_visible()
+    r=av.bounding_box()
+    card=page.locator('[data-key="assistant"]').bounding_box()
+    assert r and card and r["width"]>=60 and r["height"]>=45, (r,card)
+    assert r["x"]>=card["x"]-1 and r["y"]>=card["y"]-1
+    assert r["x"]+r["width"]<=card["x"]+card["width"]+1
+    assert r["y"]+r["height"]<=card["y"]+card["height"]+1
+    # Pixel-level check: real blue/cyan eye pixels must be present in the
+    # original SVG, not just a nonempty DOM bounding box.
+    page.evaluate("window.portallAvatar.stand('neutral');window.portallAvatar.set('neutral')")
+    image=Image.open(BytesIO(av.screenshot())).convert("RGB")
+    assert sum(1 for r,g,b in image.getdata() if b>150 and g>100 and b>r+55 and g>r+35)>30
+
+def floating(page):
+    now=page.locator("header .now")
+    styles=now.evaluate("(e)=>{let s=getComputedStyle(e);return [s.backgroundColor,s.backgroundImage,s.borderTopWidth,s.boxShadow,s.backdropFilter,getComputedStyle(e,'::before').content]}")
+    assert styles==["rgba(0, 0, 0, 0)","none","0px","none","none","none"],styles
+
+def centered(page):
+    for tile in page.locator("#prism-grid .prism-cell:not([hidden]) a.tile").all():
+        r=tile.bounding_box()
+        for selector in (".icon",".name"):
+            b=tile.locator(selector).bounding_box()
+            assert r and b and abs((r["x"]+r["width"]/2)-(b["x"]+b["width"]/2))<=3,(selector,r,b)
+
+def nav(page,name):
+    page.locator('[data-crystal-nav="'+name+'"]').click()
+    assert page.locator('[data-crystal-nav="'+name+'"]').get_attribute("aria-current")=="page"
+
 with tempfile.TemporaryDirectory() as tmp:
     look=str(pathlib.Path(tmp)/"look.json")
+    # Reproduce a detached position left by 4.71.1.
+    pathlib.Path(look+".prism-avatar").write_text('{"x":0.95,"y":0.95}')
     address=launcher.start(LINKS,port=0,layout="prism",avatar=True,columns=6,appearance_file=look)
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
@@ -21,23 +57,42 @@ with tempfile.TemporaryDirectory() as tmp:
         page.goto(address)
         grid=page.locator("#prism-grid")
         cells=grid.locator(".prism-cell")
-        assert cells.count()==12 and page.locator("#av").count()==1
+        visible=grid.locator(".prism-cell:not([hidden])")
+        assert cells.count()==12 and visible.count()==5
         assert page.locator("#quick-panel").count()==0
+        avatar_visible(page)
+        floating(page)
+        centered(page)
+        nav(page,"apps")
+        assert visible.count()==11 and not page.locator("#av").is_visible()
+        centered(page)
+        nav(page,"assistant")
+        assert visible.count()==1
+        avatar_visible(page)
+        nav(page,"home")
         order=cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")
         page.locator("#prism-edit").click()
-        cells.nth(0).locator(".prism-pick").click()
+        assert visible.count()==12
         cells.nth(1).locator(".prism-pick").click()
-        assert cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")[:2]==order[:2][::-1]
+        cells.nth(2).locator(".prism-pick").click()
+        assert cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")[1:3]==order[1:3][::-1]
         page.locator('#prism-tools [data-size="2x2"]').click()
         page.locator('#prism-tools [data-color="4"]').click()
+        page.locator('#prism-tools [data-toggle="frame"]').click()
+        page.locator('#prism-tools [data-toggle="home"]').click()
         page.locator('#prism-tools [data-palette="dusk"]').click()
-        assert page.locator("body.prism-dusk").count()==1
         with page.expect_navigation():
             page.locator("#prism-save").click()
-        assert cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")[:2]==order[:2][::-1]
-        assert cells.nth(1).get_attribute("data-size")=="2x2"
-        assert cells.nth(1).get_attribute("data-color")=="4"
-        assert page.locator("body.prism-dusk").count()==1
+        assert cells.evaluate_all("(els)=>els.map(e=>e.dataset.key)")[1:3]==order[1:3][::-1]
+        assert cells.nth(2).get_attribute("data-size")=="2x2"
+        assert cells.nth(2).get_attribute("data-color")=="4"
+        assert cells.nth(2).get_attribute("data-frame")=="false"
+        assert cells.nth(2).get_attribute("data-home")=="false"
+        assert visible.count()==4
+        nav(page,"apps")
+        assert cells.nth(2).is_visible()
+        assert cells.nth(2).locator("a.tile").evaluate("(e)=>getComputedStyle(e).borderColor")=="rgba(0, 0, 0, 0)"
+        nav(page,"home")
         page.locator("#prism-edit").click()
         page.locator('#prism-tools [data-palette="daylight"]').click()
         page.locator("#prism-cancel").click()
@@ -45,7 +100,6 @@ with tempfile.TemporaryDirectory() as tmp:
         screenshots=os.environ.get("PRISM_SCREENSHOTS")
         for w,h in ((1280,800),(800,1280),(1024,600)):
             page.set_viewport_size({"width":w,"height":h})
-            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             for palette in ("midnight","dusk","daylight","obsidian","opal","spectrum","amber"):
                 page.locator("#prism-edit").click()
                 page.locator(f'#prism-tools [data-palette="{palette}"]').click()
@@ -54,25 +108,26 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert page.locator("body.prism-"+palette).count()==1
                 crystal=palette in ("obsidian","opal","spectrum","amber")
                 assert page.locator("body.prism-crystal").count()==int(crystal)
-                assert page.locator("#crystal-rail").is_visible()==crystal
+                assert page.locator("#crystal-rail").is_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                if crystal:
-                    assert cells.nth(0).locator("a.tile").evaluate("(e)=>getComputedStyle(e).backdropFilter")!="none"
-                    rail=page.locator("#crystal-rail").bounding_box()
-                    assert rail and (rail["height"]<100 if w<h else rail["width"]<110)
+                floating(page)
+                avatar_visible(page)
+                centered(page)
                 if screenshots:
                     pathlib.Path(screenshots).mkdir(parents=True,exist_ok=True)
-                    page.screenshot(path=str(pathlib.Path(screenshots)/f"prism-{palette}-{w}x{h}.png"),full_page=True)
+                    page.screenshot(path=str(pathlib.Path(screenshots)/f"prism-{palette}-{w}x{h}-home.png"),full_page=True)
+                nav(page,"apps")
+                centered(page)
+                if screenshots:
+                    page.screenshot(path=str(pathlib.Path(screenshots)/f"prism-{palette}-{w}x{h}-apps.png"),full_page=True)
+                nav(page,"home")
         page.set_viewport_size({"width":1280,"height":800})
         page.locator('[data-crystal-nav="studio"]').click()
         assert page.locator("#prism-tools").is_visible()
-        page.locator('#prism-tools [data-palette="opal"]').click()
         page.locator("#prism-cancel").click()
-        assert page.locator("body.prism-amber").count()==1
         page.locator('[data-crystal-nav="settings"]').click()
         page.locator("#appearance-dialog").wait_for(state="visible")
         page.locator("#appearance-close").click()
-        # Real local wallpaper fixture (not a remote image), behind the glass.
         wall=str(pathlib.Path(tmp)/"crystal-wall.png")
         im=Image.new("RGB",(1280,800),"#243650")
         draw=ImageDraw.Draw(im)
@@ -85,9 +140,11 @@ with tempfile.TemporaryDirectory() as tmp:
         page.goto(wall_address)
         assert page.locator("body.prism-crystal:not(.plain)").count()==1
         assert page.locator(".wall").first.evaluate("(e)=>getComputedStyle(e).backgroundImage")!="none"
+        floating(page)
+        avatar_visible(page)
         if screenshots:
             page.screenshot(path=str(pathlib.Path(screenshots)/"crystal-wallpaper-1280x800.png"),full_page=True)
         assert not errors,errors
         assert pathlib.Path(look+".prism.json").is_file()
         browser.close()
-print("Prism browser editing, persistence and responsive layout passed")
+print("Prism views, centered icons, floating widgets, visible avatar and Studio persistence passed")

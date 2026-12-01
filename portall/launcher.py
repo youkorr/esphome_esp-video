@@ -1378,6 +1378,9 @@ KEYS_JS = """<script>
     var way = WAY[e.key];
     if (!way) return;
     var all = [].slice.call(document.querySelectorAll('a.tile'));
+    if (document.body.classList.contains('prism')) {
+      all = all.filter(function(tile) { return tile.getClientRects().length > 0; });
+    }
     if (!all.length) return;
     /* SWALLOWED HERE, BEFORE ANYTHING ELSE, AND THAT IS THE WHOLE OF A BUG
        REPORTED FROM A PANEL. It used to be called only when a tile was found
@@ -2369,6 +2372,8 @@ AVATAR_JS = """<script>
     if (!armed) lookAt(e.clientX, e.clientY);
   }, true);
   window.addEventListener('wheel', function (e) {
+    // Prism positions its assistant card in Studio, not as a detached overlay.
+    if (box.closest('.prism-companion')) return;
     if (!armed && !on(e)) return;
     armed = true;
     e.preventDefault();
@@ -3097,7 +3102,7 @@ def render(links, title="", subtitle="", theme="dark",
         assistant = f'<div class="dashboard-assistant">{robot}</div>'
         # Keep the actual assistant and its voice state. Its place in the rail
         # is the starting point; dragging still moves it over the whole screen.
-        if avatar and avatar_at is not None:
+        if avatar and avatar_at is not None and not prism:
             width = "var(--assistant-width)"
             height = "calc(var(--assistant-width) * 142 / 174)"
             sheet += (" .dashboard .brand-mark #av { position: fixed; right: auto; bottom: auto;"
