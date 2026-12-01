@@ -713,6 +713,32 @@ JS = """<script>
  const base=JSON.parse(data.textContent), cells=new Map(Array.from(grid.children).map(n=>[n.dataset.key,n]));
  let current=structuredClone(base.current), draft=structuredClone(current), selected=null, active=false, saving=false;
  let view='home';
+ // Only a real voice session may take over the launcher. Manual navigation
+ // wins, and an assistant opened manually stays open after a conversation.
+ let voiceBusy=false, autoAssistant=false, returnTimer=0;
+ function cancelVoiceReturn(){
+   clearTimeout(returnTimer);returnTimer=0;autoAssistant=false;
+ }
+ function voiceNavigation(){
+   const busy=['surprised','thinking','happy'].includes(av.dataset.voice);
+   if(busy===voiceBusy)return;
+   voiceBusy=busy;
+   if(busy){
+     clearTimeout(returnTimer);returnTimer=0;
+     if(!autoAssistant&&!active&&!saving&&view!=='assistant'&&
+        !by('appearance-dialog')?.open&&!by('appearance-open')?.disabled){
+       autoAssistant=true;view='assistant';showView();window.scrollTo(0,0);
+     }
+   }else if(autoAssistant){
+     // Brief grace period for the final expression and consecutive requests.
+     returnTimer=setTimeout(()=>{
+       returnTimer=0;
+       if(autoAssistant&&!voiceBusy&&view==='assistant'&&!active){
+         autoAssistant=false;view='home';showView();window.scrollTo(0,0);
+       }
+     },1200);
+   }
+ }
  function showView(){
    document.body.classList.toggle('prism-assistant-view',!active&&view==='assistant'&&!!av);
    for(const t of (active?draft:current).tiles){
@@ -732,6 +758,7 @@ JS = """<script>
    button.querySelector('span').textContent=labels[key];
    button.onclick=()=>{
      if(active&&key!=='studio')return;
+     cancelVoiceReturn();
      if(['home','apps','assistant'].includes(key)){
        view=key;showView();window.scrollTo(0,0);
      }
@@ -751,6 +778,10 @@ JS = """<script>
    };
  });
  showView();
+ if(av&&v&&v.dataset.voiceEnabled==='1'&&edit){
+   new MutationObserver(voiceNavigation).observe(av,{attributes:true,attributeFilter:['data-voice']});
+   voiceNavigation();
+ }
  if(!edit||!tools)return;
  const hint=by('prism-hint');
  const palette=()=>draft.palette==='auto'?(base.theme==='light'?'daylight':'midnight'):draft.palette;
