@@ -5,6 +5,7 @@ import sys
 import tempfile
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"portall"))
 import launcher
+import voice
 from playwright.sync_api import sync_playwright
 from PIL import Image, ImageDraw
 from io import BytesIO
@@ -97,6 +98,85 @@ def nav(page,name):
     assert page.locator("body.prism-assistant-view").count()==int(name=="assistant")
     for item in page.locator("#crystal-rail button span").all():
         assert item.inner_text().strip()
+
+def automatic_voice_navigation(browser):
+    # Drive the existing /voice long-poll endpoint with the real Voice class,
+    # without needing a live Home Assistant server or a physical satellite.
+    satellite=voice.Voice("", "")
+    address=launcher.start(LINKS,port=0,layout="prism",avatar=True,voice=satellite)
+    page=browser.new_page(viewport={"width":1280,"height":800},locale="fr-FR")
+    errors=[]
+    page.on("pageerror",lambda e: errors.append(str(e)))
+    def state(raw,mood):
+        satellite._set(raw)
+        page.wait_for_function("(mood)=>document.querySelector('#av').dataset.voice===mood",arg=mood)
+    def selected(name):
+        return page.locator('[data-crystal-nav="'+name+'"][aria-current="page"]')
+    try:
+        page.goto(address)
+        selected("home").wait_for()
+        state("listening","surprised")
+        selected("assistant").wait_for()
+        assert page.locator("body.prism-assistant-view").count()==1
+        state("processing","thinking")
+        assert selected("assistant").count()==1
+        state("responding","happy")
+        assert page.locator("#av .px-talk").is_visible()
+        state("idle","neutral")
+        assert selected("assistant").count()==1
+        selected("home").wait_for()
+        assert page.locator("header").is_visible()
+        # A new request before the return timer expires keeps the scene open.
+        state("listening","surprised")
+        selected("assistant").wait_for()
+        state("idle","neutral")
+        state("listening","surprised")
+        page.wait_for_timeout(1400)
+        assert selected("assistant").count()==1
+        state("idle","neutral")
+        selected("home").wait_for()
+        # Manual Assistant is not automatically closed.
+        nav(page,"assistant")
+        state("listening","surprised")
+        state("responding","happy")
+        state("idle","neutral")
+        page.wait_for_timeout(1400)
+        assert selected("assistant").count()==1
+        nav(page,"home")
+        # Manual departure from an automatic scene wins over later states.
+        state("listening","surprised")
+        selected("assistant").wait_for()
+        nav(page,"apps")
+        state("processing","thinking")
+        state("responding","happy")
+        state("idle","neutral")
+        page.wait_for_timeout(1400)
+        assert selected("apps").count()==1
+        # A voice command to open an app still uses the original sender path.
+        state("listening","surprised")
+        selected("assistant").wait_for()
+        page.evaluate("window.__udispFollow=(url)=>window.followed=url")
+        assert page.evaluate("(url)=>window.portallAvatar.open(url)",LINKS[2]["url"])
+        page.wait_for_function("(url)=>window.followed===url",arg=LINKS[2]["url"])
+        state("idle","neutral")
+        selected("home").wait_for()
+        # Never interrupt an editing session or an open settings dialog.
+        page.locator("#prism-edit").click()
+        state("listening","surprised")
+        assert page.locator("#prism-tools").is_visible()
+        assert page.locator("body.prism-assistant-view").count()==0
+        state("idle","neutral")
+        page.locator("#prism-cancel").click()
+        page.locator("#appearance-open").click()
+        page.locator("#appearance-dialog").wait_for(state="visible")
+        state("listening","surprised")
+        assert page.locator("#appearance-dialog").is_visible()
+        assert page.locator("body.prism-assistant-view").count()==0
+        state("idle","neutral")
+        page.locator("#appearance-close").click()
+        assert not errors,errors
+    finally:
+        page.close()
 
 with tempfile.TemporaryDirectory() as tmp:
     look=str(pathlib.Path(tmp)/"look.json")
@@ -242,5 +322,6 @@ with tempfile.TemporaryDirectory() as tmp:
         assert visible.count()==0
         assert not errors,errors
         assert pathlib.Path(look+".prism.json").is_file()
+        automatic_voice_navigation(browser)
         browser.close()
 print("Prism views, centered icons, floating widgets, visible avatar and Studio persistence passed")

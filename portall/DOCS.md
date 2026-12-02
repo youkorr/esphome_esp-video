@@ -3133,3 +3133,7 @@ The `stremio` icon is the official full-color SVG from [Stremio's brand reposito
 Since 4.72.3, Prism's Studio and Settings buttons live only in its navigation rail/dock; there are no duplicate buttons in the header or content. Classic and Dashboard keep their existing settings button.
 
 Since 4.72.5, all Prism views omit decorative page headings, subtitles and empty-page text. Navigation labels, app names, assistant status and functional Studio controls remain. The dedicated Assistant view is a dark holographic scene with the original animated avatar, static sphere and projection ring. Its halo follows the existing voice state. It temporarily hides the normal clock/header and wallpaper; returning to Home restores them. It does not change the assistant's saved favorite tile or affect other layouts.
+
+#### Voice-triggered Assistant (4.72.6)
+
+When the Prism launcher is visible and the avatar follows a configured voice satellite, a voice session automatically opens the holographic Assistant. It stays there through listening, processing and responding, and returns to Home 1.2 seconds after idle. A new request cancels the pending return. Manually opening Assistant keeps it open; manual navigation overrides automatic navigation. Studio and an open appearance dialog are never interrupted. Voice commands opening a configured application still work normally. This feature does not overlay external web/media pages or the screensaver. No new YAML or firmware settings are required.

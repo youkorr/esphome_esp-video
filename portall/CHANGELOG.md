@@ -1,3 +1,9 @@
+## 4.72.6 — Voice-triggered Prism assistant
+
+- Automatically open the holographic Assistant from Prism's Home or Applications when the configured voice satellite starts a session. Keep it visible through listening, processing and responding, then return to Home 1.2 seconds after idle. Cancel the return if a new request starts. Manual navigation wins; opening Assistant manually keeps it open. Studio and the appearance dialog are not interrupted. Existing voice link commands retain their navigation path.
+- Reuse the existing voice long-poll connection and avatar states, with no additional polling or firmware changes. The behavior applies while the Prism launcher is displayed, not over external web/media pages or the screensaver.
+- Browser regression drives the real local voice endpoint through a simulated satellite, including repeated sessions, manual navigation, editing and application links.
+
 ## 4.72.5 — Prism holographic assistant and clean views
 
 - Remove decorative headings, subtitles and empty-page text across all Prism views. Retain all app names, navigation labels, assistant status and functional Studio instructions.
