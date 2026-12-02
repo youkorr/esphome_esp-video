@@ -2260,8 +2260,6 @@ AVATAR_JS = """<script>
     if (!armed) lookAt(e.clientX, e.clientY);
   }, true);
   window.addEventListener('wheel', function (e) {
-    // Prism positions its assistant card in Studio, not as a detached overlay.
-    if (box.closest('.prism-companion')) return;
     if (!armed && !on(e)) return;
     armed = true;
     e.preventDefault();
@@ -2703,7 +2701,8 @@ def render(links, title="", subtitle="", theme="dark",
            tile_background="solid", tile_size=DEFAULT_SIZE,
            tile_text_color=FOLLOW_THEME, status=False,
            saver=False, saver_date=True, saver_clock=True, look=None,
-           layout="classic", settings=False, speedtest=False, prism_state=None):
+           layout="classic", settings=False, speedtest=False, prism_state=None,
+           security_cameras=()):
     """The page, as one string.
 
     `saver` draws the screen saver instead of the page of links: the
@@ -2926,7 +2925,7 @@ def render(links, title="", subtitle="", theme="dark",
         sheet += AVATAR_CSS % {"place": _avatar_place(avatar_at),
                                "height": AVATAR_HEIGHT}
         # On the screen saver the face is already in its corner.
-        moving.append(("" if saver_avatar or dashboard else
+        moving.append(("" if saver_avatar or (dashboard and not prism) else
                        avatar_html(avatar_weather(weather)))
                       + AVATAR_JS % {"path": AVATAR_PATH} + FACE_JS)
         if voice:
@@ -2949,8 +2948,8 @@ def render(links, title="", subtitle="", theme="dark",
                       f" width: {width}; height: {height}; "
                       + _avatar_place(avatar_at, width, height) + " }\n")
         if prism:
-            body = [prism_ui.render(links, prism_state, dark, _tile, robot, voice,
-                                    settings, theme)]
+            body = [prism_ui.render(links, prism_state, dark, _tile,
+                                    settings, theme, security_cameras)]
             moving.append(prism_ui.JS)
         elif '<span class="wx">' in now:
             now = now.replace('<span class="wx">', assistant + '<span class="wx">', 1)
@@ -3047,7 +3046,7 @@ def start(links, title="", subtitle="", theme="dark",
           layout="classic", appearance_file=None, voice_factory=None,
           appearance_commit=None, weather_visible=True, background_clear=False,
           background_override=False, home_gesture="corner",
-          entity_states=None, speedtest_panels=()):
+          entity_states=None, speedtest_panels=(), security_cameras=(), camera_route=None):
     """Serve the page for as long as the add-on runs. Returns its address.
 
     One call is one launcher: its links, its look, its weather, its
@@ -3114,6 +3113,10 @@ def start(links, title="", subtitle="", theme="dark",
                     "prism": (appearance_file + ".prism-avatar" if appearance_file
                               else avatar_file + ".prism" if avatar_file else None)}
     prism_store = prism_ui.Store(links, appearance_file + ".prism.json" if appearance_file else None)
+    security_cameras = prism_ui.cameras(security_cameras)
+    camera_ids = {camera["entity"] for camera in security_cameras}
+    # Allow a short overlap while switching: old Chromium image is cancelled.
+    camera_slots = threading.BoundedSemaphore(2)
     kind = where = files = picture = addresses = None
     mime, mirrored = "application/octet-stream", False
     initial_look = preferences.snapshot()
@@ -3302,7 +3305,8 @@ def start(links, title="", subtitle="", theme="dark",
                 status=status is not None,
                 saver=saver, saver_date=saver_date, saver_clock=saver_clock,
                 look=saver_layout, layout=look_preferences["layout"], settings=True,
-                speedtest=tester is not None, prism_state=composition).encode()
+                speedtest=tester is not None, prism_state=composition,
+                security_cameras=security_cameras).encode()
             held = cache[which] = (key, body)
         return held[1]
 
@@ -3485,7 +3489,69 @@ def start(links, title="", subtitle="", theme="dark",
                 return
             self._reply(json.dumps(result).encode(), "application/json")
 
+        def _camera_get(self):
+            # Private loopback endpoint, allowlisted configured entities only.
+            expected = f"127.0.0.1:{self.server.server_address[1]}"
+            if (self.headers.get("Host") != expected or
+                    self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none") or
+                    self.headers.get("Origin") not in (None, "http://" + expected) or
+                    preferences.snapshot()["layout"] != "prism"):
+                self.send_error(403)
+                return
+            entity = (parse_qs(urlsplit(self.path).query).get("entity") or [""])[0]
+            if entity not in camera_ids:
+                self.send_error(404)
+                return
+            if not camera_route or not all(camera_route):
+                self.send_error(503)
+                return
+            if not camera_slots.acquire(blocking=False):
+                self.send_error(503)
+                return
+            started = False
+            try:
+                base, token = camera_route
+                request = urllib.request.Request(
+                    base.rstrip("/") + "/api/camera_proxy_stream/" + entity,
+                    headers={"Authorization": "Bearer " + token,
+                             "Accept": "multipart/x-mixed-replace, image/jpeg, image/png"})
+                # Do not forward the HA authorization header to a redirect.
+                class NoRedirect(urllib.request.HTTPRedirectHandler):
+                    def redirect_request(self, *args, **kwargs):
+                        return None
+                with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as upstream:
+                    mime = upstream.headers.get_content_type()
+                    if mime not in ("multipart/x-mixed-replace", "image/jpeg", "image/png", "image/webp"):
+                        self.send_error(502)
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", upstream.headers["Content-Type"])
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    started = True
+                    self.close_connection = True
+                    self.connection.settimeout(10)
+                    while True:
+                        chunk = upstream.read1(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+            except (OSError, ValueError):
+                if not started:
+                    try:
+                        self.send_error(502)
+                    except OSError:
+                        pass
+            finally:
+                camera_slots.release()
+
         def do_GET(self):
+            if self.path.split("?")[0] == prism_ui.CAMERA_PATH:
+                self._camera_get()
+                return
             if self.path == "/network-test":
                 if tester is None or self.headers.get("Host") != f"127.0.0.1:{self.server.server_address[1]}":
                     self.send_error(404)

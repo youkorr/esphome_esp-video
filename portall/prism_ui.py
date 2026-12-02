@@ -5,7 +5,7 @@ import json
 import os
 import tempfile
 import threading
-import entities
+import re
 
 PATH = "/prism.json"
 ASSISTANT = "assistant"
@@ -53,7 +53,6 @@ def defaults(links):
         color = AUTO_COLORS.get(str(link.get("icon") or "").lower(),index%6)
         items.append({"id":key,"size":"2x1" if index == 0 else "1x1",
                       "color":color,"home":False,"frame":True})
-    items.insert(0,{"id":ASSISTANT,"size":"2x1","color":1,"home":False,"frame":True})
     return {"palette":"auto","tiles":items}
 
 def normalize(links, value=None, *, strict=False):
@@ -77,6 +76,9 @@ def normalize(links, value=None, *, strict=False):
     seen = set()
     tiles = []
     for item in value["tiles"]:
+        # Old releases stored a robot tile. It is now the floating avatar.
+        if isinstance(item,dict) and item.get("id")==ASSISTANT and not strict:
+            continue
         valid = (isinstance(item,dict) and {"id","size","color"} <= set(item)
                  and set(item) <= {"id","size","color","home","frame"}
                  and isinstance(item["id"],str) and item["id"] in known
@@ -474,102 +476,60 @@ CSS += """
  .prism #prism-tools button[data-toggle="frame"][aria-pressed="true"]::before { content:'✓ '; }
 """
 
-# Holographic assistant: a static scene around the one real animated SVG.
-# The scene exists only in the dedicated view, never replaces the home wallpaper
-# or modifies the user's saved tile dimensions and colors.
+# Security is a separate view. Only the selected camera is connected.
 CSS += """
- body.prism.prism-assistant-view {
-   --ground:#080f2b; --card:#141d42; --ink:#f0f7ff; --faint:#b5c5ee; --edge:#5867a0;
-   color-scheme:dark;
-   background:
-     radial-gradient(ellipse at 63% 45%,#202e7c77,transparent 46%),
-     radial-gradient(ellipse at 95% 100%,#7b20ae88,transparent 46%),
-     radial-gradient(ellipse at 12% 90%,#0078d555,transparent 50%),
-     linear-gradient(150deg,#070e23,#111446 65%,#17113b);
+ .prism #security-view[hidden],.prism #prism-grid[hidden] { display:none !important; }
+ .prism #security-view { display:flex; flex-direction:column; gap:12px; min-width:0; }
+ .prism .security-choices { display:flex; flex-wrap:wrap; gap:8px; }
+ .prism .security-choices button,.prism #security-retry {
+   min-height:48px; padding:10px 16px; border:1px solid var(--edge);
+   border-radius:14px; color:var(--ink); background:var(--card); font:inherit;
  }
- .prism.prism-assistant-view .wall { visibility:hidden; }
- .prism.prism-assistant-view header { display:none; }
- .prism.prism-assistant-view main { display:flex; flex:1; min-height:100vh; padding:24px 24px 40px; }
- .prism.prism-assistant-view #prism-grid {
-   display:flex; align-items:center; justify-content:center;
-   flex:1; min-width:0; width:100%;
- }
- .prism.prism-assistant-view #prism-grid > [data-key="assistant"] {
-   --orb:clamp(210px,48vmin,420px);
-   width:min(100%,calc(var(--orb) * 1.65)); height:auto;
- }
- .prism.prism-assistant-view #prism-grid .prism-companion {
-   --halo:#49b6ff; --rim:#975cff; --halo-dim:#0a8fff44;
-   min-height:calc(var(--orb) * 1.38); height:auto; flex-direction:column;
-   gap:clamp(8px,2vmin,18px); padding:12px 0;
-   background:none; border:0; border-radius:0; box-shadow:none;
-   backdrop-filter:none; -webkit-backdrop-filter:none;
-   overflow:visible; isolation:isolate; justify-content:center;
- }
- .prism.prism-assistant-view #prism-grid .prism-companion::before,
- .prism.prism-assistant-view #prism-grid .prism-companion::after { content:none; }
- .prism.prism-assistant-view #prism-grid .prism-companion[data-voice-state="listen"] { --halo:#39e6ff; --rim:#647bff; --halo-dim:#23ddff66; }
- .prism.prism-assistant-view #prism-grid .prism-companion[data-voice-state="think"] { --halo:#b296ff; --rim:#ef77fa; --halo-dim:#a550ff66; }
- .prism.prism-assistant-view #prism-grid .prism-companion[data-voice-state="speak"] { --halo:#60f6d3; --rim:#3eafff; --halo-dim:#25dca655; }
- .prism.prism-assistant-view #prism-grid .prism-companion .brand-mark {
-   display:grid; place-items:center; position:relative; isolation:isolate;
-   width:min(var(--orb),85vw); height:min(var(--orb),85vw);
-   aspect-ratio:1; max-width:100%; max-height:none;
-   border-radius:50%;
-   border:1.5px solid var(--halo);
-   background:
-     radial-gradient(ellipse at 24% 15%,#b1e8ff28,transparent 40%),
-     radial-gradient(ellipse at 75% 85%,var(--halo-dim),transparent 65%),
-     radial-gradient(circle,#21325d66,#07132d55 70%,#1a1e5144);
-   box-shadow:inset 0 0 24px var(--halo-dim),inset -12px 0 24px #9877ff30,
-     0 0 28px var(--halo-dim),0 0 65px #6457ff25;
- }
- .prism.prism-assistant-view #prism-grid .brand-mark::before {
-   content:""; position:absolute; inset:-2px; border-radius:50%; pointer-events:none;
-   border-top:2px solid #d5faff99; border-right:2px solid var(--rim);
-   border-bottom:2px solid var(--halo); border-left:2px solid transparent;
-   transform:rotate(-25deg);
- }
- .prism.prism-assistant-view #prism-grid .brand-mark::after {
-   content:"";position:absolute; left:-9%;right:-9%;bottom:-10%;
-   height:15%;border-radius:50%;pointer-events:none;z-index:-1;
-   border:2px solid var(--halo);
-   box-shadow:inset 0 0 16px var(--halo-dim),0 0 22px var(--halo-dim);
-   background:radial-gradient(ellipse,transparent 54%,var(--halo-dim) 56%,transparent 62%);
- }
- .prism.prism-assistant-view #prism-grid .brand-mark #av {
-   position:relative;inset:auto;width:72%;height:auto;aspect-ratio:174 / 142;
-   max-width:none;transform:none;margin:0;
- }
- .prism.prism-assistant-view #prism-grid .brand-mark #av svg {
-   width:100%;height:100%;overflow:visible;
-   filter:drop-shadow(0 0 8px var(--halo-dim));
- }
- .prism.prism-assistant-view #prism-grid #av svg > path:first-of-type {
-   stroke:var(--halo);
- }
- .prism.prism-assistant-view #prism-grid #av svg > rect:nth-of-type(1) {
-   fill:url(#pxhead);stroke:var(--halo);stroke-width:2;
- }
- .prism.prism-assistant-view #prism-grid #av svg > rect:nth-of-type(3),
- .prism.prism-assistant-view #prism-grid #av svg > rect:nth-of-type(4) {
-   fill:url(#pxcup);stroke:var(--rim);stroke-width:1;
- }
- .prism.prism-assistant-view #prism-grid .companion-copy {
-   display:block;flex:none;text-align:center;padding-top:calc(var(--orb) * .10);
- }
- .prism.prism-assistant-view #prism-grid .companion-copy strong {
-   font-size:clamp(18px,3vmin,28px);font-weight:600;letter-spacing:.03em;
- }
- .prism.prism-assistant-view #prism-grid .companion-copy small {
-   display:block;margin-top:6px;color:var(--halo);font-size:clamp(13px,2vmin,18px);
- }
- .prism.prism-assistant-view #crystal-rail { background:#151c3cdd; color:var(--ink); }
- @media (orientation:portrait),(max-width:740px) {
-   .prism.prism-assistant-view main { padding:18px 12px 100px; }
- }
- .prism.prism-assistant-view:not(.prism-crystal) main { padding-bottom:100px; }
+ .prism .security-choices button[aria-pressed="true"] { outline:2px solid var(--ring); }
+ .prism .security-picture { position:relative; border:1px solid var(--edge);
+   border-radius:20px; overflow:hidden; background:#080d17; display:grid;
+   place-items:center; min-height:180px; }
+ .prism #security-image { display:block; width:100%; height:min(64vh,640px);
+   object-fit:contain; }
+ .prism #security-image:not([src]) { visibility:hidden; }
+ .prism #security-status { position:absolute; inset:auto 12px 12px; text-align:center;
+   color:#fff; background:#0009; border-radius:12px; padding:8px; }
+ .prism #security-status[hidden],.prism #security-retry[hidden] { display:none; }
+ .prism #security-retry { align-self:center; }
+ @media (orientation:portrait) { .prism #security-image { height:min(55vh,640px); } }
 """
+
+CAMERA_PATH = "/security-camera"
+
+def cameras(entries):
+    """Only configured camera entity IDs can be requested; names are labels."""
+    result = []
+    seen = set()
+    for entry in entries or []:
+        if not isinstance(entry,dict):
+            continue
+        entity = str(entry.get("entity") or "").strip()
+        if not re.fullmatch(r"camera\.[a-z0-9_]+",entity) or entity in seen:
+            continue
+        seen.add(entity)
+        name = str(entry.get("name") or entity[7:].replace("_"," ").title()).strip()
+        result.append({"entity":entity,"name":name[:100] or entity})
+        if len(result)>=32:
+            break
+    return result
+
+def security_view(configured):
+    if not configured:
+        return ""
+    buttons = "".join(
+        '<button type="button" data-camera="'+html.escape(camera["entity"],quote=True)
+        +'" aria-pressed="false">'+html.escape(camera["name"])+'</button>'
+        for camera in configured)
+    return ('<section id="security-view" aria-label="Security" hidden>'
+            '<div class="security-choices">'+buttons+'</div>'
+            '<div class="security-picture"><img id="security-image" alt="">'
+            '<p id="security-status" role="status" hidden></p></div>'
+            '<button type="button" id="security-retry" hidden>Retry</button></section>')
 
 def ha_shortcut(links):
     """Reuse a configured HA page, never expose its token to the browser."""
@@ -586,20 +546,20 @@ def ha_shortcut(links):
             return key
     return None
 
-def crystal_rail(assistant, ha_key=None):
+def crystal_rail(has_cameras, ha_key=None):
     icons = {
         "home": '<path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/>',
         "apps": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
         "ha": '<path d="M12 2 2 12v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8z"/><path d="M12 20v-9m0 4-5-4m5 7 5-4"/><circle cx="7" cy="10" r="1"/><circle cx="17" cy="13" r="1"/><circle cx="12" cy="10" r="1"/>',
-        "assistant": '<rect x="4" y="6" width="16" height="14" rx="5"/><path d="M12 3v3M1 11v4M23 11v4M8 11v2M16 11v2"/>',
+        "security": '<path d="M12 2l9 4v6c0 5-4 8-9 10-5-2-9-5-9-10V6z"/><rect x="7" y="9" width="7" height="5" rx="1"/><path d="m14 10 3-2v7l-3-2"/>',
         "studio": '<path d="m12 2 2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7z"/>',
         "settings": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
     }
     tabs = [("home","Home"),("apps","Apps")]
     if ha_key:
         tabs.append(("ha","Home Assistant"))
-    if assistant:
-        tabs.append(("assistant","Assistant"))
+    if has_cameras:
+        tabs.append(("security","Security"))
     tabs.extend((("studio","Studio"),("settings","Settings")))
     def button(key, label):
         extra = (' id="appearance-open" aria-haspopup="dialog" aria-controls="appearance-dialog"'
@@ -612,22 +572,14 @@ def crystal_rail(assistant, ha_key=None):
     return ('<nav id="crystal-rail" aria-label="Prism"><span class="crystal-monogram" aria-hidden="true">P</span>'
             + "".join(button(key,label) for key,label in tabs)+'</nav>')
 
-def render(links,state,dark,tile,robot,voice,settings,theme):
+def render(links,state,dark,tile,settings,theme,security_cameras=()):
     by_id = dict(entries(links))
     cards = []
     for item in state["tiles"]:
         key, size, color = item["id"],item["size"],item["color"]
-        if key == ASSISTANT:
-            if not robot:
-                continue
-            content = ('<div class="prism-companion">'+robot
-                       +'<div class="companion-copy"><strong>Portall Assistant</strong>'
-                       +'<small id="prism-voice" role="status" data-voice-enabled="'+("1" if voice else "0")+'"></small></div></div>')
-            name = "Portall Assistant"
-        else:
-            link = by_id[key]
-            content = tile(link,dark,True)
-            name = str(link.get("name") or link["url"])
+        link = by_id[key]
+        content = tile(link,dark,True)
+        name = str(link.get("name") or link["url"])
         picker = ('<button type="button" class="prism-pick" aria-label="'
                   +html.escape(name,quote=True)+'" hidden><span>↔</span></button>') if settings else ""
         favorite = str(item["home"]).lower()
@@ -641,7 +593,8 @@ def render(links,state,dark,tile,robot,voice,settings,theme):
     encoded = json.dumps(data,ensure_ascii=True).replace("<","\\u003c")
     toolbar = EDITOR if settings else ""
     return (toolbar+'<div id="prism-grid">'+''.join(cards)+'</div>'
-            +(crystal_rail(bool(robot), ha_key) if settings else '')
+            +security_view(security_cameras)
+            +(crystal_rail(bool(security_cameras), ha_key) if settings else '')
             +'<script type="application/json" id="prism-data">'+encoded+'</script>')
 
 EDITOR = """
@@ -695,55 +648,54 @@ JS = """<script>
  const fr=/^fr/i.test(navigator.language||'');
  const words=fr?{ambience:'Ambiance',format:'Format',color:'Couleur',save:'Enregistrer',cancel:'Annuler',reset:'Réinitialiser',pick:'Choisis une tuile.',swap:'Choisis une autre tuile pour échanger leurs places, ou ajuste son format.',error:'Impossible d’enregistrer. Tes modifications sont conservées.',ready:'En attente',listen:'Je t’écoute…',think:'Je réfléchis…',speak:'Je te réponds…',companion:'Ton compagnon Portall'}:{ambience:'Ambience',format:'Format',color:'Color',save:'Save',cancel:'Cancel',reset:'Reset',pick:'Choose a tile.',swap:'Choose another tile to swap, or adjust its size.',error:'Could not save. Your changes are kept.',ready:'Ready',listen:'Listening…',think:'Thinking…',speak:'Speaking…',companion:'Your Portall companion'};
  document.querySelectorAll('[data-prism-text]').forEach(n=>n.textContent=words[n.dataset.prismText]);
- const av=by('av'), v=by('prism-voice');
- if(av&&v){
-   const mood=()=>{
-     const raw=av.dataset.voice||'neutral';
-     const state=({surprised:'listen',thinking:'think',happy:'speak'})[raw]||raw;
-     v.textContent=v.dataset.voiceEnabled==='1'?(words[state]||words.ready):words.companion;
-     av.closest('.prism-companion').dataset.voiceState=state;
-   };
-   mood();new MutationObserver(mood).observe(av,{attributes:true,attributeFilter:['data-voice']});
- }
  const edit=by('prism-edit'), tools=by('prism-tools');
- const labels=fr?{home:'Accueil',apps:'Applications',ha:'Home Assistant',assistant:'Assistant',studio:'Studio',settings:'Réglages'}:
- {home:'Home',apps:'Applications',ha:'Home Assistant',assistant:'Assistant',studio:'Studio',settings:'Settings'};
+ const labels=fr?{home:'Accueil',apps:'Applications',ha:'Home Assistant',security:'Sécurité',studio:'Studio',settings:'Réglages'}:
+ {home:'Home',apps:'Applications',ha:'Home Assistant',security:'Security',studio:'Studio',settings:'Settings'};
  Object.assign(words,fr?{favorite:'Sur l’accueil',frame:'Contour',clearHome:'Vider l’accueil'}:{favorite:'On home',frame:'Border',clearHome:'Empty home'});
  document.querySelectorAll('[data-prism-text]').forEach(n=>n.textContent=words[n.dataset.prismText]);
  const base=JSON.parse(data.textContent), cells=new Map(Array.from(grid.children).map(n=>[n.dataset.key,n]));
  let current=structuredClone(base.current), draft=structuredClone(current), selected=null, active=false, saving=false;
  let view='home';
- // Only a real voice session may take over the launcher. Manual navigation
- // wins, and an assistant opened manually stays open after a conversation.
- let voiceBusy=false, autoAssistant=false, returnTimer=0;
- function cancelVoiceReturn(){
-   clearTimeout(returnTimer);returnTimer=0;autoAssistant=false;
+ const security=by('security-view'), image=by('security-image'), status=by('security-status'), retry=by('security-retry');
+ let camera=security?.querySelector('[data-camera]'), retryTimer=0;
+ function stopCamera(){
+   clearTimeout(retryTimer);retryTimer=0;
+   if(image)image.removeAttribute('src');
  }
- function voiceNavigation(){
-   const busy=['surprised','thinking','happy'].includes(av.dataset.voice);
-   if(busy===voiceBusy)return;
-   voiceBusy=busy;
-   if(busy){
-     clearTimeout(returnTimer);returnTimer=0;
-     if(!autoAssistant&&!active&&!saving&&view!=='assistant'&&
-        !by('appearance-dialog')?.open&&!by('appearance-open')?.disabled){
-       autoAssistant=true;view='assistant';showView();window.scrollTo(0,0);
-     }
-   }else if(autoAssistant){
-     // Brief grace period for the final expression and consecutive requests.
-     returnTimer=setTimeout(()=>{
-       returnTimer=0;
-       if(autoAssistant&&!voiceBusy&&view==='assistant'&&!active){
-         autoAssistant=false;view='home';showView();window.scrollTo(0,0);
-       }
-     },1200);
-   }
+ function connectCamera(){
+   stopCamera();
+   if(!camera||view!=='security'||active||document.hidden)return;
+   security.querySelectorAll('[data-camera]').forEach(b=>b.setAttribute('aria-pressed',String(b===camera)));
+   image.alt=camera.textContent;
+   status.textContent=fr?'Connexion…':'Connecting…';status.hidden=false;
+   retry.hidden=true;
+   image.src='/security-camera?entity='+encodeURIComponent(camera.dataset.camera);
+ }
+ if(security){
+   security.setAttribute('aria-label',labels.security);
+   retry.textContent=fr?'Réessayer':'Retry';
+   security.querySelectorAll('[data-camera]').forEach(b=>b.onclick=()=>{camera=b;connectCamera();});
+   retry.onclick=connectCamera;
+   image.onload=()=>{if(image.hasAttribute('src')){status.hidden=true;retry.hidden=true;}};
+   image.onerror=()=>{
+     if(view!=='security'||active||document.hidden||!image.hasAttribute('src'))return;
+     status.textContent=fr?'Caméra indisponible':'Camera unavailable';status.hidden=false;retry.hidden=false;
+     clearTimeout(retryTimer);retryTimer=setTimeout(connectCamera,5000);
+   };
+   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCamera();else if(view==='security')connectCamera();});
+   window.addEventListener('pagehide',stopCamera);
  }
  function showView(){
-   document.body.classList.toggle('prism-assistant-view',!active&&view==='assistant'&&!!av);
+   const watching=!!security&&!active&&view==='security';
+   grid.hidden=watching;
+   if(security){
+     security.hidden=!watching;
+     if(watching&&!image.hasAttribute('src'))connectCamera();
+     else if(!watching)stopCamera();
+   }
    for(const t of (active?draft:current).tiles){
      const cell=cells.get(t.id);if(!cell)continue;
-     const show=active||(view==='home'?t.home:view==='assistant'?t.id==='assistant':t.id!=='assistant');
+     const show=active||(view==='home'?t.home:view==='apps');
      cell.hidden=!show;
    }
    document.querySelectorAll('[data-crystal-nav]').forEach(b=>{
@@ -758,8 +710,7 @@ JS = """<script>
    button.querySelector('span').textContent=labels[key];
    button.onclick=()=>{
      if(active&&key!=='studio')return;
-     cancelVoiceReturn();
-     if(['home','apps','assistant'].includes(key)){
+     if(['home','apps','security'].includes(key)){
        view=key;showView();window.scrollTo(0,0);
      }
      if(key==='ha'){
@@ -778,10 +729,6 @@ JS = """<script>
    };
  });
  showView();
- if(av&&v&&v.dataset.voiceEnabled==='1'&&edit){
-   new MutationObserver(voiceNavigation).observe(av,{attributes:true,attributeFilter:['data-voice']});
-   voiceNavigation();
- }
  if(!edit||!tools)return;
  const hint=by('prism-hint');
  const palette=()=>draft.palette==='auto'?(base.theme==='light'?'daylight':'midnight'):draft.palette;

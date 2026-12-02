@@ -1,3 +1,9 @@
+## 4.72.7 — Floating Prism avatar and Security cameras
+
+- Restore the original freely movable avatar, including eye, mouth, expressions and position persistence. Remove Assistant from Prism navigation and Studio; retain every other saved tile. No automatic voice-driven page change.
+- Optional `security_cameras` list adds a Security tab for configured cameras. Select one live feed at a time; stop the stream when leaving Security. Reuse Home Assistant's camera proxy stream, with server-side credentials, a loopback-only allowlisted endpoint and bounded concurrent requests. No credentials in the page.
+- Cover saved positions, expressions, one/multiple cameras, allowed entity IDs, stream cancellation and actual voice states with simulated Home Assistant. Classic/Dashboard remain unchanged.
+
 ## 4.72.6 — Voice-triggered Prism assistant
 
 - Automatically open the holographic Assistant from Prism's Home or Applications when the configured voice satellite starts a session. Keep it visible through listening, processing and responding, then return to Home 1.2 seconds after idle. Cancel the return if a new request starts. Manual navigation wins; opening Assistant manually keeps it open. Studio and the appearance dialog are not interrupted. Existing voice link commands retain their navigation path.
