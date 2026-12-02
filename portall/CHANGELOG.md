@@ -1,3 +1,9 @@
+## 4.72.9 — ARM64 browser storage experiment
+
+- Install Chromium Debian first on ARM64 and verify a real headless launch; install the full Playwright Chromium only if the system browser fails during image construction. Preserve AMD64 Chrome selection, audio, codecs, fonts and noVNC tools.
+- At ARM64 add-on startup probe a disposable browser context before any panel opens its profile. Reuse an existing fallback or download the pinned full Playwright browser into `/data/browser-recovery` on demand, with a free-space check, bounded timeout and persistent six-hour retry limit. No profile deletion or changes to sign-in sessions. Explicit Playwright selection can also request recovery.
+- Align BUNDLE with the released image version and report the merged root filesystem size. CI checks browser availability, codecs and duplicate browser absence; recovery decisions are tested offline. Physical Raspberry Pi and real account/DRM validation are still required.
+
 ## 4.72.8 — Fix Security camera access under Supervisor
 
 - Use the authenticated Supervisor REST API for finite camera state requests, then connect to the Home Assistant origin directly with the rotating camera-specific access token (server-side only). The Supervisor generic REST proxy buffers MJPEG and cannot carry the continuous stream reliably.

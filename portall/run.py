@@ -35,6 +35,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import platform
 
 try:
     import appearance_store
@@ -3244,6 +3245,24 @@ def main():
 
     signal.signal(signal.SIGTERM, shut_down)
     signal.signal(signal.SIGINT, shut_down)
+
+    # ARM64 keeps only the system browser in a healthy image. Probe it once
+    # before any sender can open a real profile, and recover if necessary.
+    if platform.machine().lower() in ("aarch64", "arm64"):
+        try:
+            import browser_recovery
+            force = any(str(p.get("browser") or "").lower() in ("off", "none")
+                        for p in panels)
+            primary, fallback = browser_recovery.prepare(say, force_playwright=force)
+            for panel in panels:
+                choice = str(panel.get("browser") or "auto").lower()
+                if choice == "auto" and (primary or fallback):
+                    panel["browser"] = primary or fallback
+                elif choice in ("off", "none") and fallback:
+                    panel["browser"] = fallback
+            # The sender and noVNC now use the same verified executable.
+        except Exception as err:
+            say(f"Browser recovery: unavailable ({type(err).__name__})")
 
     # Before any sender, not after. Each one makes its own null sink inside
     # this server as it starts, and a sender that got there first found no

@@ -51,7 +51,7 @@ print(f"Image for {machine}, version {open(os.path.join(APP, 'BUNDLE')).read().s
 print("The add-on's own code:")
 for module in ("ha_send", "udisp_send", "run", "launcher", "logos", "files",
                "homekit", "voice", "voicelinks", "alerts", "notices",
-               "morning", "signin"):
+               "morning", "signin", "browser_recovery"):
     try:
         __import__(module)
         need(True, f"{module}.py imports")
@@ -146,11 +146,16 @@ with sync_playwright() as playwright:
         started = executable or "Playwright's own Chromium"
         print(f"  ok    starts: {started}, version {browser.version}, "
               f"H.264 {'yes' if h264 else 'no'}")
-        if amd64:
+        if amd64 or executable == "/usr/bin/chromium":
             need(h264, "H.264 in the browser that starts")
         browser.close()
         break
 need(started is not None, "a browser that starts")
+if not amd64 and started in candidates:
+    import glob
+    need(not glob.glob("/root/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"),
+         "no duplicate full Playwright Chromium beside working Debian Chromium")
+print("Merged root filesystem (MiB):", megabytes("/"))
 
 print("What it takes on the disk:")
 for label, path in (("Google Chrome", "/opt/google"),

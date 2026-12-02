@@ -70,7 +70,8 @@ RUN pip install --no-cache-dir "HAP-python[QRCode]==5.2.0" ; true
 RUN pip install --no-cache-dir playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 \
     && rm -rf /root/.cache/pip
 
-# Playwright's own Chromium, only where Google Chrome is not here to run.
+# System browser first, on both architectures. Playwright's full Chromium
+# is installed only if the real browser launch check below fails.
 #
 # Measured by the add-on itself on an amd64 box (4.37.3's "Disk:" lines):
 # Google Chrome 458 MB and Playwright's Chromium 413 MB, side by side. Where
@@ -103,11 +104,6 @@ RUN pip install --no-cache-dir playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 \
     && playwright install-deps chromium \
-    && (if [ "$(dpkg --print-architecture)" != "amd64" ]; then \
-         echo "no Google Chrome for $(dpkg --print-architecture); Playwright's own Chromium" \
-         && (playwright install chromium --no-shell \
-             || playwright install chromium); \
-     fi) \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /root/.cache/pip
 
@@ -179,10 +175,12 @@ RUN (apt-get update \
 # about weekly with Chrome, writes only the packages that changed.
 ARG CHROME_STABLE=unknown
 RUN echo "Chrome stable when built: ${CHROME_STABLE}" \
-    && (playwright install --with-deps chrome \
-     || (apt-get update \
-         && apt-get install -y --no-install-recommends chromium) \
-     || echo "no codec-capable browser here; Playwright's own will be used") \
+    && (if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+          playwright install --with-deps chrome \
+          || (apt-get update && apt-get install -y --no-install-recommends chromium); \
+        else \
+          apt-get update && apt-get install -y --no-install-recommends chromium; \
+        fi || echo "no codec-capable browser here; Playwright's own will be used") \
     ; (apt-get update \
        && DEBIAN_FRONTEND=noninteractive apt-get -y \
           -o Dpkg::Options::=--force-confold upgrade \
@@ -191,22 +189,15 @@ RUN echo "Chrome stable when built: ${CHROME_STABLE}" \
     ; rm -rf /var/lib/apt/lists/* /root/.cache/pip \
     ; true
 
-# The safety net: a browser that starts, whatever happened above.
-RUN (if /opt/google/chrome/chrome --version >/dev/null 2>&1 \
-        || ls /root/.cache/ms-playwright/chromium-*/chrome-linux*/chrome \
-           >/dev/null 2>&1; then \
-         echo "a browser is here"; \
-     else \
-         playwright install chromium --no-shell \
-         || playwright install chromium; \
-     fi) \
-    ; rm -rf /root/.cache/pip \
-    ; true
+# Probe the actual browser, not just its path or --version.
+COPY browser_recovery.py /app/browser_recovery.py
+RUN python /app/browser_recovery.py --build \
+    && rm -rf /root/.cache/pip
 
 # Bump this with the version in config.yaml. It sits AFTER the browsers and
 # BEFORE the senders: an update refetches the two senders below and copies the
 # add-on's own files, and reuses everything above -- see the note on the pin.
-ARG BUNDLE=4.69.1
+ARG BUNDLE=4.72.9
 RUN echo "${BUNDLE}" > /app/BUNDLE
 
 # Fetched rather than copied: the add-on builds with its own folder as the

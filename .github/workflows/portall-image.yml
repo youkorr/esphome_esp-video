@@ -37,6 +37,7 @@ on:
       - "components/portall/udisp_send.py"
       - ".github/workflows/portall-image.yml"
       - "tools/checkimage.py"
+      - "tools/checkbrowserrecovery.py"
       - "tools/checkdiagnostics.py"
       - "tools/checklayoutmigration.py"
       - "tools/checkprism*.py"
@@ -111,6 +112,7 @@ jobs:
           python3 tools/checkdiagnostics.py
           python3 tools/checklayoutmigration.py
           python3 tools/checkprism.py
+          python3 tools/checkbrowserrecovery.py
 
       - name: Read the version
         id: version
@@ -163,6 +165,7 @@ jobs:
             --platform "${{ matrix.platform }}" \
             --build-arg "BRANCH=${{ inputs.ref || github.sha }}" \
             --build-arg "CHROME_STABLE=${{ steps.chrome.outputs.version }}" \
+            --build-arg "BUNDLE=$VERSION" \
             --label "io.portall.chrome=${{ steps.chrome.outputs.version }}" \
             --label "io.hass.version=$VERSION" \
             --label "io.hass.arch=${{ matrix.arch }}" \
