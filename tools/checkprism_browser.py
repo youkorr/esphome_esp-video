@@ -118,7 +118,8 @@ def security_and_voice(browser):
         page.wait_for_function("document.querySelector('#security-image').naturalWidth===320")
         assert seen[0]==("/api/camera_proxy_stream/camera.porch_fluide","Bearer mock-private")
         assert page.locator('[data-camera="camera.garden"]').is_visible()
-        page.locator('[data-camera="camera.garden"]').click()
+        with page.expect_response(lambda response: "security-camera?entity=camera.garden" in response.url and response.status==200):
+            page.locator('[data-camera="camera.garden"]').click()
         page.wait_for_function("document.querySelector('#security-image').naturalWidth===320")
         assert any(p.endswith("/camera.garden") for p,_ in seen)
         nav(page,"home")
