@@ -1001,11 +1001,18 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
             return result
     gestures = [str(_SCREENS.get(key.lower(), {}).get("home_gesture") or "")
                 .strip().lower() for key in screens]
-    camera_access = Weather(*home_assistant_link({"links": list(links) + list(house_links)}), None)
+    camera_link, camera_token = home_assistant_link({"links": list(links) + list(house_links)})
+    camera_access = Weather(camera_link, camera_token, None)
+    from urllib.parse import urlsplit
+    camera_split = urlsplit(str(camera_link or ""))
+    camera_origin = (f"{camera_split.scheme}://{camera_split.netloc}"
+                     if camera_split.scheme in ("http", "https") and camera_split.netloc
+                     else "http://homeassistant:8123" if camera_access.own else None)
     where = launcher.start(
         links,
         security_cameras=config.get("security_cameras") or [],
         camera_route=(camera_access.url, camera_access.token),
+        camera_origin=camera_origin,
         layout=str(config.get("launcher_layout") or "classic"),
         theme=str(config.get("launcher_theme") or "dark"),
         background=str(config.get("launcher_background") or ""),

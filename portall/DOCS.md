@@ -3153,3 +3153,5 @@ security_cameras:
 ```
 
 Only list cameras you own and want visible. The Security shortcut appears in Prism only when a valid camera is configured. Select one feed at a time to limit decoding/network load. The stream is requested through Home Assistant's existing camera proxy (MJPEG or camera-provided stills); it stops when leaving Security. The add-on keeps the HA credentials server-side. The camera must already work in Home Assistant. The list is shared across Prism launchers, and defaults to empty. No firmware changes.
+
+Since 4.72.8, the Security page uses the Home Assistant link's origin for direct MJPEG, obtaining the camera-specific access token through the server-side REST API. If MJPEG fails, a low-rate preview uses camera snapshots through the authenticated API. The add-on log reports `Security: camera.example: direct MJPEG connected`, `snapshot preview connected (1 image/s)` or the sanitized error reason. No camera access token or HA bearer is sent to the browser. The camera list syntax is unchanged.
