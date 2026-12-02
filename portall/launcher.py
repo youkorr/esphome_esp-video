@@ -35,9 +35,11 @@ import math
 import mimetypes
 import os
 import threading
+import time
+import urllib.error
 import unicodedata
 import urllib.request
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, urlencode
 
 import logos
 import appearance
@@ -3046,7 +3048,7 @@ def start(links, title="", subtitle="", theme="dark",
           layout="classic", appearance_file=None, voice_factory=None,
           appearance_commit=None, weather_visible=True, background_clear=False,
           background_override=False, home_gesture="corner",
-          entity_states=None, speedtest_panels=(), security_cameras=(), camera_route=None):
+          entity_states=None, speedtest_panels=(), security_cameras=(), camera_route=None, camera_origin=None):
     """Serve the page for as long as the add-on runs. Returns its address.
 
     One call is one launcher: its links, its look, its weather, its
@@ -3117,6 +3119,17 @@ def start(links, title="", subtitle="", theme="dark",
     camera_ids = {camera["entity"] for camera in security_cameras}
     # Allow a short overlap while switching: old Chromium image is cancelled.
     camera_slots = threading.BoundedSemaphore(2)
+    camera_diagnostics = set()
+    camera_diagnostics_lock = threading.Lock()
+
+    def camera_log(entity, message):
+        # No exception URL or token in the log. Report each distinct outcome once.
+        with camera_diagnostics_lock:
+            key = (entity, message)
+            if key in camera_diagnostics:
+                return
+            camera_diagnostics.add(key)
+        print(f"Security: {entity}: {message}", flush=True)
     kind = where = files = picture = addresses = None
     mime, mirrored = "application/octet-stream", False
     initial_look = preferences.snapshot()
@@ -3509,38 +3522,93 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(503)
                 return
             started = False
+            # The Supervisor's generic REST proxy buffers the entire response.
+            # Use it ONLY for finite state/snapshot requests, never for MJPEG.
+            base, token = camera_route
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *args, **kwargs):
+                    return None
+            opener = urllib.request.build_opener(NoRedirect())
+            auth = {"Authorization": "Bearer " + token}
+            def open_request(url, headers, timeout=10):
+                return opener.open(urllib.request.Request(url, headers=headers), timeout=timeout)
+            def begin(content_type):
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                self.connection.settimeout(10)
+            def reason(err):
+                if isinstance(err, urllib.error.HTTPError):
+                    return f"HTTP {err.code}"
+                if isinstance(err, (TimeoutError,)):
+                    return "timeout"
+                return type(err).__name__
             try:
-                base, token = camera_route
-                request = urllib.request.Request(
-                    base.rstrip("/") + "/api/camera_proxy_stream/" + entity,
-                    headers={"Authorization": "Bearer " + token,
-                             "Accept": "multipart/x-mixed-replace, image/jpeg, image/png"})
-                # Do not forward the HA authorization header to a redirect.
-                class NoRedirect(urllib.request.HTTPRedirectHandler):
-                    def redirect_request(self, *args, **kwargs):
-                        return None
-                with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as upstream:
-                    mime = upstream.headers.get_content_type()
-                    if mime not in ("multipart/x-mixed-replace", "image/jpeg", "image/png", "image/webp"):
-                        self.send_error(502)
+                # Read the rotating, camera-specific access token through the
+                # authenticated REST API, just as the existing camera alerts do.
+                # It stays on the server: the browser sees only this local URL.
+                try:
+                    origin = camera_origin
+                    if origin:
+                        with open_request(base.rstrip("/") + "/api/states/" + entity, auth) as answer:
+                            state = json.load(answer)
+                        access = (state.get("attributes") or {}).get("access_token")
+                        if not isinstance(access, str) or not access:
+                            raise ValueError("Camera has no access token")
+                        url = origin.rstrip("/") + "/api/camera_proxy_stream/" + entity + "?" + urlencode({"token": access})
+                        headers = {"Accept": "multipart/x-mixed-replace, image/jpeg, image/png"}
+                    else:
+                        # Standalone launcher with a direct authenticated Core route.
+                        if urlsplit(base).hostname == "supervisor":
+                            raise ValueError("No direct camera origin")
+                        url = base.rstrip("/") + "/api/camera_proxy_stream/" + entity
+                        headers = {**auth, "Accept": "multipart/x-mixed-replace, image/jpeg, image/png"}
+                    with open_request(url, headers, timeout=8) as upstream:
+                        mime = upstream.headers.get_content_type()
+                        if mime != "multipart/x-mixed-replace" or not upstream.headers.get_param("boundary"):
+                            raise ValueError("Not a multipart stream")
+                        begin(upstream.headers["Content-Type"])
+                        started = True
+                        camera_log(entity, "direct MJPEG connected")
+                        while True:
+                            chunk = upstream.read1(65536)
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
                         return
-                    self.send_response(200)
-                    self.send_header("Content-Type", upstream.headers["Content-Type"])
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-                    self.send_header("X-Content-Type-Options", "nosniff")
-                    self.send_header("Connection", "close")
-                    self.end_headers()
-                    started = True
-                    self.close_connection = True
-                    self.connection.settimeout(10)
-                    while True:
-                        chunk = upstream.read1(65536)
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
-            except (OSError, ValueError):
+                except (OSError, ValueError, TypeError, AttributeError) as err:
+                    if started:
+                        return
+                    camera_log(entity, "direct MJPEG unavailable (" + reason(err) + "); trying snapshots")
+                # Some cameras offer HLS/WebRTC but no usable MJPEG. A finite
+                # camera_proxy request can safely pass through the Supervisor.
+                # Turn successive stills into a low-rate multipart preview,
+                # only while the browser is viewing this camera.
+                while True:
+                    with open_request(base.rstrip("/") + "/api/camera_proxy/" + entity, auth) as upstream:
+                        mime = upstream.headers.get_content_type()
+                        if mime not in ("image/jpeg", "image/png", "image/webp"):
+                            raise ValueError("Not a camera image")
+                        image = upstream.read(8 * 1024 * 1024 + 1)
+                        if not image or len(image) > 8 * 1024 * 1024:
+                            raise ValueError("Invalid snapshot size")
+                    if not started:
+                        begin("multipart/x-mixed-replace; boundary=portallframe")
+                        started = True
+                        camera_log(entity, "snapshot preview connected (1 image/s)")
+                    self.wfile.write(
+                        b"--portallframe\r\nContent-Type: " + mime.encode("ascii") +
+                        b"\r\nContent-Length: " + str(len(image)).encode("ascii") +
+                        b"\r\n\r\n" + image + b"\r\n")
+                    time.sleep(1)
+            except (OSError, ValueError, TypeError, AttributeError) as err:
                 if not started:
+                    camera_log(entity, "camera unavailable (" + reason(err) + ")")
                     try:
                         self.send_error(502)
                     except OSError:

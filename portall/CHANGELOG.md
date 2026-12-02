@@ -1,3 +1,9 @@
+## 4.72.8 — Fix Security camera access under Supervisor
+
+- Use the authenticated Supervisor REST API for finite camera state requests, then connect to the Home Assistant origin directly with the rotating camera-specific access token (server-side only). The Supervisor generic REST proxy buffers MJPEG and cannot carry the continuous stream reliably.
+- If direct MJPEG is unavailable, fall back to a live preview from finite camera snapshots at roughly one image per second. Log sanitized camera-specific diagnostic outcomes without credentials. Preserve camera allowlist, loopback isolation and the existing alert path.
+- Browser regression simulates the Supervisor's non-streaming proxy, direct MJPEG token access and a camera requiring the snapshot fallback.
+
 ## 4.72.7 — Floating Prism avatar and Security cameras
 
 - Restore the original freely movable avatar, including eye, mouth, expressions and position persistence. Remove Assistant from Prism navigation and Studio; retain every other saved tile. No automatic voice-driven page change.

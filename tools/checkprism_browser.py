@@ -88,8 +88,27 @@ def security_and_voice(browser):
         def log_message(self,*args): pass
         def do_GET(self):
             seen.append((self.path,self.headers.get("Authorization")))
-            if self.headers.get("Authorization")!="Bearer mock-private":
+            # Simulate the real Supervisor: state requests work, but its
+            # generic REST proxy must never be used for a continuous camera.
+            if self.path.startswith("/core/api/states/"):
+                if self.headers.get("Authorization")!="Bearer mock-private":
+                    self.send_error(401);return
+                payload=b'{"attributes":{"access_token":"mock-camera-access"}}'
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.end_headers();self.wfile.write(payload);return
+            if self.path.startswith("/core/api/camera_proxy_stream/"):
+                self.send_error(502);return
+            if self.path.startswith("/core/api/camera_proxy/"):
+                if self.headers.get("Authorization")!="Bearer mock-private":
+                    self.send_error(401);return
+                self.send_response(200)
+                self.send_header("Content-Type","image/jpeg")
+                self.end_headers();self.wfile.write(jpeg);return
+            if self.headers.get("Authorization") or not self.path.endswith("?token=mock-camera-access"):
                 self.send_error(401);return
+            if "/camera.garden?" in self.path:
+                self.send_error(503);return
             self.send_response(200)
             self.send_header("Content-Type","multipart/x-mixed-replace; boundary=frame")
             self.end_headers()
@@ -105,7 +124,8 @@ def security_and_voice(browser):
     satellite=voice.Voice("","")
     address=launcher.start(LINKS,port=0,layout="prism",avatar=True,voice=satellite,
                            security_cameras=[{"entity":"camera.porch_fluide","name":"Porche"},{"entity":"camera.garden","name":"Jardin"}],
-                           camera_route=(f"http://127.0.0.1:{server.server_port}","mock-private"))
+                           camera_route=(f"http://127.0.0.1:{server.server_port}/core","mock-private"),
+                           camera_origin=f"http://127.0.0.1:{server.server_port}")
     page=browser.new_page(viewport={"width":1280,"height":800},locale="fr-FR")
     errors=[]
     page.on("pageerror",lambda e: errors.append(str(e)))
@@ -116,12 +136,17 @@ def security_and_voice(browser):
         assert page.locator('[data-crystal-nav="assistant"]').count()==0
         nav(page,"security")
         page.wait_for_function("document.querySelector('#security-image').naturalWidth===320")
-        assert seen[0]==("/api/camera_proxy_stream/camera.porch_fluide","Bearer mock-private")
+        assert seen[0]==("/core/api/states/camera.porch_fluide","Bearer mock-private")
+        assert ("/api/camera_proxy_stream/camera.porch_fluide?token=mock-camera-access",None) in seen
+        assert not any(p.startswith("/core/api/camera_proxy_stream/") for p,_ in seen)
+        assert "mock-camera-access" not in page.content()
         assert page.locator('[data-camera="camera.garden"]').is_visible()
         with page.expect_response(lambda response: "security-camera?entity=camera.garden" in response.url and response.status==200):
             page.locator('[data-camera="camera.garden"]').click()
         page.wait_for_function("document.querySelector('#security-image').naturalWidth===320")
-        assert any(p.endswith("/camera.garden") for p,_ in seen)
+        assert ("/core/api/camera_proxy/camera.garden","Bearer mock-private") in seen
+        assert ("/api/camera_proxy_stream/camera.garden?token=mock-camera-access",None) in seen
+        assert not any(p.startswith("/core/api/camera_proxy_stream/") for p,_ in seen)
         nav(page,"home")
         assert page.locator("#security-image").get_attribute("src") is None
         before=len(seen)
