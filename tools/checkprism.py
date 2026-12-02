@@ -41,10 +41,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert 'id="crystal-rail"' in page
         assert 'id="quick-panel"' not in page
     store.save(value)
+    legacy={**value,"tiles":[{"id":"assistant","size":"2x1","color":1,"home":True,"frame":True}]+value["tiles"]}
+    assert prism_ui.normalize(links,legacy)==value
     old={"palette":"dusk","tiles":[{k:v for k,v in t.items() if k not in ("home","frame")} for t in value["tiles"]]}
     assert prism_ui.normalize(links,old)==value
     expanded=prism_ui.Store(links+[{"url":"https://example.test/new"}],path).snapshot()["tiles"]
-    assert len(expanded)==4 and not expanded[-1]["home"]
+    assert len(expanded)==3 and not expanded[-1]["home"]
     chosen=store.snapshot()
     chosen["tiles"][0]["home"]=True
     assert store.save(chosen)==chosen
@@ -67,10 +69,17 @@ for layout in ("classic","dashboard","prism"):
     if layout=="prism":
         assert page.count('id="prism-edit"')==1
         assert 'id="prism-head"' not in page and 'id="prism-empty"' not in page
-        assert 'prism-assistant-view' in page
+        assert 'data-crystal-nav="assistant"' not in page
+        assert 'data-key="assistant"' not in page
         assert 'data-crystal-nav="settings" id="appearance-open"' in page
         assert 'data-crystal-nav="studio" id="prism-edit"' in page
         assert 'prism-dusk' in page and 'data-entity="switch.tv"' in page
         assert 'data-size="2x2"' in page
 assert 'id="prism-grid"' not in launcher.render(links,layout="prism",saver=True,settings=True)
-print("Prism composition and layout checks passed")
+cams=[{"entity":"camera.porch_fluide","name":"Porche"},{"entity":"camera.garden","name":"Jardin"},{"entity":"camera.garden"},{"entity":"camera.x/../secret"}]
+assert len(prism_ui.cameras(cams))==2
+page=launcher.render(links,layout="prism",avatar=True,settings=True,security_cameras=prism_ui.cameras(cams))
+assert 'data-crystal-nav="security"' in page and 'data-camera="camera.porch_fluide"' in page
+assert 'data-camera="camera.garden"' in page and 'data-crystal-nav="assistant"' not in page
+assert 'data-crystal-nav="security"' not in launcher.render(links,layout="prism",settings=True)
+print("Prism composition, migration and security checks passed")

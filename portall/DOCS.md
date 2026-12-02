@@ -3137,3 +3137,19 @@ Since 4.72.5, all Prism views omit decorative page headings, subtitles and empty
 #### Voice-triggered Assistant (4.72.6)
 
 When the Prism launcher is visible and the avatar follows a configured voice satellite, a voice session automatically opens the holographic Assistant. It stays there through listening, processing and responding, and returns to Home 1.2 seconds after idle. A new request cancels the pending return. Manually opening Assistant keeps it open; manual navigation overrides automatic navigation. Studio and an open appearance dialog are never interrupted. Voice commands opening a configured application still work normally. This feature does not overlay external web/media pages or the screensaver. No new YAML or firmware settings are required.
+
+#### Prism Security and floating assistant (4.72.7)
+
+Prism uses the original floating assistant again. Drag it to a preferred spot; its position survives reloads. The assistant follows voice states in place. The former holographic Assistant view and its automatic navigation are removed. Studio keeps app favorites and drops the obsolete assistant tile.
+
+Add a top-level camera list in the add-on configuration (not ESPHome):
+
+```yaml
+security_cameras:
+  - entity: camera.porch_fluide
+    name: Porche
+  - entity: camera.garden
+    name: Jardin
+```
+
+Only list cameras you own and want visible. The Security shortcut appears in Prism only when a valid camera is configured. Select one feed at a time to limit decoding/network load. The stream is requested through Home Assistant's existing camera proxy (MJPEG or camera-provided stills); it stops when leaving Security. The add-on keeps the HA credentials server-side. The camera must already work in Home Assistant. The list is shared across Prism launchers, and defaults to empty. No firmware changes.

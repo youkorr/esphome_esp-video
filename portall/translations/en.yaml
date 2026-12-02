@@ -552,6 +552,14 @@ configuration:
       slideshow_shade:
         name: 🌗 Veil on the screen saver
         description: 'Darkens only the corners something sits in: none, light or strong.'
+  security_cameras:
+    name: Security cameras
+    description: Cameras for the Prism Security view.
+    fields:
+      entity:
+        name: Camera entity
+      name:
+        name: Display name
   alerts:
     name: 🚨 6 · Camera alerts
     description: When somebody is at the door, the chosen screens show the camera live, over whatever

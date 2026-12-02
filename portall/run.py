@@ -1001,8 +1001,11 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
             return result
     gestures = [str(_SCREENS.get(key.lower(), {}).get("home_gesture") or "")
                 .strip().lower() for key in screens]
+    camera_access = Weather(*home_assistant_link({"links": list(links) + list(house_links)}), None)
     where = launcher.start(
         links,
+        security_cameras=config.get("security_cameras") or [],
+        camera_route=(camera_access.url, camera_access.token),
         layout=str(config.get("launcher_layout") or "classic"),
         theme=str(config.get("launcher_theme") or "dark"),
         background=str(config.get("launcher_background") or ""),

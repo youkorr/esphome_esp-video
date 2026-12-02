@@ -570,6 +570,14 @@ configuration:
       slideshow_shade:
         name: 🌗 Voile sur l'écran de veille
         description: 'Assombrit seulement les coins où il y a quelque chose : none, light ou strong.'
+  security_cameras:
+    name: Caméras de sécurité
+    description: Caméras de la page Sécurité du thème Prism.
+    fields:
+      entity:
+        name: Entité caméra
+      name:
+        name: Nom affiché
   alerts:
     name: 🚨 6 · Alertes caméra
     description: Quand quelqu'un est à la porte, les écrans choisis montrent la caméra en direct, par-dessus
