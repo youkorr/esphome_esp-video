@@ -1,4 +1,4 @@
-## 4.72.9 — Assistant over video and applications
+## 4.72.10 — Assistant over video and applications
 
 - Give the original animated avatar a temporary full-screen scene during listening, processing and responding, including over video, web pages and the screen saver. Return to the same browser page 1.2 seconds after idle; never navigate away or restart playback.
 - Reuse the launcher’s existing Home Assistant satellite follower through a bounded local long-poll; no new Home Assistant websocket or firmware protocol. The ESPHome YAML still owns physical wake-up and audio ducking.

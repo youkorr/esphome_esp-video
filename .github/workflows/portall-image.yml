@@ -179,6 +179,23 @@ jobs:
       # checked is what a Home Assistant box downloads. The Dockerfile lets
       # most installs fail without failing the build, so a build can succeed
       # with the browser or the sound server missing; this is what says so.
+      - name: Verify published image matches the checked-out assistant sources
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          image="$IMAGE:$VERSION"
+          docker pull "$image"
+          for source in components/portall/ha_send.py portall/launcher.py portall/run.py; do
+            expected=$(sha256sum "$source" | cut -d ' ' -f 1)
+            actual=$(docker run --rm --entrypoint sha256sum "$image" "/app/$(basename "$source")" | cut -d ' ' -f 1)
+            if [ "$expected" != "$actual" ]; then
+              echo "::error::Published $image does not match $source; choose an unused version instead of replacing an immutable tag."
+              exit 1
+            fi
+          done
+          test "$(docker run --rm --entrypoint cat "$image" /app/BUNDLE)" = "$VERSION"
+
       - name: Check what the published image carries
         env:
           VERSION: ${{ steps.version.outputs.version }}
