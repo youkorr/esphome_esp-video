@@ -1683,6 +1683,8 @@ ENTITY_JS = """<script>
 #   system picks, so its origin -- and its storage -- is new at every start.
 AVATAR_PATH = "/avatar"
 VOICE_PATH = "/voice"
+ASSISTANT_PATH = "/assistant"
+ASSISTANT_STATE_PATH = "/assistant-state"
 
 AVATAR_CSS = """
  /* No card behind it: the face has a head of its own, drawn in the SVG, and
@@ -2316,6 +2318,34 @@ AVATAR_VOICE_JS = """<script>
   ask(-1);
 })();
 </script>"""
+
+
+def assistant_page():
+    """The original avatar on a temporary, local-only full-screen scene.
+
+    Its mood is supplied by the sender from the same existing Voice follower
+    as the launcher. No second HA connection or page-side polling is needed.
+    The saved position of the floating avatar is never changed here.
+    """
+    css = AVATAR_CSS % {"place": "", "height": AVATAR_HEIGHT}
+    return ("<!doctype html><html><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>Portall Assistant</title><style>"
+            + css + """
+html,body { margin:0; width:100%; height:100%; overflow:hidden;
+ background:radial-gradient(ellipse at center,#1d3655 0%,#101b2c 46%,#080d17 80%); }
+#av { width:60vmin; height:48.97vmin; left:50%; top:50%;
+ right:auto; bottom:auto; transform:translate(-50%,-50%); }
+#av, #av svg, #av svg > * { pointer-events:none; }
+body:has(#av[data-voice="surprised"]) {
+ background:radial-gradient(ellipse at center,#194e69,#101b2c 48%,#080d17 80%); }
+body:has(#av[data-voice="thinking"]) {
+ background:radial-gradient(ellipse at center,#493867,#101b2c 48%,#080d17 80%); }
+body:has(#av[data-voice="happy"]) {
+ background:radial-gradient(ellipse at center,#24565a,#101b2c 48%,#080d17 80%); }
+</style></head><body>"""
+            + avatar_html() + AVATAR_JS % {"path": ASSISTANT_PATH}
+            + FACE_JS + "</body></html>").encode()
 
 
 def _avatar_place(at, width="26vmin", height=AVATAR_HEIGHT):
@@ -3716,6 +3746,34 @@ def start(links, title="", subtitle="", theme="dark",
                                 .encode(), "application/json")
                 except OSError:
                     pass  # the page went away while it was waiting
+                return
+            if self.path.split("?")[0] in (ASSISTANT_PATH, ASSISTANT_STATE_PATH):
+                # Like the network-test page, only the local sender uses
+                # these routes. The original avatar's voice endpoint remains
+                # unchanged for all existing launcher clients.
+                if self.headers.get("Host") != f"127.0.0.1:{self.server.server_address[1]}":
+                    self.send_error(404)
+                    return
+                if self.path.split("?")[0] == ASSISTANT_PATH:
+                    self._reply(assistant_page(), "text/html; charset=utf-8")
+                    return
+                try:
+                    since = int((parse_qs(urlsplit(self.path).query)
+                                 .get("v") or ["-1"])[0])
+                except ValueError:
+                    since = -1
+                follower = voice if preferences.snapshot()["avatar"] else None
+                version, mood = (follower.wait(since) if follower is not None
+                                 else (-1, "neutral"))
+                # The avatar may have been disabled while the wait was held.
+                enabled = follower is not None and preferences.snapshot()["avatar"]
+                try:
+                    self._reply(json.dumps({"v": version,
+                                            "mood": mood if enabled else "neutral",
+                                            "enabled": enabled}).encode(),
+                                "application/json")
+                except OSError:
+                    pass
                 return
             if self.path.split("?")[0] == VOICE_PATH:
                 # Held until the voice assistant's state changes, so the face

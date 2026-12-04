@@ -1996,6 +1996,8 @@ def command_for(panel):
     # closed under it -- comes back on that page rather than on its launcher.
     if not kiosk:
         argv += ["--resume", os.path.join(RESUME, profile_name(panel) + ".url")]
+    if not kiosk and given(panel.get("assistant")):
+        argv += ["--assistant", str(panel["assistant"])]
     if given(panel.get("saver")) and panel.get("saver_after"):
         # Not form fields: route_to_launcher works them out from the
         # launcher's slideshow.
@@ -2533,6 +2535,18 @@ def route_to_launcher(panels, where, own=None):
     without starting any sender.
     """
     own = own or {}
+    # A shared launcher follows one satellite. Never wake every screen
+    # sharing it: auto-select only when it has a single recipient. With more
+    # than one, the household may explicitly select exactly one panel.
+    shared = [p for p in panels
+              if str(p.get("url", "")).strip().lower() == LAUNCHER_KEYWORD
+              and str(p.get("name", "")).strip().lower() not in own]
+    selected = [p for p in shared if truthy(p.get("assistant_overlay", False))]
+    shared_assistant = (selected[0] if len(selected) == 1 else
+                        shared[0] if len(shared) == 1 else None)
+    if len(shared) > 1 and len(selected) != 1:
+        say("Assistant overlay: shared launcher needs exactly one panel with "
+            "advanced.assistant_overlay: true, or individual launchers.")
     for panel in panels:
         if str(panel.get("url", "")).strip().lower() != LAUNCHER_KEYWORD:
             continue
@@ -2579,6 +2593,10 @@ def route_to_launcher(panels, where, own=None):
         minutes = saver_minutes(launcher_config(_config, entry) if entry
                                 else _config)
         base = address if address is not None else where
+        if (base and not kiosk_enabled(panel)
+                and truthy(panel.get("assistant_overlay", True))
+                and (address is not None or panel is shared_assistant)):
+            panel["assistant"] = base.split("?")[0].rstrip("/")
         if minutes > 0 and base:
             panel["saver"] = base.split("?")[0].rstrip("/") + "/saver"
             panel["saver_after"] = minutes * 60

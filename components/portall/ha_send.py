@@ -70,6 +70,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 
 # udisp_send.py is next to this file and owns the wire format. Importing it
 # rather than restating the header keeps one definition of the protocol.
@@ -2427,6 +2428,121 @@ def act_on_media(page, action):
     if action in ("pause", "stop"):
         return f"{head} -- nothing is playing on this page"
     return f"{head} -- nothing on this page can do that"
+
+
+class AssistantWatch:
+    """Follow the launcher's existing Voice follower without blocking capture."""
+
+    ACTIVE = ("surprised", "thinking", "happy")
+
+    def __init__(self, base):
+        self.url = base.rstrip("/") + "/assistant-state"
+        self.mood = "neutral"
+        threading.Thread(target=self._run, daemon=True,
+                         name="assistant-state").start()
+
+    def _run(self):
+        version = -1
+        while True:
+            began = time.monotonic()
+            try:
+                # The local endpoint holds the request for at most 20s.
+                with urllib.request.urlopen(f"{self.url}?v={version}",
+                                            timeout=25) as response:
+                    state = json.loads(response.read(4096))
+                mood = state.get("mood")
+                self.mood = (mood if state.get("enabled") and mood in self.ACTIVE
+                             else "neutral")
+                next_version = int(state["v"])
+                if (not state.get("enabled") or
+                        (next_version == version and time.monotonic() - began < .25)):
+                    time.sleep(2)  # disabled or no follower; never busy-loop
+                version = next_version
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                self.mood = "neutral"
+                version = -1
+                time.sleep(2)
+
+
+class AssistantSession:
+    """Show an active voice session, then return after a brief idle grace."""
+
+    RETURN_S = 1.2
+
+    def __init__(self):
+        self.dismissed = False
+        self.return_at = None
+
+    def wanted(self, mood, now, visible, allowed=True):
+        active = mood in AssistantWatch.ACTIVE
+        if active:
+            self.return_at = None
+        else:
+            self.dismissed = False
+            if not visible:
+                self.return_at = None
+            elif self.return_at is None:
+                self.return_at = now + self.RETURN_S
+        return (allowed and not self.dismissed and
+                (active or (visible and self.return_at is not None
+                            and now < self.return_at)))
+
+    def dismiss(self):
+        # Manual input and explicit voice navigation win until the next session.
+        self.dismissed = True
+
+
+class AssistantOverlay:
+    """A temporary page in the existing browser, not a navigation of a film."""
+
+    def __init__(self, context, base, width, height, quality):
+        self.url = base.rstrip("/") + "/assistant"
+        self.page = context.new_page()  # before NewWindows listens
+        self._size = (width, height, quality)
+        self.watch = AssistantWatch(base)
+        self.session = AssistantSession()
+        self.cast = None
+        self.on = False
+        self._mood = None
+        self._retry_at = 0.0
+
+    def show(self, mood, now):
+        """Return the new capture only when switching to this page."""
+        if now < self._retry_at or (self.on and self._mood == mood):
+            return None
+        try:
+            if not self.on:
+                self.page.goto(self.url, wait_until="domcontentloaded",
+                               timeout=2500)
+            self.page.evaluate("(mood) => window.portallAvatar.stand(mood)", mood)
+            self._mood = mood
+            if self.on:
+                return None
+            if self.cast is None:
+                self.cast = Screencast(self.page, *self._size)
+            else:
+                self.cast.resume()
+            self.on = True
+            print("Assistant: on", flush=True)
+            return self.cast
+        except Exception as err:  # noqa: BLE001 - never cost the panel its page
+            self._retry_at = now + 5.0
+            print(f"Assistant: scene not available ({type(err).__name__})",
+                  flush=True)
+            return None
+
+    def hide(self):
+        if not self.on:
+            return
+        self.on = False
+        self._mood = None
+        self.cast.pause()
+        try:
+            # Stop the original avatar's mouth/blink timers while hidden.
+            self.page.goto("about:blank", wait_until="commit", timeout=1500)
+        except Exception:  # noqa: BLE001
+            pass
+        print("Assistant: back to the previous page", flush=True)
 
 
 class Saver:
@@ -8329,6 +8445,11 @@ def main():
         help="seconds without a touch before --saver comes up (0: never)",
     )
     parser.add_argument(
+        "--assistant",
+        metavar="LOCAL_LAUNCHER_URL",
+        help="show the original avatar over the current page during Assist",
+    )
+    parser.add_argument(
         "--alerts",
         action="store_true",
         help="keep a page ready for a camera the add-on asks to show when "
@@ -9013,10 +9134,22 @@ def main():
         alert = (Alert(context, page_w, page_h, args.capture_quality)
                  if args.alerts else None)
 
+        # Only the add-on's loopback launcher can supply an assistant scene.
+        # Kiosk remains isolated from accessories.
+        assistant = None
+        if args.assistant and kiosk is None:
+            local = urllib.parse.urlsplit(args.assistant)
+            if (local.scheme == "http" and local.hostname == "127.0.0.1"
+                    and local.username is None and not local.query and
+                    not local.fragment and local.path in ("", "/")):
+                assistant = AssistantOverlay(context, args.assistant, page_w,
+                                             page_h, args.capture_quality)
+
         def overlaid():
-            """Whether the panel shows the saver or an alert, not its page."""
+            """Whether a temporary page is being captured instead of the main page."""
             return ((saver is not None and saver.on)
-                    or (alert is not None and alert.on))
+                    or (alert is not None and alert.on)
+                    or (assistant is not None and assistant.on))
         windows = NewWindows(page)
         context.on("page", windows)
         # One session for both: an override belongs to the session that set
@@ -10256,6 +10389,9 @@ def main():
                                     capture = shown
                             else:
                                 asleep_since = started
+                                if assistant is not None and assistant.on:
+                                    assistant.hide()
+                                    capture = main_capture
                                 if saver is not None and saver.on:
                                     # Dark is dark: nothing goes on changing
                                     # for a screen nobody can see.
@@ -10305,6 +10441,20 @@ def main():
                         immersive.touched(started)
                     asked_any = bool(reports or keys or media or typed
                                      or asked_home or asked_open is not None)
+                    if assistant is not None and asked_any:
+                        if assistant.on or assistant.watch.mood in AssistantWatch.ACTIVE:
+                            assistant.session.dismiss()
+                        if assistant.on:
+                            assistant.hide()
+                            capture = main_capture
+                            capture.resume()
+                            previous = pending = image = None
+                            last_shot = composed_look = None
+                            refined_image = refined_payload = refined_for = None
+                            fade_from = fade_last = fade_start = None
+                            idle_since = started
+                            swallow_touch = bool(reports)
+                            keys = []
                     if alert is not None and alert.on and asked_any:
                         # Closed from the screen, back to exactly what was
                         # showing, the touch that did it pressing nothing --
@@ -10460,6 +10610,14 @@ def main():
                             print("Alert: this sender was started without "
                                   "--alerts -- not shown")
                             break
+                        if assistant is not None and assistant.on:
+                            assistant.hide()
+                            capture = main_capture
+                            capture.resume()
+                            previous = pending = image = None
+                            last_shot = composed_look = None
+                            refined_image = refined_payload = refined_for = None
+                            fade_from = fade_last = fade_start = None
                         if awake and saver is not None and saver.on:
                             saver.hide("an alert")
                             capture = main_capture
@@ -10477,6 +10635,38 @@ def main():
                         capture.resume()
                         previous = pending = image = None
                         last_shot = composed_look = None
+
+                    # The voice assistant owns the picture, not the underlying
+                    # browser page. A doorbell alert takes priority. The board
+                    # still owns audio ducking and physical wake-up.
+                    if assistant is not None:
+                        mood = assistant.watch.mood
+                        want_assistant = assistant.session.wanted(
+                            mood, started, assistant.on,
+                            allowed=awake and not (alert is not None and alert.on))
+                        if want_assistant:
+                            shown = assistant.show(mood, started)
+                            if shown is not None:
+                                if saver is not None and saver.on:
+                                    saver.hide("voice assistant")
+                                capture.pause()
+                                capture = shown
+                                previous = pending = image = None
+                                last_shot = composed_look = None
+                                refined_image = refined_payload = refined_for = None
+                                fade_from = fade_last = fade_start = None
+                                wall_wait = None
+                                if injector is not None:
+                                    injector.release()
+                        elif assistant.on:
+                            assistant.hide()
+                            capture = main_capture
+                            capture.resume()
+                            previous = pending = image = None
+                            last_shot = composed_look = None
+                            refined_image = refined_payload = refined_for = None
+                            fade_from = fade_last = fade_start = None
+                            idle_since = started
 
                     # The screen saver, after a while with nothing touched --
                     # unless something is being watched or listened to,

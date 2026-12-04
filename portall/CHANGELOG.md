@@ -1,3 +1,10 @@
+## 4.72.9 — Assistant over video and applications
+
+- Give the original animated avatar a temporary full-screen scene during listening, processing and responding, including over video, web pages and the screen saver. Return to the same browser page 1.2 seconds after idle; never navigate away or restart playback.
+- Reuse the launcher’s existing Home Assistant satellite follower through a bounded local long-poll; no new Home Assistant websocket or firmware protocol. The ESPHome YAML still owns physical wake-up and audio ducking.
+- Manual touch/key and explicit voice navigation take precedence; camera alerts take priority. Kiosk mode is unchanged. For multiple panels sharing a launcher, opt in exactly one with `advanced.assistant_overlay: true`, or configure individual launchers with their own satellite.
+- Browser and state-transition regression covers the real avatar and preserving the original page. Hardware validation remains pending.
+
 ## 4.72.8 — Fix Security camera access under Supervisor
 
 - Use the authenticated Supervisor REST API for finite camera state requests, then connect to the Home Assistant origin directly with the rotating camera-specific access token (server-side only). The Supervisor generic REST proxy buffers MJPEG and cannot carry the continuous stream reliably.

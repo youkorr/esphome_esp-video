@@ -1,5 +1,5 @@
 name: Portall
-version: "4.72.8"
+version: "4.72.9"
 # Home Assistant identifies an add-on by its slug, so this one moving from
 # usb_display_panel to portall makes the Supervisor see a NEW add-on: options
 # are not carried over and /data starts empty, which means the browser
@@ -479,6 +479,8 @@ schema:
         speedtest_key: password?
         speedtest_port: port?
         esphome_device: str?
+        # Auto for a unique launcher; select one panel if sharing a launcher.
+        assistant_overlay: bool?
         blank_after: float?
         user_agent: str?
         import_profile: str?

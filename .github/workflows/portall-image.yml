@@ -70,6 +70,7 @@ jobs:
       - run: pip install playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 pyyaml
       - run: python -m playwright install --with-deps chromium
       - run: python tools/checkavatar.py
+      - run: python tools/checkassistant.py
       - run: python tools/checkdashboard.py
       - run: python tools/checkprism_browser.py
         env:
