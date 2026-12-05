@@ -1703,7 +1703,6 @@ ENTITY_JS = """<script>
 #   system picks, so its origin -- and its storage -- is new at every start.
 AVATAR_PATH = "/avatar"
 VOICE_PATH = "/voice"
-ASSISTANT_PATH = "/assistant"
 ASSISTANT_STATE_PATH = "/assistant-state"
 
 AVATAR_CSS = """
@@ -2340,26 +2339,6 @@ AVATAR_VOICE_JS = """<script>
 </script>"""
 
 
-def assistant_page():
-    """Render only the original animated face on a transparent local canvas.
-
-    The sender composites this small canvas on the current picture. No page
-    navigation, wallpaper, full-screen backdrop or second HA connection.
-    """
-    css = AVATAR_CSS % {"place": "", "height": AVATAR_HEIGHT}
-    return ("<!doctype html><html><head><meta charset='utf-8'>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<title>Portall Assistant</title><style>"
-            + css + """
-html,body { margin:0; width:100%; height:100%; overflow:hidden;
- background:transparent; }
-#av { width:100%; height:100%; left:0; top:0; right:auto; bottom:auto; }
-#av, #av svg, #av svg > * { pointer-events:none; }
-</style></head><body>"""
-            + avatar_html() + AVATAR_JS % {"path": ASSISTANT_PATH}
-            + FACE_JS + "</body></html>").encode()
-
-
 def _avatar_place(at, width="26vmin", height=AVATAR_HEIGHT):
     """Where the face goes: its saved spot, or the bottom right corner."""
     if not at:
@@ -2974,7 +2953,7 @@ def render(links, title="", subtitle="", theme="dark",
         moving.append(("" if saver_avatar or (dashboard and not prism) else
                        avatar_html(avatar_weather(weather)))
                       + AVATAR_JS % {"path": AVATAR_PATH} + FACE_JS)
-        if voice:
+        if voice and not saver:
             moving.append(AVATAR_VOICE_JS % {"path": VOICE_PATH})
 
     heading = ((f"<h1>{html.escape(title)}</h1>" if str(title).strip() else "")
@@ -3762,15 +3741,11 @@ def start(links, title="", subtitle="", theme="dark",
                 except OSError:
                     pass  # the page went away while it was waiting
                 return
-            if self.path.split("?")[0] in (ASSISTANT_PATH, ASSISTANT_STATE_PATH):
-                # Like the network-test page, only the local sender uses
-                # these routes. The original avatar's voice endpoint remains
-                # unchanged for all existing launcher clients.
+            if self.path.split("?")[0] == ASSISTANT_STATE_PATH:
+                # The local sender follows Assist solely for home navigation.
+                # The original avatar's voice endpoint remains unchanged.
                 if self.headers.get("Host") != f"127.0.0.1:{self.server.server_address[1]}":
                     self.send_error(404)
-                    return
-                if self.path.split("?")[0] == ASSISTANT_PATH:
-                    self._reply(assistant_page(), "text/html; charset=utf-8")
                     return
                 try:
                     since = int((parse_qs(urlsplit(self.path).query)

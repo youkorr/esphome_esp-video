@@ -317,8 +317,8 @@ def check_reaches_sender(folder):
         try:
             run._config = {}
             panels = run.load_panels()
-            # Assistant selection is resolved by route_to_launcher(), not by
-            # a literal --assistant-overlay flag. Test the actual sender flag.
+            # Assistant Home selection is resolved by route_to_launcher().
+            # Test the actual sender flag after normal launcher routing.
             if panels and options.get("panels", [{}])[0].get("url") == "launcher":
                 run.route_to_launcher(panels, "http://127.0.0.1:8124/")
             return run.command_for(panels[0]) if panels else []
@@ -363,14 +363,14 @@ def check_reaches_sender(folder):
             continue
         flag = "--" + flat_name(path).replace("_", "-")
         value = probe_for(spec)
-        if path == ("panels", "advanced", "assistant_overlay"):
+        if path == ("panels", "advanced", "assistant_home"):
             # Check both directions through the real grouped config loader,
             # launcher routing and command line, including explicit opt-out.
             for enabled in (True, False):
                 options = {"panels": [{**panel, "url": "launcher",
-                                      "advanced": {"assistant_overlay": enabled}}]}
-                if ("--assistant" in emitted(options)) != enabled:
-                    faults.append(f"assistant_overlay: {enabled} did not reach launcher routing")
+                                      "advanced": {"assistant_home": enabled}}]}
+                if ("--assistant-home" in emitted(options)) != enabled:
+                    faults.append(f"assistant_home: {enabled} did not reach launcher routing")
             continue
         if path[0] == "panels":
             # The leaf lives inside a panel, under touch: or advanced: or at

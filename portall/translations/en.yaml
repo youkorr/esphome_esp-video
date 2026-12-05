@@ -100,9 +100,9 @@ configuration:
             name: 📶 The screen's ESPHome name (Wi-Fi, Bluetooth)
             description: 'Only if the log says no device has the screen''s address: the name in its YAML
               (esphome: name:). Otherwise the screen is found by itself.'
-          assistant_overlay:
-            name: Floating voice assistant
-            description: Show the small animated avatar over applications. For a shared launcher, select only the panel following its voice satellite.
+          assistant_home:
+            name: Voice assistant on Home
+            description: Open the real Portall Home during a voice conversation. For a shared launcher, select only the panel following its voice satellite.
           blank_after:
             name: Release the page after (seconds)
             description: Once the screen has slept this long, the server stops the page. 300 by default.

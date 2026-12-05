@@ -2465,136 +2465,40 @@ class AssistantWatch:
 
 
 class AssistantSession:
-    """Show an active voice session, then return after a brief idle grace."""
-
-    RETURN_S = 1.2
+    """Request the real home once per Assist conversation, never an overlay."""
 
     def __init__(self):
-        self.dismissed = False
-        self.return_at = None
+        self.handled = False
 
-    def wanted(self, mood, now, visible, allowed=True):
-        active = mood in AssistantWatch.ACTIVE
-        if active:
-            self.return_at = None
-        else:
-            self.dismissed = False
-            if not visible:
-                self.return_at = None
-            elif self.return_at is None:
-                self.return_at = now + self.RETURN_S
-        return (allowed and not self.dismissed and
-                (active or (visible and self.return_at is not None
-                            and now < self.return_at)))
-
-    def dismiss(self):
-        # Manual input and explicit voice navigation win until the next session.
-        self.dismissed = True
-
-
-class AssistantOverlay:
-    """Composite the original small transparent face, not a replacement page."""
-
-    FRAME_S = .125  # At most eight tiny PNG captures per second while active.
-
-    def __init__(self, context, base, width, height, quality):
-        self.base = base.rstrip("/")
-        self.url = self.base + "/assistant"
-        self.page = context.new_page()  # before NewWindows listens
-        w = max(64, min(144, round(min(width, height) * .19)))
-        h = round(w * 142 / 174)
-        self.page.set_viewport_size({"width": w, "height": h})
-        self.watch = AssistantWatch(base)
-        self.session = AssistantSession()
-        self.on = False
-        self._mood = None
-        self._retry_at = 0.0
-        self._next_frame = 0.0
-        self._png = None
-        self.picture = None
-        self._revision = 0
-        self._underlying = None
-        self._native_visible = False
-        self._check_at = 0.0
-
-    def _has_native_face(self, underlying, now):
-        # The launcher and saver already animate the same face when enabled.
-        # Avoid drawing a second face over them. Never inspect external pages.
-        if underlying is None:
+    def request_home(self, mood, allowed=True, manual=False):
+        if mood not in AssistantWatch.ACTIVE:
+            self.handled = False
             return False
-        url = urllib.parse.urlsplit(underlying.url)
-        base = urllib.parse.urlsplit(self.base)
-        if ((url.scheme, url.netloc) != (base.scheme, base.netloc)
-                or url.path not in ("", "/", "/saver")):
+        if manual:
+            self.handled = True
+        if self.handled or not allowed:
             return False
-        key = (underlying, underlying.url)
-        if key != self._underlying or now >= self._check_at:
-            self._underlying = key
-            self._check_at = now + .5
-            try:
-                self._native_visible = underlying.locator("#av").is_visible()
-            except Exception:
-                self._native_visible = False
-        return self._native_visible
+        self.handled = True
+        return True
 
-    def show(self, mood, now, underlying=None):
-        """Refresh only the tiny avatar canvas, keeping the main cast live."""
-        if self._has_native_face(underlying, now):
-            self.hide()
-            return
-        if now < self._retry_at:
-            return
-        if self.on and self._mood == mood and now < self._next_frame:
-            return
-        try:
-            if not self.on:
-                self.page.goto(self.url, wait_until="domcontentloaded",
-                               timeout=2500)
-            if not self.on or self._mood != mood:
-                self.page.evaluate("(mood) => window.portallAvatar.stand(mood)", mood)
-                self._mood = mood
-            from PIL import Image
-            png = self.page.screenshot(type="png", omit_background=True,
-                                       timeout=500)
-            if png != self._png:
-                self.picture = Image.open(io.BytesIO(png)).convert("RGBA")
-                self._png = png
-                self._revision += 1
-            if not self.on:
-                print("Assistant: compact overlay on", flush=True)
-            self.on = True
-            self._next_frame = now + self.FRAME_S
-        except Exception as err:  # noqa: BLE001 - never cost the panel its page
-            self._retry_at = now + 5.0
-            self.hide()
-            print(f"Assistant: overlay not available ({type(err).__name__})",
-                  flush=True)
 
-    def look(self):
-        return self._revision
+def select_assistant_home(page, home):
+    """Reuse an already open launcher; select its actual Prism Home view.
 
-    def draw(self, picture, top=0):
-        """Only the tiny RGBA area is blended; the rest of the page is intact."""
-        if self.picture is not None:
-            x = max(0, (picture.width - self.picture.width) // 2)
-            y = top + max(4, round(picture.height * .015))
-            picture.paste(self.picture, (x, y), self.picture)
-        return picture
-
-    def hide(self):
-        if not self.on and self._mood is None:
-            return
-        self.on = False
-        self._mood = None
-        self._png = None
-        self.picture = None
-        self._revision += 1
-        try:
-            # Stop the original avatar's mouth/blink timers while hidden.
-            self.page.goto("about:blank", wait_until="commit", timeout=1500)
-        except Exception:  # noqa: BLE001
-            pass
-        print("Assistant: compact overlay off", flush=True)
+    Return False if the caller needs to perform normal home navigation.
+    Never inject scripts into another origin or replace the existing avatar.
+    """
+    if not _same_page(page.url, home):
+        return False
+    try:
+        page.evaluate("""() => {
+            const button = document.querySelector('[data-crystal-nav="home"]');
+            if (button && !button.disabled &&
+                    button.getAttribute('aria-current') !== 'page') button.click();
+        }""")
+    except Exception:  # noqa: BLE001 - ordinary home navigation is the fallback
+        return False
+    return True
 
 
 class Saver:
@@ -8497,9 +8401,10 @@ def main():
         help="seconds without a touch before --saver comes up (0: never)",
     )
     parser.add_argument(
-        "--assistant",
+        "--assistant-home", "--assistant",
+        dest="assistant",
         metavar="LOCAL_LAUNCHER_URL",
-        help="show the original avatar over the current page during Assist",
+        help="open the actual launcher home at the start of Assist",
     )
     parser.add_argument(
         "--alerts",
@@ -9186,16 +9091,16 @@ def main():
         alert = (Alert(context, page_w, page_h, args.capture_quality)
                  if args.alerts else None)
 
-        # Only the add-on's loopback launcher can supply an assistant scene.
-        # Kiosk remains isolated from accessories.
+        # Only the loopback launcher can request voice-driven home navigation.
+        # No second assistant page, capture or compositing layer.
         assistant = None
+        assistant_session = AssistantSession()
         if args.assistant and kiosk is None:
             local = urllib.parse.urlsplit(args.assistant)
             if (local.scheme == "http" and local.hostname == "127.0.0.1"
                     and local.username is None and not local.query and
                     not local.fragment and local.path in ("", "/")):
-                assistant = AssistantOverlay(context, args.assistant, page_w,
-                                             page_h, args.capture_quality)
+                assistant = AssistantWatch(args.assistant)
 
         def overlaid():
             """Whether a temporary page is being captured instead of the main page."""
@@ -9342,7 +9247,6 @@ def main():
         # was drawn on the last one made (see Toasts).
         toasts = Toasts(page_w, page_h)
         composed_toast = ()
-        composed_assistant = 0
 
         def set_strip(want, restart=True):
             """Give the bar its strip above the page, or take it away.
@@ -9383,7 +9287,7 @@ def main():
             picture must come out laid the same way, or the finished one would
             land a strip's height off.
             """
-            nonlocal composed_look, composed_toast, composed_assistant
+            nonlocal composed_look, composed_toast
             # A JPEG frame already arrives as RGB, and convert() to the mode
             # a picture is already in still copies the whole of it -- 1.8 ms
             # a frame for nothing.
@@ -9403,10 +9307,6 @@ def main():
                 picture = whole
                 composed_look = bar.look()
                 top = bar.height
-            if assistant is not None:
-                composed_assistant = assistant.look()
-                if assistant.on:
-                    picture = assistant.draw(picture, top)
             composed_toast = toasts.look()
             if composed_toast:
                 # Below the strip, so its buttons stay where a hand expects
@@ -10003,13 +9903,6 @@ def main():
                         # the page's last one rather than waited for.
                         shot = last_shot
                     elif (free and awake and last_shot is not None
-                            and assistant is not None
-                            and assistant.look() != composed_assistant
-                            and started - last_send >= limit
-                            and rate.allows(started)):
-                        shot = last_shot
-                        last_send = started
-                    elif (free and awake and last_shot is not None
                             and toasts.look() != composed_toast):
                         # A notification came or went, and the page painted
                         # nothing new: the same, for the same reason.
@@ -10452,8 +10345,6 @@ def main():
                                     capture = shown
                             else:
                                 asleep_since = started
-                                if assistant is not None and assistant.on:
-                                    assistant.hide()
                                 if saver is not None and saver.on:
                                     # Dark is dark: nothing goes on changing
                                     # for a screen nobody can see.
@@ -10503,12 +10394,6 @@ def main():
                         immersive.touched(started)
                     asked_any = bool(reports or keys or media or typed
                                      or asked_home or asked_open is not None)
-                    if assistant is not None and asked_any:
-                        if assistant.on or assistant.watch.mood in AssistantWatch.ACTIVE:
-                            assistant.session.dismiss()
-                        if assistant.on:
-                            assistant.hide()
-                            idle_since = started
                     if alert is not None and alert.on and asked_any:
                         # Closed from the screen, back to exactly what was
                         # showing, the touch that did it pressing nothing --
@@ -10664,8 +10549,6 @@ def main():
                             print("Alert: this sender was started without "
                                   "--alerts -- not shown")
                             break
-                        if assistant is not None and assistant.on:
-                            assistant.hide()
                         if awake and saver is not None and saver.on:
                             saver.hide("an alert")
                             capture = main_capture
@@ -10684,26 +10567,34 @@ def main():
                         previous = pending = image = None
                         last_shot = composed_look = None
 
-                    # The assistant is a small layer over the live picture.
-                    # Camera alerts take priority; never pause the main/saver
-                    # capture or change its navigation, audio or touch mapping.
+                    # Assist uses the existing home, including its original
+                    # animated avatar. A new session leaves an application
+                    # or saver through ordinary navigation, once only. Stay
+                    # home afterwards; manual and explicit voice commands win.
                     if assistant is not None:
-                        mood = assistant.watch.mood
-                        want_assistant = assistant.session.wanted(
-                            mood, started, assistant.on,
-                            allowed=awake and not (alert is not None and alert.on))
-                        if want_assistant:
-                            underlying = saver.page if saver is not None and saver.on else page
-                            assistant.show(mood, started, underlying)
-                        elif assistant.on:
-                            assistant.hide()
+                        mood = assistant.mood
+                        if assistant_session.request_home(
+                                mood, allowed=awake and not (alert is not None and alert.on),
+                                manual=asked_any):
+                            if saver is not None and saver.on:
+                                saver.hide("voice assistant")
+                                capture = main_capture
+                                capture.resume()
+                                previous = pending = image = None
+                                last_shot = composed_look = None
+                                refined_image = refined_payload = refined_for = None
+                                if injector is not None:
+                                    injector.release()
+                            idle_since = started
+                            if not select_assistant_home(page, args.url):
+                                asked_home = True
+                        if mood in AssistantWatch.ACTIVE:
                             idle_since = started
 
                     # The screen saver, after a while with nothing touched --
                     # unless something is being watched or listened to,
                     # which a PC's screen saver waits for as well.
                     if (saver is not None and awake and not overlaid()
-                            and not (assistant is not None and assistant.on)
                             and saver.due(started, idle_since)):
                         if saver.busy(page, started, heard_at):
                             saver.refuse(started)

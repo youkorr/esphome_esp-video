@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real original avatar scene and sender session lifecycle; no hardware needed."""
+"""Real launcher Home avatar, voice navigation and fog regression."""
 import json
 import os
 import pathlib
@@ -15,7 +15,6 @@ import ha_send
 import launcher
 import run
 from playwright.sync_api import sync_playwright
-from PIL import Image
 
 
 class Voice:
@@ -47,26 +46,22 @@ def until(fn, timeout=5):
 
 def main():
     s = ha_send.AssistantSession()
-    assert not s.wanted("neutral", 0, False)
-    assert s.wanted("surprised", 1, False)
-    assert s.wanted("thinking", 2, True)
-    assert s.wanted("happy", 3, True)
-    assert s.wanted("neutral", 4, True)
-    assert s.wanted("neutral", 5, True)
-    assert s.wanted("surprised", 5.1, True)  # cancel pending return
-    assert s.wanted("neutral", 6, True)
-    assert not s.wanted("neutral", 7.3, True)
-    s.dismiss()
-    assert not s.wanted("happy", 8, False)
-    assert not s.wanted("neutral", 9, False)
-    assert s.wanted("surprised", 10, False)
-    assert not s.wanted("thinking", 11, True, allowed=False)
-    print("ok: assistant session, manual dismissal, grace, new request and alert/dark gating")
+    assert not s.request_home("neutral")
+    assert not s.request_home("surprised", allowed=False)
+    assert s.request_home("surprised")
+    assert not s.request_home("thinking")
+    assert not s.request_home("happy")
+    assert not s.request_home("neutral")
+    assert not s.request_home("surprised", manual=True)
+    assert not s.request_home("happy")
+    assert not s.request_home("neutral")
+    assert s.request_home("thinking")
+    print("ok: one Home request per voice session, manual and alert/dark priority")
 
     v = Voice()
     weather = {"condition": "fog", "text": "6°C"}
     base = launcher.start([{"name":"Video","url":"https://example.com"}],
-                          avatar=True, voice=v, weather=lambda: weather,
+                          avatar=True, voice=v, weather=lambda: weather, layout="prism",
                           port=launcher.ANY_PORT)
     assert base
     with urllib.request.urlopen(base.rstrip("/") + "/assistant-state?v=-1") as resp:
@@ -96,42 +91,42 @@ def main():
         weather_page.locator("#sky .fog-icon").wait_for()
         weather_page.close()
         main_page.goto("data:text/html,<input value=kept><video></video>")
-        main_page.locator("input").fill("session still here")
-        original_url = main_page.url
-        original = ha_send.Screencast(main_page, 800, 480, 70)
-        overlay = ha_send.AssistantOverlay(context, base.rstrip("/"), 800, 480, 70)
+        watch = ha_send.AssistantWatch(base)
+        session = ha_send.AssistantSession()
         for mood, px in [("surprised","listen"),("thinking","think"),("happy","speak")]:
             v.set(mood)
-            assert until(lambda: overlay.watch.mood == mood)
-            overlay.show(mood, time.monotonic(), main_page)
-            assert overlay.on
-            assert overlay.picture.mode == "RGBA"
-            assert overlay.picture.width <= 144
-            assert overlay.picture.getchannel("A").getextrema()[0] == 0
-            assert overlay.picture.getchannel("A").getextrema()[1] > 0
-            background = Image.new("RGB", (800, 480), "#734592")
-            composed = overlay.draw(background.copy())
-            assert composed.getpixel((0, 0)) == background.getpixel((0, 0))
-            assert composed.getpixel((799, 479)) == background.getpixel((799, 479))
-            assert composed.tobytes() != background.tobytes()
-            overlay.page.wait_for_function(
+            assert until(lambda: watch.mood == mood)
+            if session.request_home(watch.mood):
+                assert not ha_send.select_assistant_home(main_page, base)
+                assert ha_send.go_to(main_page, base)
+            main_page.wait_for_function(
                 "(px) => document.querySelector('#av').dataset.px === px", arg=px)
-            assert main_page.url == original_url
-            assert main_page.locator("input").input_value() == "session still here"
-        assert overlay.page.locator("#av svg").count() == 1
-        assert 64 <= overlay.page.locator("#av").bounding_box()["width"] <= 144
+            assert main_page.url.rstrip("/") == base.rstrip("/")
+            assert main_page.locator("#av svg").count() == 1
+            assert len(context.pages) == 1
         v.set("neutral")
-        assert until(lambda: overlay.watch.mood == "neutral")
-        overlay.hide()
-        assert not overlay.on
-        assert overlay.picture is None
-        assert overlay.draw(background.copy()).tobytes() == background.tobytes()
-        assert overlay.page.url == "about:blank"
-        assert main_page.url == original_url
-        assert main_page.locator("input").input_value() == "session still here"
-        original.pause()
+        assert until(lambda: watch.mood == "neutral")
+        assert not session.request_home(watch.mood)
+        assert main_page.url.rstrip("/") == base.rstrip("/")
+        # Reuse the same home document and switch a Prism subview to Home.
+        main_page.locator('[data-crystal-nav="apps"]').click()
+        main_page.evaluate("window.__homeMarker = 42")
+        v.set("surprised")
+        assert until(lambda: watch.mood == "surprised")
+        assert session.request_home(watch.mood)
+        assert ha_send.select_assistant_home(main_page, base)
+        assert main_page.locator('[data-crystal-nav="home"]').get_attribute("aria-current") == "page"
+        assert main_page.evaluate("window.__homeMarker") == 42
+        # The saver has no voice subscription, and the old assistant scene is gone.
+        main_page.goto(base.rstrip("/") + "/saver")
+        assert "/voice?" not in main_page.content()
+        v.set("thinking")
+        main_page.wait_for_timeout(350)
+        assert main_page.locator("#av").get_attribute("data-px") != "think"
+        response = main_page.goto(base.rstrip("/") + "/assistant")
+        assert response.status == 404 or main_page.title() != "Portall Assistant"
         browser.close()
-    print("ok: fog vector, original eyes/mouth, transparent overlay, preserved browser page")
+    print("ok: actual Home avatar, single browser page, no overlay, fog and voice states")
 
     # The shared follower must not take over several panels.
     old = run._config
@@ -140,12 +135,12 @@ def main():
         panels = [{"name":"a","url":"launcher"},{"name":"b","url":"launcher"}]
         run.route_to_launcher(panels, base)
         assert not any("assistant" in p for p in panels)
-        panels = [{"name":"a","url":"launcher","assistant_overlay":True},
+        panels = [{"name":"a","url":"launcher","assistant_home":True},
                   {"name":"b","url":"launcher"}]
         run.route_to_launcher(panels, base)
         assert panels[0]["assistant"] == base.rstrip("/")
         assert "assistant" not in panels[1]
-        panels = [{"name":"a","url":"launcher","assistant_overlay":False}]
+        panels = [{"name":"a","url":"launcher","assistant_home":False}]
         run.route_to_launcher(panels, base)
         assert "assistant" not in panels[0]
     finally:

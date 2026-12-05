@@ -1997,7 +1997,7 @@ def command_for(panel):
     if not kiosk:
         argv += ["--resume", os.path.join(RESUME, profile_name(panel) + ".url")]
     if not kiosk and given(panel.get("assistant")):
-        argv += ["--assistant", str(panel["assistant"])]
+        argv += ["--assistant-home", str(panel["assistant"])]
     if given(panel.get("saver")) and panel.get("saver_after"):
         # Not form fields: route_to_launcher works them out from the
         # launcher's slideshow.
@@ -2541,12 +2541,12 @@ def route_to_launcher(panels, where, own=None):
     shared = [p for p in panels
               if str(p.get("url", "")).strip().lower() == LAUNCHER_KEYWORD
               and str(p.get("name", "")).strip().lower() not in own]
-    selected = [p for p in shared if truthy(p.get("assistant_overlay", False))]
+    selected = [p for p in shared if truthy(p.get("assistant_home", False))]
     shared_assistant = (selected[0] if len(selected) == 1 else
                         shared[0] if len(shared) == 1 else None)
     if len(shared) > 1 and len(selected) != 1:
-        say("Assistant overlay: shared launcher needs exactly one panel with "
-            "advanced.assistant_overlay: true, or individual launchers.")
+        say("Assistant home: shared launcher needs exactly one panel with "
+            "advanced.assistant_home: true, or individual launchers.")
     for panel in panels:
         if str(panel.get("url", "")).strip().lower() != LAUNCHER_KEYWORD:
             continue
@@ -2594,7 +2594,7 @@ def route_to_launcher(panels, where, own=None):
                                 else _config)
         base = address if address is not None else where
         if (base and not kiosk_enabled(panel)
-                and truthy(panel.get("assistant_overlay", True))
+                and truthy(panel.get("assistant_home", True))
                 and (address is not None or panel is shared_assistant)):
             panel["assistant"] = base.split("?")[0].rstrip("/")
         if minutes > 0 and base:

@@ -1,3 +1,10 @@
+## 4.72.13 — Voice assistant on the real Portall home
+
+- Remove the separate assistant canvas, overlay compositing and extra browser page. Start an Assist conversation by opening the configured Portall home, using the original movable avatar with its existing voice expressions.
+- Close the screen saver when Assist starts. The saver avatar, if enabled, remains decorative and no longer follows the voice session. Stay on Home when the session ends; manual input, explicit voice navigation and camera alerts take priority.
+- Replace the assistant overlay setting with optional `assistant_home` selection for shared launchers. Preserve the existing fog SVG, firmware protocol and saved appearance.
+- Regression checks the real launcher, conversation lifecycle, panel routing and fog. Physical display validation remains pending.
+
 ## 4.72.12 — Compact floating assistant and fog icon
 
 - Replace the full-screen assistant scene with the original small animated face composited over the current picture, including video and the screen saver. Keep the underlying capture, navigation and audio running; reuse the existing avatar on the launcher or saver when visible.
