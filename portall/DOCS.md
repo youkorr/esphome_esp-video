@@ -3157,7 +3157,7 @@ Only list cameras you own and want visible. The Security shortcut appears in Pri
 Since 4.72.8, the Security page uses the Home Assistant link's origin for direct MJPEG, obtaining the camera-specific access token through the server-side REST API. If MJPEG fails, a low-rate preview uses camera snapshots through the authenticated API. The add-on log reports `Security: camera.example: direct MJPEG connected`, `snapshot preview connected (1 image/s)` or the sanitized error reason. No camera access token or HA bearer is sent to the browser. The camera list syntax is unchanged.
 
 
-### Assistant over any application (4.72.11)
+### Assistant over any application (4.72.12)
 
 Enable the launcher avatar and set `avatar_voice` to the corresponding Home Assistant `assist_satellite.*` entity. During a voice session, Portall draws the original small animated avatar over the current application, including YouTube/Jellyfin and the screen saver. The main browser capture and media keep running, with ducking controlled by the ESPHome mixer. If the launcher or saver already displays the original face, it is reused rather than duplicated. The overlay disappears 1.2 seconds after the satellite becomes idle. A new active state cancels the return. Touch or key dismisses the overlay while preserving normal page input; explicit voice navigation still works. Camera alerts take priority. The overlay does not run in kiosk mode.
 

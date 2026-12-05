@@ -1,4 +1,4 @@
-## 4.72.11 — Compact floating assistant and fog icon
+## 4.72.12 — Compact floating assistant and fog icon
 
 - Replace the full-screen assistant scene with the original small animated face composited over the current picture, including video and the screen saver. Keep the underlying capture, navigation and audio running; reuse the existing avatar on the launcher or saver when visible.
 - Draw fog with a local SVG rather than a missing emoji glyph, on the launcher and screen saver. The icon follows the chosen weather text colour and updates without a reload.

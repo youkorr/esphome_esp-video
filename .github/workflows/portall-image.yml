@@ -105,6 +105,7 @@ jobs:
         run: |
           python3 -m py_compile components/portall/ha_send.py components/portall/udisp_send.py
           python3 tools/checknetwork.py
+          python3 tools/checkaddon.py
 
       - name: Check layouts, migration and diagnostics
         run: |
