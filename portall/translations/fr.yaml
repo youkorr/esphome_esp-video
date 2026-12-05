@@ -102,6 +102,9 @@ configuration:
             name: 📶 Nom ESPHome de l'écran (Wi-Fi, Bluetooth)
             description: 'Seulement si le journal dit qu''aucun appareil n''a l''adresse de l''écran :
               le nom de son YAML (esphome: name:). Sinon l''écran est trouvé tout seul.'
+          assistant_overlay:
+            name: Assistant vocal flottant
+            description: Affiche le petit avatar animé au-dessus des applications. Pour un accueil partagé, sélectionnez uniquement l’écran associé au satellite vocal.
           blank_after:
             name: Libérer la page après (secondes)
             description: Quand l'écran dort depuis ce temps, le serveur arrête la page. 300 par défaut.

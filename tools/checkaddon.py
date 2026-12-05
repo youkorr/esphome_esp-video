@@ -317,6 +317,10 @@ def check_reaches_sender(folder):
         try:
             run._config = {}
             panels = run.load_panels()
+            # Assistant selection is resolved by route_to_launcher(), not by
+            # a literal --assistant-overlay flag. Test the actual sender flag.
+            if panels and options.get("panels", [{}])[0].get("url") == "launcher":
+                run.route_to_launcher(panels, "http://127.0.0.1:8124/")
             return run.command_for(panels[0]) if panels else []
         finally:
             os.unlink(path)
@@ -349,14 +353,25 @@ def check_reaches_sender(folder):
         # 127.0.0.1; no sender ever sees it. links: and a panel's identity are
         # this file's business too, and so is a panel's own launcher under
         # launchers: -- tools/checkpanels.py opens those pages and reads them.
+        # Security camera entities are consumed by launcher.start(), not
+        # ha_send.py; checkprism_browser.py exercises their real camera routes.
         # alerts: are run.py's as well: it follows their sensors and hands a
         # sender an `alert` line, never a flag -- tools/checkalerts.py drives
         # that from the form's own shape to the camera on a fake panel.
-        if path[0] in ("launcher", "links", "launchers", "alerts") \
+        if path[0] in ("launcher", "links", "launchers", "alerts", "security_cameras") \
                 or path[-1] in ITS_OWN:
             continue
         flag = "--" + flat_name(path).replace("_", "-")
         value = probe_for(spec)
+        if path == ("panels", "advanced", "assistant_overlay"):
+            # Check both directions through the real grouped config loader,
+            # launcher routing and command line, including explicit opt-out.
+            for enabled in (True, False):
+                options = {"panels": [{**panel, "url": "launcher",
+                                      "advanced": {"assistant_overlay": enabled}}]}
+                if ("--assistant" in emitted(options)) != enabled:
+                    faults.append(f"assistant_overlay: {enabled} did not reach launcher routing")
+            continue
         if path[0] == "panels":
             # The leaf lives inside a panel, under touch: or advanced: or at
             # its own level. Its path here starts panels -> <group?> -> key.
