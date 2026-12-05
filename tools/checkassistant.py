@@ -15,6 +15,7 @@ import ha_send
 import launcher
 import run
 from playwright.sync_api import sync_playwright
+from PIL import Image
 
 
 class Voice:
@@ -63,8 +64,10 @@ def main():
     print("ok: assistant session, manual dismissal, grace, new request and alert/dark gating")
 
     v = Voice()
+    weather = {"condition": "fog", "text": "6°C"}
     base = launcher.start([{"name":"Video","url":"https://example.com"}],
-                          avatar=True, voice=v, port=launcher.ANY_PORT)
+                          avatar=True, voice=v, weather=lambda: weather,
+                          port=launcher.ANY_PORT)
     assert base
     with urllib.request.urlopen(base.rstrip("/") + "/assistant-state?v=-1") as resp:
         assert json.load(resp) == {"v":0,"mood":"neutral","enabled":True}
@@ -73,6 +76,25 @@ def main():
                                     args=["--no-sandbox"])
         context = browser.new_context(viewport={"width":800,"height":480})
         main_page = context.new_page()
+        weather_page = context.new_page()
+        weather_page.goto(base)
+        weather_page.locator("#sky .fog-icon").wait_for()
+        assert weather_page.locator("#temp").inner_text() == "6°C"
+        assert weather_page.locator("#sky").inner_text() == ""
+        # Test dynamic weather refresh too, without waiting two minutes.
+        weather_page.add_init_script("""(() => {
+            const real = window.setInterval;
+            window.setInterval = (fn, delay) => real(fn, delay === 120000 ? 50 : delay);
+        })()""")
+        weather_page.reload()
+        weather["condition"] = "sunny"
+        weather_page.wait_for_function("!document.querySelector('#sky svg')")
+        weather["condition"] = "fog"
+        weather_page.locator("#sky .fog-icon").wait_for()
+        # The same icon is present on the saver, independently of the layout.
+        weather_page.goto(base.rstrip("/") + "/saver")
+        weather_page.locator("#sky .fog-icon").wait_for()
+        weather_page.close()
         main_page.goto("data:text/html,<input value=kept><video></video>")
         main_page.locator("input").fill("session still here")
         original_url = main_page.url
@@ -81,28 +103,35 @@ def main():
         for mood, px in [("surprised","listen"),("thinking","think"),("happy","speak")]:
             v.set(mood)
             assert until(lambda: overlay.watch.mood == mood)
-            new = overlay.show(mood, time.monotonic())
-            if mood == "surprised":
-                assert new is overlay.cast
-                original.pause()
-            else:
-                assert new is None
+            overlay.show(mood, time.monotonic(), main_page)
+            assert overlay.on
+            assert overlay.picture.mode == "RGBA"
+            assert overlay.picture.width <= 144
+            assert overlay.picture.getchannel("A").getextrema()[0] == 0
+            assert overlay.picture.getchannel("A").getextrema()[1] > 0
+            background = Image.new("RGB", (800, 480), "#734592")
+            composed = overlay.draw(background.copy())
+            assert composed.getpixel((0, 0)) == background.getpixel((0, 0))
+            assert composed.getpixel((799, 479)) == background.getpixel((799, 479))
+            assert composed.tobytes() != background.tobytes()
             overlay.page.wait_for_function(
                 "(px) => document.querySelector('#av').dataset.px === px", arg=px)
             assert main_page.url == original_url
             assert main_page.locator("input").input_value() == "session still here"
         assert overlay.page.locator("#av svg").count() == 1
-        assert overlay.page.locator("#av").bounding_box()["width"] > 260
+        assert 64 <= overlay.page.locator("#av").bounding_box()["width"] <= 144
         v.set("neutral")
         assert until(lambda: overlay.watch.mood == "neutral")
         overlay.hide()
-        original.resume()
         assert not overlay.on
+        assert overlay.picture is None
+        assert overlay.draw(background.copy()).tobytes() == background.tobytes()
         assert overlay.page.url == "about:blank"
         assert main_page.url == original_url
         assert main_page.locator("input").input_value() == "session still here"
+        original.pause()
         browser.close()
-    print("ok: original eyes/mouth, actual voice endpoint, overlay capture, preserved browser page")
+    print("ok: fog vector, original eyes/mouth, transparent overlay, preserved browser page")
 
     # The shared follower must not take over several panels.
     old = run._config

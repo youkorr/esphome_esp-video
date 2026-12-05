@@ -2493,56 +2493,108 @@ class AssistantSession:
 
 
 class AssistantOverlay:
-    """A temporary page in the existing browser, not a navigation of a film."""
+    """Composite the original small transparent face, not a replacement page."""
+
+    FRAME_S = .125  # At most eight tiny PNG captures per second while active.
 
     def __init__(self, context, base, width, height, quality):
-        self.url = base.rstrip("/") + "/assistant"
+        self.base = base.rstrip("/")
+        self.url = self.base + "/assistant"
         self.page = context.new_page()  # before NewWindows listens
-        self._size = (width, height, quality)
+        w = max(64, min(144, round(min(width, height) * .19)))
+        h = round(w * 142 / 174)
+        self.page.set_viewport_size({"width": w, "height": h})
         self.watch = AssistantWatch(base)
         self.session = AssistantSession()
-        self.cast = None
         self.on = False
         self._mood = None
         self._retry_at = 0.0
+        self._next_frame = 0.0
+        self._png = None
+        self.picture = None
+        self._revision = 0
+        self._underlying = None
+        self._native_visible = False
+        self._check_at = 0.0
 
-    def show(self, mood, now):
-        """Return the new capture only when switching to this page."""
-        if now < self._retry_at or (self.on and self._mood == mood):
-            return None
+    def _has_native_face(self, underlying, now):
+        # The launcher and saver already animate the same face when enabled.
+        # Avoid drawing a second face over them. Never inspect external pages.
+        if underlying is None:
+            return False
+        url = urllib.parse.urlsplit(underlying.url)
+        base = urllib.parse.urlsplit(self.base)
+        if ((url.scheme, url.netloc) != (base.scheme, base.netloc)
+                or url.path not in ("", "/", "/saver")):
+            return False
+        key = (underlying, underlying.url)
+        if key != self._underlying or now >= self._check_at:
+            self._underlying = key
+            self._check_at = now + .5
+            try:
+                self._native_visible = underlying.locator("#av").is_visible()
+            except Exception:
+                self._native_visible = False
+        return self._native_visible
+
+    def show(self, mood, now, underlying=None):
+        """Refresh only the tiny avatar canvas, keeping the main cast live."""
+        if self._has_native_face(underlying, now):
+            self.hide()
+            return
+        if now < self._retry_at:
+            return
+        if self.on and self._mood == mood and now < self._next_frame:
+            return
         try:
             if not self.on:
                 self.page.goto(self.url, wait_until="domcontentloaded",
                                timeout=2500)
-            self.page.evaluate("(mood) => window.portallAvatar.stand(mood)", mood)
-            self._mood = mood
-            if self.on:
-                return None
-            if self.cast is None:
-                self.cast = Screencast(self.page, *self._size)
-            else:
-                self.cast.resume()
+            if not self.on or self._mood != mood:
+                self.page.evaluate("(mood) => window.portallAvatar.stand(mood)", mood)
+                self._mood = mood
+            from PIL import Image
+            png = self.page.screenshot(type="png", omit_background=True,
+                                       timeout=500)
+            if png != self._png:
+                self.picture = Image.open(io.BytesIO(png)).convert("RGBA")
+                self._png = png
+                self._revision += 1
+            if not self.on:
+                print("Assistant: compact overlay on", flush=True)
             self.on = True
-            print("Assistant: on", flush=True)
-            return self.cast
+            self._next_frame = now + self.FRAME_S
         except Exception as err:  # noqa: BLE001 - never cost the panel its page
             self._retry_at = now + 5.0
-            print(f"Assistant: scene not available ({type(err).__name__})",
+            self.hide()
+            print(f"Assistant: overlay not available ({type(err).__name__})",
                   flush=True)
-            return None
+
+    def look(self):
+        return self._revision
+
+    def draw(self, picture, top=0):
+        """Only the tiny RGBA area is blended; the rest of the page is intact."""
+        if self.picture is not None:
+            x = max(0, (picture.width - self.picture.width) // 2)
+            y = top + max(4, round(picture.height * .015))
+            picture.paste(self.picture, (x, y), self.picture)
+        return picture
 
     def hide(self):
-        if not self.on:
+        if not self.on and self._mood is None:
             return
         self.on = False
         self._mood = None
-        self.cast.pause()
+        self._png = None
+        self.picture = None
+        self._revision += 1
         try:
             # Stop the original avatar's mouth/blink timers while hidden.
             self.page.goto("about:blank", wait_until="commit", timeout=1500)
         except Exception:  # noqa: BLE001
             pass
-        print("Assistant: back to the previous page", flush=True)
+        print("Assistant: compact overlay off", flush=True)
 
 
 class Saver:
@@ -9148,8 +9200,7 @@ def main():
         def overlaid():
             """Whether a temporary page is being captured instead of the main page."""
             return ((saver is not None and saver.on)
-                    or (alert is not None and alert.on)
-                    or (assistant is not None and assistant.on))
+                    or (alert is not None and alert.on))
         windows = NewWindows(page)
         context.on("page", windows)
         # One session for both: an override belongs to the session that set
@@ -9291,6 +9342,7 @@ def main():
         # was drawn on the last one made (see Toasts).
         toasts = Toasts(page_w, page_h)
         composed_toast = ()
+        composed_assistant = 0
 
         def set_strip(want, restart=True):
             """Give the bar its strip above the page, or take it away.
@@ -9331,7 +9383,7 @@ def main():
             picture must come out laid the same way, or the finished one would
             land a strip's height off.
             """
-            nonlocal composed_look, composed_toast
+            nonlocal composed_look, composed_toast, composed_assistant
             # A JPEG frame already arrives as RGB, and convert() to the mode
             # a picture is already in still copies the whole of it -- 1.8 ms
             # a frame for nothing.
@@ -9351,6 +9403,10 @@ def main():
                 picture = whole
                 composed_look = bar.look()
                 top = bar.height
+            if assistant is not None:
+                composed_assistant = assistant.look()
+                if assistant.on:
+                    picture = assistant.draw(picture, top)
             composed_toast = toasts.look()
             if composed_toast:
                 # Below the strip, so its buttons stay where a hand expects
@@ -9947,6 +10003,13 @@ def main():
                         # the page's last one rather than waited for.
                         shot = last_shot
                     elif (free and awake and last_shot is not None
+                            and assistant is not None
+                            and assistant.look() != composed_assistant
+                            and started - last_send >= limit
+                            and rate.allows(started)):
+                        shot = last_shot
+                        last_send = started
+                    elif (free and awake and last_shot is not None
                             and toasts.look() != composed_toast):
                         # A notification came or went, and the page painted
                         # nothing new: the same, for the same reason.
@@ -10391,7 +10454,6 @@ def main():
                                 asleep_since = started
                                 if assistant is not None and assistant.on:
                                     assistant.hide()
-                                    capture = main_capture
                                 if saver is not None and saver.on:
                                     # Dark is dark: nothing goes on changing
                                     # for a screen nobody can see.
@@ -10446,15 +10508,7 @@ def main():
                             assistant.session.dismiss()
                         if assistant.on:
                             assistant.hide()
-                            capture = main_capture
-                            capture.resume()
-                            previous = pending = image = None
-                            last_shot = composed_look = None
-                            refined_image = refined_payload = refined_for = None
-                            fade_from = fade_last = fade_start = None
                             idle_since = started
-                            swallow_touch = bool(reports)
-                            keys = []
                     if alert is not None and alert.on and asked_any:
                         # Closed from the screen, back to exactly what was
                         # showing, the touch that did it pressing nothing --
@@ -10612,12 +10666,6 @@ def main():
                             break
                         if assistant is not None and assistant.on:
                             assistant.hide()
-                            capture = main_capture
-                            capture.resume()
-                            previous = pending = image = None
-                            last_shot = composed_look = None
-                            refined_image = refined_payload = refined_for = None
-                            fade_from = fade_last = fade_start = None
                         if awake and saver is not None and saver.on:
                             saver.hide("an alert")
                             capture = main_capture
@@ -10636,42 +10684,26 @@ def main():
                         previous = pending = image = None
                         last_shot = composed_look = None
 
-                    # The voice assistant owns the picture, not the underlying
-                    # browser page. A doorbell alert takes priority. The board
-                    # still owns audio ducking and physical wake-up.
+                    # The assistant is a small layer over the live picture.
+                    # Camera alerts take priority; never pause the main/saver
+                    # capture or change its navigation, audio or touch mapping.
                     if assistant is not None:
                         mood = assistant.watch.mood
                         want_assistant = assistant.session.wanted(
                             mood, started, assistant.on,
                             allowed=awake and not (alert is not None and alert.on))
                         if want_assistant:
-                            shown = assistant.show(mood, started)
-                            if shown is not None:
-                                if saver is not None and saver.on:
-                                    saver.hide("voice assistant")
-                                capture.pause()
-                                capture = shown
-                                previous = pending = image = None
-                                last_shot = composed_look = None
-                                refined_image = refined_payload = refined_for = None
-                                fade_from = fade_last = fade_start = None
-                                wall_wait = None
-                                if injector is not None:
-                                    injector.release()
+                            underlying = saver.page if saver is not None and saver.on else page
+                            assistant.show(mood, started, underlying)
                         elif assistant.on:
                             assistant.hide()
-                            capture = main_capture
-                            capture.resume()
-                            previous = pending = image = None
-                            last_shot = composed_look = None
-                            refined_image = refined_payload = refined_for = None
-                            fade_from = fade_last = fade_start = None
                             idle_since = started
 
                     # The screen saver, after a while with nothing touched --
                     # unless something is being watched or listened to,
                     # which a PC's screen saver waits for as well.
                     if (saver is not None and awake and not overlaid()
+                            and not (assistant is not None and assistant.on)
                             and saver.due(started, idle_since)):
                         if saver.busy(page, started, heard_at):
                             saver.refuse(started)

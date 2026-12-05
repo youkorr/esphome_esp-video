@@ -736,6 +736,7 @@ PAGE = """<!doctype html>
        align-self: center;
        font-size: clamp(16px, 3vw, 26px); }
  .wx .sky { font-size: 1.5em; line-height: 1; }
+ .wx .fog-icon { display: inline-block; vertical-align: middle; }
  .wx .out { color: var(--faint); font-size: .7em; }
  /* Nothing to show is nothing drawn, rather than an empty box where a
     temperature should be. */
@@ -1169,6 +1170,18 @@ FREEZE_JS = """<script>
 # the token and the address of Home Assistant, and the page has neither. So
 # this fetch never leaves the machine, and a failure leaves the last reading
 # rather than a hole.
+# A local vector icon rather than the fog emoji, which is missing in some
+# Chromium font stacks (and displayed as a square on the panel).
+FOG_SVG = (
+    '<svg class="fog-icon" viewBox="0 0 32 32" width="1em" height="1em" '
+    'aria-label="Fog" role="img" xmlns="http://www.w3.org/2000/svg">'
+    '<path fill="currentColor" opacity=".82" d="M7 17a5 5 0 0 1-.2-10 '
+    'a8 8 0 0 1 14.7 2A4 4 0 0 1 25 17Z"/>'
+    '<path fill="none" stroke="currentColor" stroke-width="2.2" '
+    'stroke-linecap="round" d="M4 20h24M7 24h18M10 28h12"/>'
+    '</svg>'
+)
+
 WEATHER_JS = """<script>
 (() => {
   const sky = document.getElementById('sky'), temp = document.getElementById('temp');
@@ -1178,7 +1191,14 @@ WEATHER_JS = """<script>
       const r = await fetch('%(path)s', {cache: 'no-store'});
       if (r.ok) {
         const w = await r.json();
-        if (w && w.icon) { sky.textContent = w.icon; temp.textContent = w.text || ''; }
+        if (w && w.icon) {
+          if (w.condition === 'fog') {
+            if (!sky.querySelector('.fog-icon')) sky.innerHTML = %(fog)s;
+          } else if (sky.textContent !== w.icon || sky.querySelector('svg')) {
+            sky.textContent = w.icon;
+          }
+          if (temp.textContent !== (w.text || '')) temp.textContent = w.text || '';
+        }
         // The face dresses for the same reading, when there is a face.
         if (w && window.portallAvatar) window.portallAvatar.weather(w.avatar || '');
       }
@@ -2321,11 +2341,10 @@ AVATAR_VOICE_JS = """<script>
 
 
 def assistant_page():
-    """The original avatar on a temporary, local-only full-screen scene.
+    """Render only the original animated face on a transparent local canvas.
 
-    Its mood is supplied by the sender from the same existing Voice follower
-    as the launcher. No second HA connection or page-side polling is needed.
-    The saved position of the floating avatar is never changed here.
+    The sender composites this small canvas on the current picture. No page
+    navigation, wallpaper, full-screen backdrop or second HA connection.
     """
     css = AVATAR_CSS % {"place": "", "height": AVATAR_HEIGHT}
     return ("<!doctype html><html><head><meta charset='utf-8'>"
@@ -2333,16 +2352,9 @@ def assistant_page():
             "<title>Portall Assistant</title><style>"
             + css + """
 html,body { margin:0; width:100%; height:100%; overflow:hidden;
- background:radial-gradient(ellipse at center,#1d3655 0%,#101b2c 46%,#080d17 80%); }
-#av { width:60vmin; height:48.97vmin; left:50%; top:50%;
- right:auto; bottom:auto; transform:translate(-50%,-50%); }
+ background:transparent; }
+#av { width:100%; height:100%; left:0; top:0; right:auto; bottom:auto; }
 #av, #av svg, #av svg > * { pointer-events:none; }
-body:has(#av[data-voice="surprised"]) {
- background:radial-gradient(ellipse at center,#194e69,#101b2c 48%,#080d17 80%); }
-body:has(#av[data-voice="thinking"]) {
- background:radial-gradient(ellipse at center,#493867,#101b2c 48%,#080d17 80%); }
-body:has(#av[data-voice="happy"]) {
- background:radial-gradient(ellipse at center,#24565a,#101b2c 48%,#080d17 80%); }
 </style></head><body>"""
             + avatar_html() + AVATAR_JS % {"path": ASSISTANT_PATH}
             + FACE_JS + "</body></html>").encode()
@@ -2843,6 +2855,8 @@ def render(links, title="", subtitle="", theme="dark",
     # The clock, the date and the weather, above the links. A panel that wants
     # none of them draws none of them, and the header is what it always was.
     sky, temp = weather_block(weather)
+    if sky == SKY["fog"]:
+        sky = FOG_SVG
     now = ""
     if clock or weather is not None:
         now = '<div class="now">'
@@ -2896,7 +2910,7 @@ def render(links, title="", subtitle="", theme="dark",
         ENTITY_JS % {"path": ENTITIES_PATH, "act": ACT_PATH}
         if acting else "") + (
         CLOCK_JS if clock else "") + (
-        WEATHER_JS % {"path": WEATHER_PATH} if weather is not None else "") + (
+        WEATHER_JS % {"path": WEATHER_PATH, "fog": json.dumps(FOG_SVG)} if weather is not None else "") + (
         STATUS_JS % {"path": STATUS_PATH} if status else "")
 
     # The bar's own rules, after the sheet above and before nothing: there is
@@ -3670,6 +3684,7 @@ def start(links, title="", subtitle="", theme="dark",
                 sky, temp = weather_block(state)
                 self._reply(
                     json.dumps({"icon": sky, "text": temp,
+                                "condition": str((state or {}).get("condition") or "").lower(),
                                 "avatar": avatar_weather(state)}).encode(),
                     "application/json",
                 )
