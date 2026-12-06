@@ -18,6 +18,6 @@ jobs:
         run: ./windows/PortallStudio/Build.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: PortallStudio-0.1-preview-x64
+          name: PortallStudio-0.2-design-lab-x64
           path: windows/PortallStudio/dist/
           if-no-files-found: error
