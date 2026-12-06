@@ -289,7 +289,7 @@ namespace PortallStudio {
             float tw=(screen.Width-2*pad-gap*(cols-1))/cols,th=(screen.Height-header-pad-gap*(rows-1))/rows;
             if(tw<8||th<8)return;
             for(int i=0;i<names.Length;i++) {
-                string name=names[i],value; if(!data.TryGetValue(name,out value))value="—";
+                string name=names[i],value; if(!data.TryGetValue(name,out value)||value==null)value="—";
                 var r=new RectangleF(screen.X+pad+(i%cols)*(tw+gap),screen.Y+header+(i/cols)*(th+gap),tw,th);rects.Add(r);
                 var a=style.Accent(name);Fill(g,r,style.Tile,Math.Max(4,10*scale));
                 float line=Math.Max(2,3*scale);Fill(g,new RectangleF(r.X+gap,r.Y+gap,r.Width-2*gap,line),a,line);
@@ -305,7 +305,7 @@ namespace PortallStudio {
                     if(ratio>0)using(var pen=new Pen(a,stroke)){pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;g.DrawArc(pen,arc,135,(float)(270*ratio));}
                     string shown=value.Contains("Gio")?Math.Round(ratio*100)+" %":value;
                     Txt(g,shown,new RectangleF(arc.X,arc.Y,arc.Width,arc.Height),ink,Math.Min(d*.25f,23*scale),true,true);
-                    if(value.Contains("Gio"))Txt(g,value,new RectangleF(left,r.Bottom-gap-12*scale,r.Width-gap*2,12*scale),ink,10*scale,false,true);
+                    if(value.Contains("Gio")&&body-labelH>65*scale)Txt(g,value,new RectangleF(left,r.Bottom-gap-12*scale,r.Width-gap*2,12*scale),ink,10*scale,false,true);
                 } else {
                     float barH=!double.IsNaN(ratio)&&style.Meter!="Valeurs"?Math.Max(3,6*scale):0;
                     bool graph=style.Meter=="Courbes"&&history.ContainsKey(name)&&history[name].Count>1&&body-labelH>34;
@@ -324,7 +324,7 @@ namespace PortallStudio {
                 }
             }
         }
-        string Hit(Point p){for(int i=0;i<rects.Count;i++)if(rects[i].Contains(p))return names[i];return null;}
+        string Hit(Point p){for(int i=0;i<Math.Min(rects.Count,names.Length);i++)if(rects[i].Contains(p))return names[i];return null;}
         protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(!editor||e.Button!=MouseButtons.Left)return;dragging=Hit(e.Location);origin=e.Location;if(dragging!=null){Selected=dragging;Capture=true;if(SelectWidget!=null)SelectWidget(dragging);Invalidate();}}
         protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(!editor)return;Capture=false;string target=Hit(e.Location);if(dragging!=null&&target!=null&&target!=dragging&&(Math.Abs(e.X-origin.X)+Math.Abs(e.Y-origin.Y)>5)&&ReorderWidget!=null)ReorderWidget(dragging,target);dragging=null;}
     }
@@ -458,7 +458,7 @@ namespace PortallStudio {
             }
         }
         void ApplyProfile(string p) {
-            string[] set=p=="Gaming"?new[]{"CPU","GPU","RAM","VRAM","Média","Réseau"}:p=="Bureau"?new[]{"Application active","CPU","RAM","Média","Réseau"}:
+            string[] set=p=="Gaming"?new[]{"CPU","GPU","RAM","VRAM","Média","Réseau","Horloge"}:p=="Bureau"?new[]{"Application active","CPU","RAM","Média","Réseau","Horloge"}:
                 p=="Serveurs"?new[]{"Unraid","Proxmox","Home Assistant","Réseau"}:p=="Tout"?AllWidgets:new[]{"CPU","GPU","RAM","VRAM","Disque C:","Réseau"};
             for(int i=0;i<widgets.Items.Count;i++)widgets.SetItemChecked(i,set.Contains((string)widgets.Items[i]));
         }
@@ -566,7 +566,7 @@ namespace PortallStudio {
         }
         void RefreshDashboards() {
             var chosen=widgets.CheckedItems.Cast<string>().ToArray();
-            if(designer!=null){designer.Aspect=previewAspect==1?1.6:previewAspect==2?.625:previewAspect==3?32.0/9:detectedAspect;designer.UpdateData(chosen,data);}
+            if(designer!=null){designer.Aspect=previewAspect==1?1.6:previewAspect==2 ? 0.625 : previewAspect==3 ? 32.0/9 : detectedAspect;designer.UpdateData(chosen,data);}
             if(panel!=null&&!panel.IsDisposed)panel.RefreshWidgets(chosen,data,"Écran Portall");
             if(preview!=null&&!preview.IsDisposed)preview.RefreshWidgets(chosen,data,"Aperçu local");
         }
