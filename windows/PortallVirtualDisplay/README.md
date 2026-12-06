@@ -47,3 +47,16 @@ and GetMonitorInfo instead of the WinForms Screen.AllScreens cache in
 extended mode. The selection rejects primary, ambiguous and overlapping
 sources, logs changing topology, and rechecks before and after each capture.
 Physical runtime validation of this candidate fix and video capture is pending.
+
+## Illustrated setup and production signing
+
+The graphical installer now uses a native WinForms wizard with original
+vector artwork, explicit development-certificate approval, progress and
+completion/error pages. It never silently installs a certificate or changes
+Windows security policy. Graphics are compiled into the executable; no
+third-party UI dependencies or web downloads are needed at install time.
+
+The TEST-SIGNED artifact is still not for general distribution. A stable,
+publicly trusted signing identity and a verified driver release are required.
+See PRODUCTION-SIGNING.md. Do not equate SmartScreen reputation with a
+malware detection or a successful CI build with a Microsoft approval.

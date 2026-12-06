@@ -87,8 +87,67 @@ internal static class Setup {
             throw new Exception("Catalog signature mismatch.");
         return c;
     }
+    static void Install(X509Certificate2 cert,Action<int,string> progress) {
+                if(Process.GetProcessesByName("PortallMonitor").Length>0 || Process.GetProcessesByName("PortallDisplay").Length>0)
+                    throw new Exception("Fermez Portall Display et l'ancien assistant avant la mise a jour.");
+                progress(10,"Préparation des fichiers");
+                Directory.CreateDirectory(Target); CheckDirectory(Target);
+                // Unique directory under administrator-controlled Program Files.
+                string stage=Path.Combine(Target,"stage-"+Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(stage);
+                bool rootAdded=false,publisherAdded=false,staged=false;
+                try {
+                    foreach(string n in Names) File.WriteAllBytes(Path.Combine(stage,n),Resource(n));
+                    progress(25,"Vérification et installation du certificat de test");
+                    string cer=Path.Combine(stage,"PortallDevelopment.cer");
+                    if(!Trusted("Root",cert.Thumbprint)){ Run("certutil.exe","-addstore Root "+Quote(cer)); rootAdded=true; }
+                    if(!Trusted("TrustedPublisher",cert.Thumbprint)){ Run("certutil.exe","-addstore TrustedPublisher "+Quote(cer)); publisherAdded=true; }
+                    // PnPUtil checks the catalog and its INF/DLL hashes using Windows trust.
+                    progress(45,"Installation du pilote Windows");
+                    string[] old=Packages();
+                    string result=Run("pnputil.exe","/add-driver "+Quote(Path.Combine(stage,"PortallVirtualDisplay.inf"))+" /install");
+                    staged=true;
+                    string[] now=Packages();
+                    string[] fresh=now.Except(old,StringComparer.OrdinalIgnoreCase).ToArray();
+                    string installed=fresh.Length==1?fresh[0]:null;
+                    if(installed==null && now.Length==1) installed=now[0];
+                    if(installed==null) throw new Exception("Cannot identify the new Portall package safely.\r\n"+result);
+                    // Never force removal and never target a non-Portall INF.
+                    progress(65,"Mise à niveau du pilote Portall");
+                    foreach(string p in old) if(!p.Equals(installed,StringComparison.OrdinalIgnoreCase))
+                        Run("pnputil.exe","/delete-driver "+p+" /uninstall");
+                    string previous=Path.Combine(Target,"certificate.txt");
+                    var oldThumbs=new List<string>();
+                    if(File.Exists(previous)) oldThumbs.Add(File.ReadAllText(previous).Trim());
+                    if(Packages().Length==1) foreach(string thumb in oldThumbs.Distinct(StringComparer.OrdinalIgnoreCase))
+                        if(!thumb.Equals(cert.Thumbprint,StringComparison.OrdinalIgnoreCase)) RemoveTrust(thumb);
+                    progress(80,"Installation de l’application et du raccourci");
+                    foreach(string n in Names) File.Copy(Path.Combine(stage,n),Path.Combine(Target,n),true);
+                    File.WriteAllText(previous,cert.Thumbprint);
+                    string setupPath=Path.Combine(Target,"PortallSetup.exe");
+                    if(!String.Equals(Assembly.GetExecutingAssembly().Location,setupPath,StringComparison.OrdinalIgnoreCase))
+                        File.Copy(Assembly.GetExecutingAssembly().Location,setupPath,true);
+                    CreateShortcut();
+                    using(var key=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PortallDisplay")) {
+                        key.SetValue("DisplayName","Portall Display (test)");
+                        key.SetValue("Publisher","Portall");
+                        key.SetValue("DisplayVersion","0.1.0-test");
+                        key.SetValue("DisplayIcon",Path.Combine(Target,"PortallDisplay.exe"));
+                        key.SetValue("UninstallString",Quote(setupPath)+" --uninstall");
+                        key.SetValue("NoModify",1);key.SetValue("NoRepair",1);
+                    }
+                } catch {
+                    if(!staged) {
+                        if(publisherAdded) Run("certutil.exe","-delstore TrustedPublisher "+cert.Thumbprint);
+                        if(rootAdded) Run("certutil.exe","-delstore Root "+cert.Thumbprint);
+                    }
+                    throw;
+                } finally {Directory.Delete(stage,true);}
+        progress(100,"Installation terminée");
+    }
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
         try {
             if(args.Length==1 && args[0]=="--self-test") { using(var cert=ValidatePayload()){} return 0; }
             if(!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
@@ -113,65 +172,12 @@ internal static class Setup {
             }
             if(args.Length!=0) throw new Exception("Unknown argument.");
             using(var cert=ValidatePayload()) {
-                string message="Portall Display - version de developpement\r\n\r\n"+
-                    "Installer ou mettre a jour le pilote Windows et creer le raccourci Portall Display ?\r\n\r\n"+
-                    "TEST uniquement sur un PC/VM dedie. Le certificat auto-signe sera ajoute aux magasins de confiance de Windows (Root et TrustedPublisher). "+
-                    "Ce n'est pas une certification Microsoft. Aucun parametre Secure Boot ou de verification des signatures ne sera modifie.\r\n\r\n"+
-                    cert.Subject+"\r\nSHA256 : "+Hash(cert.RawData)+"\r\nExpiration : "+cert.NotAfter.ToString("g");
-                if(MessageBox.Show(message,"Portall Setup",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return 0;
-                if(Process.GetProcessesByName("PortallMonitor").Length>0 || Process.GetProcessesByName("PortallDisplay").Length>0)
-                    throw new Exception("Fermez Portall Display et l'ancien assistant avant la mise a jour.");
-                Directory.CreateDirectory(Target); CheckDirectory(Target);
-                // Unique directory under administrator-controlled Program Files.
-                string stage=Path.Combine(Target,"stage-"+Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(stage);
-                bool rootAdded=false,publisherAdded=false,staged=false;
-                try {
-                    foreach(string n in Names) File.WriteAllBytes(Path.Combine(stage,n),Resource(n));
-                    string cer=Path.Combine(stage,"PortallDevelopment.cer");
-                    if(!Trusted("Root",cert.Thumbprint)){ Run("certutil.exe","-addstore Root "+Quote(cer)); rootAdded=true; }
-                    if(!Trusted("TrustedPublisher",cert.Thumbprint)){ Run("certutil.exe","-addstore TrustedPublisher "+Quote(cer)); publisherAdded=true; }
-                    // PnPUtil checks the catalog and its INF/DLL hashes using Windows trust.
-                    string[] old=Packages();
-                    string result=Run("pnputil.exe","/add-driver "+Quote(Path.Combine(stage,"PortallVirtualDisplay.inf"))+" /install");
-                    staged=true;
-                    string[] now=Packages();
-                    string[] fresh=now.Except(old,StringComparer.OrdinalIgnoreCase).ToArray();
-                    string installed=fresh.Length==1?fresh[0]:null;
-                    if(installed==null && now.Length==1) installed=now[0];
-                    if(installed==null) throw new Exception("Cannot identify the new Portall package safely.\r\n"+result);
-                    // Never force removal and never target a non-Portall INF.
-                    foreach(string p in old) if(!p.Equals(installed,StringComparison.OrdinalIgnoreCase))
-                        Run("pnputil.exe","/delete-driver "+p+" /uninstall");
-                    string previous=Path.Combine(Target,"certificate.txt");
-                    var oldThumbs=new List<string>();
-                    if(File.Exists(previous)) oldThumbs.Add(File.ReadAllText(previous).Trim());
-                    // Exact previously issued Portall test certificate from the first manual installation.
-                    oldThumbs.Add("6AD629E182EB7F4048AFE1B8BBA36D360403789D");
-                    if(Packages().Length==1) foreach(string thumb in oldThumbs.Distinct(StringComparer.OrdinalIgnoreCase))
-                        if(!thumb.Equals(cert.Thumbprint,StringComparison.OrdinalIgnoreCase)) RemoveTrust(thumb);
-                    foreach(string n in Names) File.Copy(Path.Combine(stage,n),Path.Combine(Target,n),true);
-                    File.WriteAllText(previous,cert.Thumbprint);
-                    string setupPath=Path.Combine(Target,"PortallSetup.exe");
-                    if(!String.Equals(Assembly.GetExecutingAssembly().Location,setupPath,StringComparison.OrdinalIgnoreCase))
-                        File.Copy(Assembly.GetExecutingAssembly().Location,setupPath,true);
-                    CreateShortcut();
-                    using(var key=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PortallDisplay")) {
-                        key.SetValue("DisplayName","Portall Display (test)");
-                        key.SetValue("Publisher","Portall");
-                        key.SetValue("UninstallString",Quote(setupPath)+" --uninstall");
-                        key.SetValue("NoModify",1);key.SetValue("NoRepair",1);
-                    }
-                    MessageBox.Show("Installation terminee. Ouvrez Portall Display depuis le bureau (sans administrateur).\r\n\r\nLe pilote a ete accepte. La creation du moniteur reste a verifier. Redemarrez si Windows le demande.","Portall",MessageBoxButtons.OK,MessageBoxIcon.Information);
-                } catch {
-                    if(!staged) {
-                        if(publisherAdded) Run("certutil.exe","-delstore TrustedPublisher "+cert.Thumbprint);
-                        if(rootAdded) Run("certutil.exe","-delstore Root "+cert.Thumbprint);
-                    }
-                    throw;
-                } finally {Directory.Delete(stage,true);}
+                using(var wizard=new SetupWizard(cert.Subject,Hash(cert.RawData),cert.NotAfter,Directory.Exists(Target),
+                    progress=>Install(cert,progress))) {
+                    Application.Run(wizard);
+                    return wizard.ExitCode;
+                }
             }
-            return 0;
         } catch(Exception e) { MessageBox.Show(e.Message,"Portall - installation interrompue",MessageBoxButtons.OK,MessageBoxIcon.Error); return 1; }
     }
 }
