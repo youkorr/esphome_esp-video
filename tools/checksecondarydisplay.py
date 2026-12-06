@@ -24,14 +24,17 @@ assert sd.for_screens({**config, "enabled": False}, ("salon",)) is None
 old = {"panels": [{"name": "salon", "token": "!secret untouched"}],
        "secondary_display": {"enabled": True, "panel": "salon", "token": TOKEN}}
 assert sd.migrate_options(old)
-assert old["secondary_display"] == {"enabled": True, "panel": "salon", "name": "Portall", "windows_discovery_test": False, "portall_display": False}
+assert old["secondary_display"] == {"enabled": True, "panel": "salon", "name": "Portall", "windows_discovery_test": False, "portall_display": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}
 assert old["panels"][0]["token"] == "!secret untouched"
 assert not sd.migrate_options(old)
 empty = {}
 assert sd.migrate_options(empty)
-assert empty == {"secondary_display": {"enabled": False, "panel": "", "name": "Portall", "windows_discovery_test": False, "portall_display": False}}
+assert empty == {"secondary_display": {"enabled": False, "panel": "", "name": "Portall", "windows_discovery_test": False, "portall_display": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}}
 assert sd.normalized_options({**config, "windows_discovery_test": True})["windows_discovery_test"]
 assert not sd.normalized_options({**config, "windows_discovery_test": "false"})["windows_discovery_test"]
+assert sd.normalized_options({"display_fps": 999, "display_width": 2, "display_quality": "bad"})["display_fps"] == 30
+assert sd.normalized_options({"display_width": 2})["display_width"] == 320
+assert sd.normalized_options({"display_quality": "bad"})["display_quality"] == 65
 auto = sd.for_screens(config, ("salon",))
 assert auto is not None and auto.name == "Portall test"
 assert not auto.authorized("Bearer " + TOKEN)

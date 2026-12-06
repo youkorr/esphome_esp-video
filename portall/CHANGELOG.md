@@ -1,3 +1,9 @@
+## 4.72.19 — Portall Display pairing and connection settings
+
+- Replace the long code with a six-digit comparison and explicit approval on the selected panel. TLS certificate-bound nonce commitment, persistent certificate and random PC credential; Windows stores it using DPAPI. One paired PC per panel, replaced only on approval.
+- Configure default FPS, maximum image width and JPEG quality in the add-on; client arguments can override defaults. Display measured JPEG FPS and bandwidth on the PC every five seconds.
+- Update the Windows client together with the add-on; v1 clients are incompatible. Still mirrors an existing monitor, not an extended desktop.
+
 ## 4.72.18 — Portall Display v1
 
 - Add an optional private-LAN TLS receiver on TCP 7251 and a Windows PowerShell client for mirroring an existing display. The on-screen pairing code pins the certificate and authenticates the client; no manual token in Supervisor settings.

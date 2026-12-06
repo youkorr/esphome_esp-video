@@ -1,19 +1,20 @@
-"""Portall Display v1: authenticated TLS JPEG stream, one selected screen.
+"""Portall Display v2: TLS, six-digit short authentication string, one PC.
 
-No Miracast, no remote input and no virtual Windows display driver.
-The on-screen pairing code combines a 96-bit certificate fingerprint prefix
-and a random eight-digit secret. Both change on each add-on restart.
+The client commits to its random nonce before the server chooses its nonce.
+Both compare a SAS bound to the TLS leaf certificate. No desktop or reusable
+credential is sent before physical approval on the selected panel. A first
+connection is not authenticated by PKI; the user MUST compare both codes.
 """
 import atexit
 import datetime
 import hashlib
 import hmac
+import os
 import pathlib
 import secrets
 import socket
 import ssl
 import struct
-import tempfile
 import threading
 import time
 
@@ -21,7 +22,16 @@ from secondary_display import MAX_BYTES
 from windows_discovery import lan_ipv4, route_ip
 
 PORT = 7251
-MAGIC = b"PD01"
+MAGIC = b"PD02"
+
+
+def private_write(path, data):
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(data)
+    tmp.chmod(0o600)
+    os.replace(tmp, path)
 
 
 def make_context(folder):
@@ -29,24 +39,25 @@ def make_context(folder):
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import NameOID
-    key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Portall Display")])
-    now = datetime.datetime.now(datetime.timezone.utc)
-    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
-            .public_key(key.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(now - datetime.timedelta(minutes=5))
-            .not_valid_after(now + datetime.timedelta(days=365))
-            .sign(key, hashes.SHA256()))
     folder = pathlib.Path(folder)
     certfile, keyfile = folder / "cert.pem", folder / "key.pem"
-    certfile.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    keyfile.write_bytes(key.private_bytes(serialization.Encoding.PEM,
-                        serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-    keyfile.chmod(0o600)
+    if not certfile.exists() or not keyfile.exists():
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Portall Display")])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+                .public_key(key.public_key()).serial_number(x509.random_serial_number())
+                .not_valid_before(now - datetime.timedelta(minutes=5))
+                .not_valid_after(now + datetime.timedelta(days=3650))
+                .sign(key, hashes.SHA256()))
+        private_write(keyfile, key.private_bytes(serialization.Encoding.PEM,
+                          serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+        private_write(certfile, cert.public_bytes(serialization.Encoding.PEM))
+    cert = x509.load_pem_x509_certificate(certfile.read_bytes())
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certfile, keyfile)
-    pin = hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()[:24]
+    pin = hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).digest()
     return context, pin
 
 
@@ -65,12 +76,82 @@ def exact(conn, count, timeout=5):
     return bytes(data)
 
 
-def receive(conn, bridge, secret):
-    """Authenticate and consume one bounded frame at a time; no frame queue."""
-    if not hmac.compare_digest(exact(conn, 12, 4), MAGIC + secret):
+def sas(pin, client_nonce, server_nonce):
+    digest = hashlib.sha256(MAGIC + pin + client_nonce + server_nonce).digest()
+    return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+
+
+class Pairing:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.pending = None
+        self.event = threading.Event()
+        self.approved = False
+
+    def begin(self, code):
+        with self.lock:
+            self.event.clear()
+            self.approved = False
+            self.pending = {"id": secrets.token_hex(16), "code": code}
+
+    def status(self):
+        with self.lock:
+            return dict(self.pending) if self.pending else None
+
+    def decide(self, request_id, allow):
+        with self.lock:
+            if not self.pending or not hmac.compare_digest(self.pending["id"], request_id):
+                return False
+            self.pending = None
+            self.approved = allow is True
+            self.event.set()
+            return True
+
+    def finish(self):
+        with self.lock:
+            self.pending = None
+            self.approved = False
+            self.event.set()
+
+
+def authenticate(conn, pairing, pin, credential_file):
+    mode = exact(conn, 5)
+    if mode == MAGIC + b"R":
+        supplied = exact(conn, 32)
+        try:
+            stored = credential_file.read_bytes()
+        except OSError:
+            stored = b""
+        ok = len(stored) == 32 and hmac.compare_digest(stored, supplied)
+        conn.sendall(b"\x01" if ok else b"\x00")
+        return ok
+    if mode != MAGIC + b"P":
+        return False
+    commitment = exact(conn, 32)
+    server_nonce = secrets.token_bytes(32)
+    conn.sendall(server_nonce)
+    client_nonce = exact(conn, 32)
+    if not hmac.compare_digest(commitment, hashlib.sha256(client_nonce).digest()):
         conn.sendall(b"\x00")
         return False
-    conn.sendall(b"\x01")
+    pairing.begin(sas(pin, client_nonce, server_nonce))
+    try:
+        # PC must explicitly confirm, then the panel must approve the same SAS.
+        if exact(conn, 1, 90) != b"\x01" or not pairing.event.wait(90) or not pairing.approved:
+            conn.sendall(b"\x00")
+            return False
+        credential = secrets.token_bytes(32)
+        private_write(credential_file, credential)
+        conn.sendall(b"\x01" + credential)
+        return True
+    finally:
+        pairing.finish()
+
+
+def receive(conn, bridge, pairing, pin, credential_file, profile):
+    if not authenticate(conn, pairing, pin, credential_file):
+        return False
+    conn.sendall(struct.pack("!BHB", *profile))
     while True:
         size = struct.unpack("!I", exact(conn, 4))[0]
         if not 4 <= size <= MAX_BYTES:
@@ -79,50 +160,54 @@ def receive(conn, bridge, secret):
         if not bridge.publish(frame):
             raise ValueError("invalid JPEG")
         conn.sendall(b"\x01")
-    return True
 
 
-def start(bridge, panel_host, log):
-    """Bind the selected panel's private LAN interface; never expose HTTP."""
+def start(bridge, panel_host, log, *, panel_name, profile, data_root="/data/portall-display"):
     stop = threading.Event()
     atexit.register(stop.set)
 
     def serve():
+        pairing = Pairing()
         try:
             address = route_ip(panel_host)
-            with tempfile.TemporaryDirectory(prefix="portall-display-tls-") as folder:
-                context, pin = make_context(folder)
-                secret = f"{secrets.randbelow(100_000_000):08d}".encode("ascii")
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
-                    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                    server.bind((address, PORT))
-                    server.listen(2)
-                    server.settimeout(0.5)
-                    bridge.pairing = (address, pin + "-" + secret.decode())
-                    log(f"Portall Display v1: TLS receiver at {address}:{PORT}; "
-                        "pairing code on selected screen only")
-                    # One client; delay each failed handshake/auth attempt.
-                    while not stop.is_set():
-                        try:
-                            raw, peer = server.accept()
-                        except socket.timeout:
+            folder = pathlib.Path(data_root) / hashlib.sha256(panel_name.casefold().encode()).hexdigest()[:24]
+            folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+            folder.chmod(0o700)
+            context, pin = make_context(folder)
+            credential_file = folder / "paired-pc.key"
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+                server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                server.bind((address, PORT))
+                server.listen(2)
+                server.settimeout(0.5)
+                bridge.pairing = (address, "")
+                bridge.pairing_control = pairing
+                log(f"Portall Display v2: TLS receiver at {address}:{PORT}; "
+                    f"defaults {profile[0]} fps / {profile[1]} px / JPEG {profile[2]}")
+                while not stop.is_set():
+                    try:
+                        raw, peer = server.accept()
+                    except socket.timeout:
+                        continue
+                    with raw:
+                        if not lan_ipv4(peer[0]):
                             continue
-                        with raw:
-                            if not lan_ipv4(peer[0]):
-                                continue
-                            try:
-                                raw.settimeout(3)
-                                with context.wrap_socket(raw, server_side=True) as conn:
-                                    log(f"Portall Display: TLS connection from {peer[0]}")
-                                    receive(conn, bridge, secret)
-                            except (OSError, EOFError, ValueError):
-                                pass
-                        if not stop.is_set():
-                            stop.wait(1)
+                        try:
+                            raw.settimeout(3)
+                            with context.wrap_socket(raw, server_side=True) as conn:
+                                log(f"Portall Display: TLS connection from {peer[0]}")
+                                receive(conn, bridge, pairing, pin, credential_file, profile)
+                        except (OSError, EOFError, ValueError):
+                            pass
+                        finally:
+                            pairing.finish()
+                    if not stop.is_set():
+                        stop.wait(1)
         except Exception as error:
             log(f"Portall Display unavailable: {type(error).__name__}: {error}")
         finally:
             bridge.pairing = None
+            bridge.pairing_control = None
 
     threading.Thread(target=serve, name="portall-display", daemon=True).start()
     return stop

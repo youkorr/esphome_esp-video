@@ -3179,6 +3179,9 @@ secondary_display:
   name: Portall
   windows_discovery_test: false
   portall_display: true
+  display_fps: 15
+  display_width: 1280
+  display_quality: 65
 ```
 
 Select one enabled screen by its name in My screens. It must open the ordinary
@@ -3209,15 +3212,22 @@ The JPEG bridge itself adds no LAN listener.
 Enable `portall_display` and restart the add-on. Disable the old
 `windows_discovery_test` unless diagnosing Miracast. Open Secondary display
 on the selected ESP32-P4 after the TLS receiver startup log. The page shows
-its address and a temporary pairing code. Download the Windows client from
+its address. Download the updated Windows client from
 https://github.com/youkorr/esphome_esp-video/blob/main/tools/PortallDisplay.ps1
 and run it in Windows PowerShell: `powershell -NoProfile -File .\PortallDisplay.ps1`.
-Enter the add-on IP and the pairing code shown on the panel. Use Ctrl+C to
-stop. `-ListScreens` lists existing monitors; `-Screen 1` selects another
-existing monitor, `-Fps 15` and `-Width 1280` are defaults. TCP 7251 is bound
-only to the private IPv4 interface used for the panel. The client pins the
-TLS certificate and authenticates before sending any image. Keep the code
-private; it changes on restart. Do not forward the port to the Internet.
+Enter the add-on IP. On first connection compare the six digits on the PC and
+the ESP32-P4. Confirm on the PC only if they match, then tap Allow on the
+panel. Never approve a request you did not initiate. A strong credential and
+full certificate fingerprint are stored with Windows DPAPI for reconnects;
+the receiver keeps its certificate and one PC credential in /data. A new
+approved pairing replaces the previous credential. Use `-ForgetPairing`
+to pair again. Use Ctrl+C to stop. `-ListScreens` lists existing monitors;
+`-Screen 1` selects another existing monitor. FPS (1–30), width (320–1920)
+and JPEG quality (20–90) default to the add-on settings; `-Fps 20 -Width 1280 -Quality 70`
+overrides them for a connection. The client prints measured FPS and JPEG
+Mbit/s every five seconds. TCP 7251 is bound only to the private IPv4
+interface used for the panel. Do not forward the port to the Internet.
+Update both the add-on and Windows client: protocol v1 is incompatible.
 This mirrors an existing desktop; a signed Windows virtual-display driver
 is still needed to create an additional desktop. No Win+K or firmware changes.
 

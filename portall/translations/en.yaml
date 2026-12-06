@@ -152,7 +152,16 @@ configuration:
         description: Portall by default. Shown on the waiting page and used by the network diagnostic.
       portall_display:
         name: Enable Portall Display (PC)
-        description: Encrypted video from the Windows client. Pairing code on the associated screen. Existing-display mirroring only for now.
+        description: Encrypted video from the Windows client. Compare six digits on the PC and associated screen, then approve. Existing-display mirroring only for now.
+      display_fps:
+        name: Frames per second (PC)
+        description: Windows client default, 1 to 30.
+      display_width:
+        name: Maximum width (PC)
+        description: 320 to 1920 pixels, preserving aspect ratio.
+      display_quality:
+        name: JPEG quality (PC)
+        description: 20 to 90. Higher values increase bandwidth.
       windows_discovery_test:
         name: Windows discovery test (no video)
         description: Off by default. Local-network mDNS announcement and TCP 7250 diagnostic only. Win + K connection is not implemented yet.

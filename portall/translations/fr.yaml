@@ -155,7 +155,16 @@ configuration:
         description: Portall par défaut. Nom affiché sur la page et utilisé par le diagnostic réseau.
       portall_display:
         name: Activer Portall Display (PC)
-        description: Réception vidéo chiffrée depuis le client Windows. Code d’appairage affiché sur l’écran associé. Duplication uniquement pour le moment.
+        description: Réception vidéo chiffrée depuis le client Windows. Comparez les six chiffres affichés sur le PC et l’écran, puis autorisez. Duplication uniquement pour le moment.
+      display_fps:
+        name: Images par seconde (PC)
+        description: Valeur par défaut du client Windows, de 1 à 30.
+      display_width:
+        name: Largeur maximale (PC)
+        description: De 320 à 1920 pixels, proportions conservées.
+      display_quality:
+        name: Qualité JPEG (PC)
+        description: De 20 à 90. Plus élevée augmente le débit.
       windows_discovery_test:
         name: Test de découverte Windows (sans vidéo)
         description: Désactivé par défaut. Annonce mDNS et test TCP 7250 sur le réseau local uniquement. Ne permet pas encore la connexion Win + K.

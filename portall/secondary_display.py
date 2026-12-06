@@ -7,6 +7,7 @@ import atexit
 import hmac
 import html
 import io
+import json
 import os
 import pathlib
 import re
@@ -18,12 +19,20 @@ import time
 
 PATH = "/secondary-display"
 FRAME = PATH + "/frame"
+PAIR = PATH + "/pair"
 MAX_BYTES = 2 * 1024 * 1024
 MAX_AGE = 2.0
 
 
 def valid_token(token):
     return isinstance(token, str) and re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token) is not None
+
+
+def bounded(value, default, low, high):
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return default
 
 
 def normalized_options(value):
@@ -33,7 +42,10 @@ def normalized_options(value):
             "panel": str(value.get("panel") or "").strip(),
             "name": str(value.get("name") or "Portall").strip()[:64] or "Portall",
             "windows_discovery_test": value.get("windows_discovery_test") is True,
-            "portall_display": value.get("portall_display") is True}
+            "portall_display": value.get("portall_display") is True,
+            "display_fps": bounded(value.get("display_fps"), 15, 1, 30),
+            "display_width": bounded(value.get("display_width"), 1280, 320, 1920),
+            "display_quality": bounded(value.get("display_quality"), 65, 20, 90)}
 
 
 def migrate_options(options):
@@ -78,6 +90,7 @@ class Bridge:
         self._token = token.encode("ascii")
         self.name = name
         self.pairing = None
+        self.pairing_control = None
         self._clock = clock
         self._lock = threading.Lock()
         self._frame = None
@@ -135,21 +148,31 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 #status[hidden],#frame[hidden]{display:none}
 a{position:fixed;top:12px;left:12px;z-index:2;background:#172033dd;color:white;
 padding:10px 18px;border-radius:12px;text-decoration:none}
-small{max-width:38em;color:#cbd5e1}
+small{max-width:38em;color:#cbd5e1}#code{font-size:clamp(36px,8vw,72px);letter-spacing:.16em;margin:8px}button{font:inherit;padding:12px 24px;margin:6px;border-radius:12px;cursor:pointer}#confirm{background:#166534;color:white}#reject{background:#7f1d1d;color:white}#pairbox[hidden]{display:none}
 </style></head><body>
 <img id="frame" hidden alt=""><section id="status"><h1 id="heading">Écran secondaire</h1>
 <p id="receiver">PORTALL_RECEIVER_NAME</p>
 <p id="waiting">En attente du pont vidéo expérimental</p>
 <small id="detail">Miracast et Windows + K ne sont pas disponibles. Utilisez le client Portall Display.</small>
-<p id="pairing">PORTALL_PAIRING_TEXT</p></section>
+<p id="pairing">PORTALL_PAIRING_TEXT</p><div id="pairbox" hidden><p id="compare">Comparez ce code avec celui du PC</p><p id="code"></p><button id="confirm">Autoriser</button><button id="reject">Refuser</button></div></section>
 <a href="/" id="home">Accueil</a>
 <script>
 const fr=(navigator.language||'').toLowerCase().startsWith('fr');
 if(!fr){document.getElementById('heading').textContent='Secondary display';
 document.getElementById('waiting').textContent='Waiting for the experimental video bridge';
 document.getElementById('detail').textContent='Miracast and Windows + K are unavailable. Use the Portall Display client.';
-document.getElementById('home').textContent='Home';}
-let seq=0, previous=null, alive=true;
+document.getElementById('home').textContent='Home';document.getElementById('compare').textContent='Compare this code with the PC';document.getElementById('confirm').textContent='Allow';document.getElementById('reject').textContent='Reject';}
+let seq=0, previous=null, alive=true, pending=null;
+const pairbox=document.getElementById('pairbox');
+async function pairPoll(){
+ if(!alive)return;
+ try{const r=await fetch('/secondary-display/pair',{cache:'no-store',signal:AbortSignal.timeout(2000)});
+ if(r.ok){const s=await r.json();pending=s.pending;document.getElementById('pairing').textContent=s.address||'';pairbox.hidden=!pending;document.getElementById('code').textContent=pending?pending.code:'';}}
+ catch(e){pending=null;pairbox.hidden=true;}
+ if(alive)setTimeout(pairPoll,500);
+}
+async function decide(allow){if(!pending)return;const id=pending.id;pending=null;pairbox.hidden=true;try{await fetch('/secondary-display/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,allow})});}catch(e){}}
+document.getElementById('confirm').onclick=()=>decide(true);document.getElementById('reject').onclick=()=>decide(false);
 const img=document.getElementById('frame'), status=document.getElementById('status');
 function clear(){img.hidden=true;status.hidden=false;img.removeAttribute('src');
 if(previous){URL.revokeObjectURL(previous);previous=null;}}
@@ -173,8 +196,8 @@ async function poll(){
  if(alive)setTimeout(poll,34);
 }
 addEventListener('pagehide',()=>{alive=false;clear();});
-addEventListener('pageshow',e=>{if(e.persisted&&!alive){alive=true;seq=0;poll();}});
-poll();
+addEventListener('pageshow',e=>{if(e.persisted&&!alive){alive=true;seq=0;poll();pairPoll();}});
+poll();pairPoll();
 </script></body></html>""".encode("utf-8")
 
 
@@ -182,7 +205,7 @@ def handle(handler, bridge, post=False):
     """Called only for the two reserved paths on the loopback launcher."""
     from urllib.parse import parse_qs, urlsplit
     path = urlsplit(handler.path)
-    if path.path not in (PATH, FRAME):
+    if path.path not in (PATH, FRAME, PAIR):
         return False
     if bridge is None:
         handler.send_error(404)
@@ -192,6 +215,35 @@ def handle(handler, bridge, post=False):
             or handler.headers.get("Origin") not in (None, "http://" + expected)
             or handler.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
         handler.send_error(403)
+        return True
+    if path.path == PAIR:
+        control = bridge.pairing_control
+        if post:
+            if (control is None or handler.headers.get("Origin") != "http://" + expected
+                    or handler.headers.get_content_type() != "application/json" or path.query
+                    or handler.headers.get("Transfer-Encoding")
+                    or len(handler.headers.get_all("Content-Length", [])) != 1):
+                handler.send_error(403)
+                return True
+            try:
+                size = int(handler.headers.get("Content-Length", "0"))
+                if not 0 < size <= 256:
+                    raise ValueError
+                handler.connection.settimeout(2)
+                payload = json.loads(handler.rfile.read(size))
+                if (not isinstance(payload, dict) or not isinstance(payload.get("id"), str)
+                        or type(payload.get("allow")) is not bool):
+                    raise ValueError
+                ok = control.decide(payload["id"], payload["allow"])
+            except (OSError, ValueError):
+                handler.send_error(400)
+                return True
+            handler.send_response(204 if ok else 409)
+            handler.end_headers()
+        else:
+            address = bridge.pairing[0] + ":7251" if bridge.pairing else ""
+            data = {"address": address, "pending": control.status() if control else None}
+            handler._reply(json.dumps(data).encode(), "application/json")
         return True
     if post:
         if path.path != FRAME or path.query:
@@ -225,7 +277,7 @@ def handle(handler, bridge, post=False):
         return True
     if path.path == PATH:
         pairing = bridge.pairing
-        label = f"{pairing[0]}:7251 | {pairing[1]}" if pairing else ""
+        label = f"{pairing[0]}:7251" if pairing else ""
         page = PAGE.replace(b"PORTALL_RECEIVER_NAME", html.escape(bridge.name).encode("utf-8"))
         page = page.replace(b"PORTALL_PAIRING_TEXT", html.escape(label).encode("utf-8"))
         handler._reply(page, "text/html; charset=utf-8",

@@ -1115,7 +1115,10 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
             if launcher.display_bridge.normalized_options(sd)["portall_display"]:
                 from portall_display import start as start_portall_display
                 target_panel = _SCREENS.get(str(screens[0]).lower(), {})
-                start_portall_display(bridge, str(target_panel.get("host") or ""), say)
+                opts = launcher.display_bridge.normalized_options(sd)
+                start_portall_display(bridge, str(target_panel.get("host") or ""), say,
+                                      panel_name=str(screens[0]), profile=(opts["display_fps"],
+                                      opts["display_width"], opts["display_quality"]))
     return where
 
 
