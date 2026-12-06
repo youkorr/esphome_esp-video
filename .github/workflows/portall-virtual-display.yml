@@ -1,7 +1,7 @@
 name: Portall Virtual Display (Windows WDK)
 on:
   push:
-    branches: [main]
+    branches: [main, experimental-portall-app-audio]
     paths:
       - 'windows/PortallVirtualDisplay/**'
       - 'tools/PortallDisplay.ps1'
@@ -62,7 +62,7 @@ jobs:
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-          cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT Monitor.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
+          cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT Monitor.cpp AppAudio.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build graphical Windows client
         run: .\Build-Gui.ps1

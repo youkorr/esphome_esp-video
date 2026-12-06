@@ -199,9 +199,9 @@ cfg = dict(
                         portall_display=T("Activer Portall Display (PC)", "Enable Portall Display (PC)",
                                           "Réception vidéo chiffrée depuis le client Portall Display pour Windows. Comparez les six chiffres affichés sur le PC et l’écran, puis autorisez.",
                                           "Encrypted video from the Portall Display Windows client. Compare six digits on the PC and associated screen, then approve."),
-                        display_audio=T("Activer le test audio Portall (PC)", "Enable Portall audio test (PC)",
-                                        "Test sonore sécurisé vers le haut-parleur du panneau ou sa sortie Bluetooth. Nécessite le client Windows compatible.",
-                                        "Secure sound test to the panel speaker or its Bluetooth output. Requires the matching Windows client."),
+                        display_audio=T("Transmettre le son du PC", "Stream PC audio",
+                                        "Son de l’application Windows sélectionnée vers le haut-parleur du panneau ou sa sortie Bluetooth. Nécessite le client Windows compatible.",
+                                        "Stream the selected Windows application’s sound to the panel speaker or its Bluetooth output. Requires the matching Windows client."),
                         display_fps=T("Images par seconde (PC)", "Frames per second (PC)",
                                       "Valeur par défaut du client Windows, de 1 à 30.",
                                       "Windows client default, 1 to 30."),
@@ -353,4 +353,3 @@ for lang in ("fr", "en"):
     (OUT / f"{lang}.yaml").write_text(
         head + yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=100))
 print("ok")
-

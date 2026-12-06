@@ -15,7 +15,12 @@ static VOID WINAPI Created(HSWDEVICE, HRESULT hr, PVOID context, PCWSTR) {
     state->result = hr;
     SetEvent(state->event);
 }
+int captureAppAudio(DWORD pid, DWORD ownerPid);
+
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 4 && wcscmp(argv[1], L"--app-audio") == 0) {
+        return captureAppAudio(wcstoul(argv[2], nullptr, 10), wcstoul(argv[3], nullptr, 10));
+    }
     HANDLE parent = nullptr;
     if (argc == 3 && wcscmp(argv[1], L"--parent") == 0) {
         wchar_t* end = nullptr;

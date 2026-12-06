@@ -76,5 +76,32 @@ with tempfile.TemporaryDirectory() as root:
                     pass
         thread.join(4)
         assert not thread.is_alive() and not errors, errors
-assert len(blocks) == 1
-print("Portall PA01 audio authentication, selected sink and standby: passed")
+    # PA02 streams beyond the PA01 two-second limit. Revoke the video ticket
+    # during playback and verify that no later block reaches the selected sink.
+    class StreamingPlayback(FakePlayback):
+        def write(self, block):
+            super().write(block)
+            bridge.viewer(viewer, True)
+            if len(blocks) == audio.TEST_BLOCKS + 3:
+                gate.end(ticket)
+    blocks.clear()
+    bridge.viewer(viewer, True)
+    ticket = gate.begin()
+    a, b = socket.socketpair()
+    def stream_server():
+        try:
+            with context.wrap_socket(a, server_side=True) as tls:
+                audio.receive(tls, credential, gate, "portall_test", pd.exact, StreamingPlayback)
+        except Exception as error:
+            errors.append(error)
+    thread = threading.Thread(target=stream_server)
+    thread.start()
+    with client_context.wrap_socket(b, server_hostname="Portall") as tls:
+        tls.sendall(audio.STREAM_MAGIC + b"k" * 32)
+        assert pd.exact(tls, 1) == b"\x01"
+        for _ in range(audio.TEST_BLOCKS + 3):
+            tls.sendall(pcm)
+        thread.join(6)
+    assert not thread.is_alive() and not errors, errors
+    assert blocks == [pcm] * (audio.TEST_BLOCKS + 3)
+print("Portall PA01/PA02 authentication, continuous playback and session revocation: passed")

@@ -373,7 +373,8 @@ public static class PortallDisplay {
         }
         return pcm;
     }
-    public static void AudioTest(string host) {
+    public static void AudioTest(string host) { SendAudio(host, 0); }
+    public static void SendAudio(string host, int pid) {
         string file=PairFile(host);
         if(!File.Exists(file))throw new IOException("Appairez Portall Display avant le test audio.");
         byte[] saved=ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser);
@@ -388,8 +389,37 @@ public static class PortallDisplay {
                 int diff=0;for(int i=0;i<32;i++)diff|=pin[i]^saved[i];return diff==0;
             })){
                 tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
-                Send(tls,Join(Encoding.ASCII.GetBytes("PA01R"),key));
+                Send(tls,Join(Encoding.ASCII.GetBytes(pid == 0 ? "PA01R" : "PA02R"),key));
                 if(tls.ReadByte()!=1)throw new IOException("Test audio refuse: ouvrez Ecran secondaire et activez le test audio dans l'add-on.");
+                if (pid > 0) {
+                    var helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PortallMonitor.exe");
+                    using (var self = System.Diagnostics.Process.GetCurrentProcess())
+                    using (var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                            helper, "--app-audio " + pid + " " + self.Id) {
+                        UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true
+                    })) {
+                        try {
+                            var input = source.StandardOutput.BaseStream;
+                            byte[] packet = new byte[AudioSamples * 4];
+                            Console.WriteLine("Audio: transmission de l'application selectionnee.");
+                            while (true) {
+                                int offset = 0;
+                                while (offset < packet.Length) {
+                                    int read = input.Read(packet, offset, packet.Length - offset);
+                                    if (read == 0) {
+                                        source.WaitForExit();
+                                        if (source.ExitCode != 0) throw new IOException("Capture indisponible pour cette application ou cette version de Windows.");
+                                        return;
+                                    }
+                                    offset += read;
+                                }
+                                Send(tls, packet);
+                            }
+                        } finally {
+                            if (!source.HasExited) source.Kill();
+                        }
+                    }
+                }
                 Console.WriteLine("Audio: test 440 Hz, stereo 44100 Hz / 16 bits, 2 secondes.");
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 for(int block=0;block<AudioBlocks;block++){
