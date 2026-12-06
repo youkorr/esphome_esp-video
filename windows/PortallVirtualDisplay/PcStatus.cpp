@@ -624,8 +624,10 @@ int physicalCores() {
 }
 
 // The graphics adapters, the one with the most memory of its own first: a
-// discrete card ahead of the processor's graphics, and the Portall display
-// (which has none) last.
+// discrete card ahead of the processor's graphics. Microsoft's own adapters
+// (Basic Render Driver, Basic Display) and anything with no memory of its own
+// (an indirect display such as Portall's) are not graphics cards: a PC
+// without one lists none rather than "Microsoft Basic Render Driver".
 std::string adaptersJson() {
     struct Adapter { std::wstring name; SIZE_T vram; };
     std::vector<Adapter> list;
@@ -635,6 +637,7 @@ std::string adaptersJson() {
         for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i, adapter.Reset()) {
             DXGI_ADAPTER_DESC1 desc{};
             if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+            if (desc.VendorId == 0x1414 || desc.DedicatedVideoMemory == 0) continue;
             bool seen = false;
             for (auto& a : list) seen = seen || a.name == desc.Description;
             if (!seen) list.push_back({desc.Description, desc.DedicatedVideoMemory});
