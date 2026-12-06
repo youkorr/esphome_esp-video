@@ -211,43 +211,133 @@ namespace PortallStudio {
             return items.Length+" entités accessibles   •   "+items.Count(x=>Json.Str(x,"state")=="unavailable")+" indisponibles";
         }
     }
-    sealed class Dashboard:Form {
-        readonly TableLayoutPanel tiles=new TableLayoutPanel();
-        readonly Label header,footer;readonly List<Label> values=new List<Label>();
-        string[] names=new string[0];bool fullscreen;
-        public Dashboard(bool full) {
-            fullscreen=full;Text="Portall • Tableau de bord";BackColor=Palette.Bg;ForeColor=Palette.Ink;
-            Font=Palette.Font(11);StartPosition=FormStartPosition.Manual;DoubleBuffered=true;
-            if(full) {FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;}
-            else {Size=new Size(800,480);StartPosition=FormStartPosition.CenterParent;}
-            header=Palette.Label("PORTALL  /  STUDIO",16,true);header.Dock=DockStyle.Top;header.AutoSize=false;header.Height=48;
-            footer=Palette.Label("Échap pour fermer",10);footer.Dock=DockStyle.Bottom;footer.AutoSize=false;footer.Height=28;
-            tiles.Dock=DockStyle.Fill;tiles.Padding=new Padding(12);Controls.Add(tiles);Controls.Add(footer);Controls.Add(header);
-            KeyPreview=true;KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)Close();};
-            header.DoubleClick+=(s,e)=>Close();
+    sealed class VisualStyle {
+        public string Theme="Prism", Meter="Jauges";
+        public Color? Background, Text;
+        public readonly Dictionary<string,Color> Accents=new Dictionary<string,Color>();
+        public Color Accent(string name) {
+            Color c;if(Accents.TryGetValue(name,out c))return c;
+            Color[] colors=Theme=="Ocean"?new[]{Color.FromArgb(34,211,238),Color.FromArgb(56,189,248),Color.FromArgb(45,212,191),Color.FromArgb(96,165,250)}:
+                Theme=="Sunset"?new[]{Color.FromArgb(251,113,133),Color.FromArgb(251,146,60),Color.FromArgb(250,204,21),Color.FromArgb(232,121,249)}:
+                new[]{Color.FromArgb(139,122,255),Color.FromArgb(32,223,191),Color.FromArgb(72,174,255),Color.FromArgb(255,176,77),Color.FromArgb(244,114,182),Color.FromArgb(110,231,143)};
+            string[] names={"CPU","GPU","RAM","VRAM","Disque C:","Réseau","Horloge","Média","Application active","Unraid","Proxmox","Home Assistant"};
+            int i=Array.IndexOf(names,name);return colors[Math.Max(0,i)%colors.Length];
         }
-        public void RefreshWidgets(string[] selected,Dictionary<string,string> data,string status) {
-            if(!names.SequenceEqual(selected)) {
-                tiles.SuspendLayout();while(tiles.Controls.Count>0)tiles.Controls[0].Dispose();
-                values.Clear();tiles.ColumnStyles.Clear();tiles.RowStyles.Clear();
-                names=(string[])selected.Clone();int cols=names.Length>4?3:2,rows=Math.Max(1,(names.Length+cols-1)/cols);
-                if(ClientSize.Width<ClientSize.Height){cols=2;rows=Math.Max(1,(names.Length+1)/2);}
-                tiles.ColumnCount=cols;tiles.RowCount=rows;
-                for(int c=0;c<cols;c++)tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/cols));
-                for(int r=0;r<rows;r++)tiles.RowStyles.Add(new RowStyle(SizeType.Percent,100f/rows));
-                for(int j=0;j<names.Length;j++) {
-                    var p=new Panel {BackColor=Palette.Card,Dock=DockStyle.Fill,Margin=new Padding(5),Padding=new Padding(12)};
-                    var label=Palette.Label(names[j].ToUpperInvariant(),10);label.Dock=DockStyle.Top;label.AutoSize=false;label.Height=26;
-                    var value=new Label {Text="—",Dock=DockStyle.Fill,Font=Palette.Font(18,true),ForeColor=Palette.Ink,
-                        TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
-                    p.Controls.Add(value);p.Controls.Add(label);tiles.Controls.Add(p,j%cols,j/cols);values.Add(value);
-                }
-                tiles.ResumeLayout();
+        public Color Bg {get{return Background??(Theme=="Clair"?Color.FromArgb(224,233,248):Theme=="Sunset"?Color.FromArgb(44,23,45):Theme=="Ocean"?Color.FromArgb(9,35,52):Color.FromArgb(15,18,40));}}
+        public Color Ink {get{return Text??(Theme=="Clair"?Color.FromArgb(29,40,67):Color.FromArgb(245,248,255));}}
+        public Color Tile {get{return Theme=="Clair"?Color.FromArgb(247,249,255):Color.FromArgb(29,36,61);}}
+    }
+    sealed class WidgetCanvas:Control {
+        readonly bool editor; readonly VisualStyle style;
+        string[] names=new string[0];Dictionary<string,string> data=new Dictionary<string,string>();
+        readonly List<RectangleF> rects=new List<RectangleF>();
+        readonly Dictionary<string,List<double>> history;
+        public string Selected;public double Aspect=1.6;
+        public event Action<string> SelectWidget;
+        public event Action<string,string> ReorderWidget;
+        string dragging;Point origin;RectangleF screen;
+        public WidgetCanvas(bool edit,VisualStyle st,Dictionary<string,List<double>> h) {
+            editor=edit;style=st;history=h;DoubleBuffered=true;ResizeRedraw=true;BackColor=Palette.Bg;TabStop=false;
+            SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
+        }
+        public void UpdateData(string[] n,Dictionary<string,string> d) {names=n;data=d;Invalidate();}
+        static System.Drawing.Drawing2D.GraphicsPath Rounded(RectangleF r,float radius) {
+            var p=new System.Drawing.Drawing2D.GraphicsPath();float k=Math.Min(radius*2,Math.Min(r.Width,r.Height));
+            if(k<1){p.AddRectangle(r);return p;}
+            p.AddArc(r.X,r.Y,k,k,180,90);p.AddArc(r.Right-k,r.Y,k,k,270,90);p.AddArc(r.Right-k,r.Bottom-k,k,k,0,90);p.AddArc(r.X,r.Bottom-k,k,k,90,90);p.CloseFigure();return p;
+        }
+        static void Fill(Graphics g,RectangleF r,Color color,float radius) {using(var path=Rounded(r,radius))using(var b=new SolidBrush(color))g.FillPath(b,path);}
+        static void Line(Graphics g,RectangleF r,Color color,float radius,float width) {using(var path=Rounded(r,radius))using(var p=new Pen(color,width))g.DrawPath(p,path);}
+        static void Txt(Graphics g,string text,RectangleF r,Color c,float size,bool bold=false,bool center=false) {
+            if(r.Width<1||r.Height<1)return;
+            using(var f=new Font("Segoe UI",Math.Max(7,size),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+            using(var b=new SolidBrush(c))using(var fmt=new StringFormat {Alignment=center?StringAlignment.Center:StringAlignment.Near,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter}) {
+                g.DrawString(text??"",f,b,r,fmt);
             }
-            for(int j=0;j<names.Length;j++) {string v;values[j].Text=data.TryGetValue(names[j],out v)?v:"—";}
-            header.Text="  PORTALL  /  "+DateTime.Now.ToString("HH:mm")+"     "+DateTime.Now.ToString("ddd d MMM");
-            footer.Text="  "+status+"     •     Échap pour fermer";
         }
+        static double Ratio(string value) {
+            if(String.IsNullOrEmpty(value))return double.NaN;
+            double n,t;var p=value.Split('/');
+            if(value.EndsWith("%")&&double.TryParse(value.TrimEnd('%',' '),out n))return Math.Max(0,Math.Min(1,n/100));
+            if(p.Length==2&&double.TryParse(p[0].Trim(),out n)&&double.TryParse(p[1].Replace("Gio","").Trim(),out t)&&t>0)return Math.Max(0,Math.Min(1,n/t));
+            return double.NaN;
+        }
+        public static double Measurement(string value){return Ratio(value);}
+        protected override void OnPaint(PaintEventArgs e) {
+            base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            float w=ClientSize.Width,h=ClientSize.Height;if(w<40||h<40)return;
+            rects.Clear();
+            if(editor) {
+                float aw=w-30,ah=h-46;float sw=Math.Min(aw,(float)(ah*Aspect));float sh=(float)(sw/Aspect);
+                if(sw<30||sh<30)return;
+                screen=new RectangleF((w-sw)/2,(h-sh)/2+5,sw,sh);
+                Fill(g,new RectangleF(screen.X-6,screen.Y-6,sw+12,sh+12),Color.FromArgb(6,9,16),11);
+                Line(g,new RectangleF(screen.X-6,screen.Y-6,sw+12,sh+12),Color.FromArgb(74,87,117),11,1.3f);
+                Txt(g,"APERÇU EN DIRECT",new RectangleF(10,0,w-20,21),Palette.Sub,12,true,true);
+            } else screen=new RectangleF(0,0,w,h);
+            var bg=style.Bg;var ink=style.Ink;
+            using(var brush=new System.Drawing.Drawing2D.LinearGradientBrush(screen,bg,Color.FromArgb(Math.Min(255,bg.R+18),Math.Min(255,bg.G+12),Math.Min(255,bg.B+26)),38f))g.FillRectangle(brush,screen);
+            float scale=Math.Min(screen.Width/800f,screen.Height/480f);float pad=Math.Max(4,13*scale);
+            float header=Math.Max(18,40*scale);float gap=Math.Max(3,10*scale);
+            Txt(g,"PORTALL  /  STUDIO",new RectangleF(screen.X+pad,screen.Y,screen.Width*.62f,header),ink,Math.Max(10,17*scale),true);
+            Txt(g,DateTime.Now.ToString("HH:mm"),new RectangleF(screen.X+screen.Width*.72f,screen.Y,screen.Width*.25f,header),style.Accent("Horloge"),Math.Max(10,19*scale),true,true);
+            if(names.Length==0){Txt(g,"Ajoutez un widget depuis la bibliothèque",screen,ink,18*scale,false,true);return;}
+            int cols=screen.Width<screen.Height?2:names.Length<=2?names.Length:names.Length<=4?2:names.Length<=9?3:4;
+            int rows=(names.Length+cols-1)/cols;
+            if(screen.Width/screen.Height>2.6){cols=Math.Min(6,names.Length);rows=(names.Length+cols-1)/cols;}
+            float tw=(screen.Width-2*pad-gap*(cols-1))/cols,th=(screen.Height-header-pad-gap*(rows-1))/rows;
+            if(tw<8||th<8)return;
+            for(int i=0;i<names.Length;i++) {
+                string name=names[i],value; if(!data.TryGetValue(name,out value))value="—";
+                var r=new RectangleF(screen.X+pad+(i%cols)*(tw+gap),screen.Y+header+(i/cols)*(th+gap),tw,th);rects.Add(r);
+                var a=style.Accent(name);Fill(g,r,style.Tile,Math.Max(4,10*scale));
+                float line=Math.Max(2,3*scale);Fill(g,new RectangleF(r.X+gap,r.Y+gap,r.Width-2*gap,line),a,line);
+                if(editor&&Selected==name)Line(g,r,a,Math.Max(4,10*scale),2);
+                float left=r.X+gap,top=r.Y+gap+line+2,body=r.Height-gap*2-line-2;
+                float labelH=Math.Min(body*.28f,Math.Max(12,21*scale));
+                Txt(g,name.ToUpperInvariant(),new RectangleF(left,top,r.Width-gap*2,labelH),a,Math.Max(9,13*scale),true);
+                double ratio=Ratio(value);
+                if(!double.IsNaN(ratio)&&style.Meter=="Jauges"&&body-labelH>32&&r.Width>70) {
+                    float d=Math.Min((body-labelH)*.9f,r.Width*.48f);float stroke=Math.Max(2,d*.075f);
+                    var arc=new RectangleF(left+(r.Width-gap*2-d)/2,top+labelH+(body-labelH-d)/2,d,d);
+                    using(var pen=new Pen(Color.FromArgb(65,a),stroke)){pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;g.DrawArc(pen,arc,135,270);}
+                    if(ratio>0)using(var pen=new Pen(a,stroke)){pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;g.DrawArc(pen,arc,135,(float)(270*ratio));}
+                    string shown=value.Contains("Gio")?Math.Round(ratio*100)+" %":value;
+                    Txt(g,shown,new RectangleF(arc.X,arc.Y,arc.Width,arc.Height),ink,Math.Min(d*.25f,23*scale),true,true);
+                    if(value.Contains("Gio"))Txt(g,value,new RectangleF(left,r.Bottom-gap-12*scale,r.Width-gap*2,12*scale),ink,10*scale,false,true);
+                } else {
+                    float barH=!double.IsNaN(ratio)&&style.Meter!="Valeurs"?Math.Max(3,6*scale):0;
+                    bool graph=style.Meter=="Courbes"&&history.ContainsKey(name)&&history[name].Count>1&&body-labelH>34;
+                    float graphH=graph?(body-labelH)*.33f:barH;
+                    float vsize=Math.Min((body-labelH-graphH)*.55f,26*scale);
+                    if(value.Length>16)vsize=Math.Min(vsize,15*scale);
+                    Txt(g,value,new RectangleF(left,top+labelH,r.Width-gap*2,Math.Max(1,body-labelH-graphH)),ink,Math.Max(9,vsize),true);
+                    if(graph) {
+                        var samples=history[name];var pts=new PointF[samples.Count];
+                        for(int j=0;j<pts.Length;j++)pts[j]=new PointF(left+(r.Width-gap*2)*j/(pts.Length-1),r.Bottom-gap-(float)samples[j]*graphH);
+                        using(var pen=new Pen(a,Math.Max(1,2*scale)))g.DrawLines(pen,pts);
+                    } else if(barH>0) {
+                        var b=new RectangleF(left,r.Bottom-gap-barH,r.Width-gap*2,barH);Fill(g,b,Color.FromArgb(65,a),barH/2);
+                        if(ratio>0)Fill(g,new RectangleF(b.X,b.Y,(float)(b.Width*ratio),b.Height),a,barH/2);
+                    }
+                }
+            }
+        }
+        string Hit(Point p){for(int i=0;i<rects.Count;i++)if(rects[i].Contains(p))return names[i];return null;}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(!editor||e.Button!=MouseButtons.Left)return;dragging=Hit(e.Location);origin=e.Location;if(dragging!=null){Selected=dragging;Capture=true;if(SelectWidget!=null)SelectWidget(dragging);Invalidate();}}
+        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(!editor)return;Capture=false;string target=Hit(e.Location);if(dragging!=null&&target!=null&&target!=dragging&&(Math.Abs(e.X-origin.X)+Math.Abs(e.Y-origin.Y)>5)&&ReorderWidget!=null)ReorderWidget(dragging,target);dragging=null;}
+    }
+    sealed class Dashboard:Form {
+        readonly WidgetCanvas canvas;
+        public Dashboard(bool full,VisualStyle style,Dictionary<string,List<double>> history) {
+            Text="Portall • Tableau de bord";BackColor=Palette.Bg;StartPosition=FormStartPosition.Manual;
+            if(full){FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;}
+            else {Size=new Size(800,480);StartPosition=FormStartPosition.CenterParent;}
+            canvas=new WidgetCanvas(false,style,history){Dock=DockStyle.Fill};Controls.Add(canvas);
+            KeyPreview=true;KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)Close();};canvas.DoubleClick+=(s,e)=>Close();
+        }
+        public void RefreshWidgets(string[] selected,Dictionary<string,string> data,string status){canvas.UpdateData(selected,data);}
     }
     sealed class Studio:Form {
         readonly PcReader pc=new PcReader();readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer {Interval=1000};
@@ -261,27 +351,30 @@ namespace PortallStudio {
         readonly List<ServerCard> servers=new List<ServerCard>();
         readonly ListBox windows=new ListBox {Width=550,Height=260,BackColor=Palette.Card,ForeColor=Palette.Ink,Font=Palette.Font(11)};
         Dashboard panel,preview;string lastApp="—";bool updating;bool closing;
-        static readonly string[] AllWidgets={"CPU","GPU","RAM","VRAM","Disque C:","Réseau","Média","Application active","Unraid","Proxmox","Home Assistant"};
+        readonly VisualStyle visual=new VisualStyle();
+        readonly Dictionary<string,List<double>> history=new Dictionary<string,List<double>>();
+        WidgetCanvas designer;Label selectedLabel,screenLabel;string selectedWidget="CPU";
+        static readonly string[] AllWidgets={"CPU","GPU","RAM","VRAM","Disque C:","Réseau","Média","Application active","Unraid","Proxmox","Home Assistant","Horloge"};
         sealed class ServerCard {
             public string Kind;public TextBox Address,Token;public Label Status;public CheckBox Enabled;public bool Busy;
         }
         public Studio() {
-            Text="Portall Studio • Aperçu expérimental 0.1";Size=new Size(1150,770);MinimumSize=new Size(900,620);
+            Text="Portall Studio • Design Lab 0.2";Size=new Size(1380,850);MinimumSize=new Size(1050,650);
             StartPosition=FormStartPosition.CenterScreen;BackColor=Palette.Bg;ForeColor=Palette.Ink;Font=Palette.Font(11);
-            var side=new FlowLayoutPanel {Dock=DockStyle.Left,Width=205,BackColor=Palette.Side,Padding=new Padding(12),
+            var side=new FlowLayoutPanel {Dock=DockStyle.Left,Width=166,BackColor=Palette.Side,Padding=new Padding(12),
                 FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
-            side.Controls.Add(Palette.Label("PORTALL",23,true));side.Controls.Add(Palette.Label("STUDIO   /   PREVIEW",10));
+            side.Controls.Add(Palette.Label("PORTALL",23,true));side.Controls.Add(Palette.Label("STUDIO   /   DESIGN LAB",9));
             tabs.Dock=DockStyle.Fill;tabs.Appearance=TabAppearance.FlatButtons;tabs.ItemSize=new Size(0,1);tabs.SizeMode=TabSizeMode.Fixed;
             tabs.Multiline=true;
             foreach(string page in new[]{"Accueil","Widgets","Applications","Audio","Serveurs","Notifications","À propos"}) {
                 var b=Palette.Button(page,(s,e)=>{tabs.SelectedIndex=Array.IndexOf(new[]{"Accueil","Widgets","Applications","Audio","Serveurs","Notifications","À propos"},page);});
-                b.Width=172;b.Height=43;b.TextAlign=ContentAlignment.MiddleLeft;side.Controls.Add(b);
+                b.Width=132;b.Height=43;b.TextAlign=ContentAlignment.MiddleLeft;side.Controls.Add(b);
             }
             side.Controls.Add(Palette.Label("Connexion existante",10));
-            var open=Palette.Button("Ouvrir Portall Display",(s,e)=>OpenClient());open.Width=172;side.Controls.Add(open);
+            var open=Palette.Button("Ouvrir Portall Display",(s,e)=>OpenClient());open.Width=132;side.Controls.Add(open);
             side.Controls.Add(Palette.Label("Aucun pilote installé\npar Studio.",10));
             Controls.Add(tabs);Controls.Add(side);
-            BuildHome();BuildWidgets();BuildApps();BuildAudio();BuildServers();BuildNotifications();BuildAbout();
+            BuildHome();BuildWidgets();BuildApps();BuildAudio();BuildServers();BuildNotifications();BuildAbout();tabs.SelectedIndex=1;
             helperState.Text=pc.Start();timer.Tick+=(s,e)=>Tick();timer.Start();
             remoteTimer.Tick+=async(s,e)=>{foreach(var server in servers)if(server.Enabled.Checked)await Poll(server);};remoteTimer.Start();
             FormClosing+=(s,e)=>{closing=true;timer.Stop();remoteTimer.Stop();if(panel!=null)panel.Close();if(preview!=null)preview.Close();pc.Dispose();};
@@ -310,15 +403,59 @@ namespace PortallStudio {
             p.Controls.Add(dashboardCards);p.Controls.Add(Palette.Label("Connexion vidéo/audio : utiliser le client Portall Display déjà installé.",10));
         }
         void BuildWidgets() {
-            var p=Page("Widgets","Composer mon écran","Choisir un profil, puis les widgets et leur ordre d'affichage.");
-            profiles.DropDownStyle=ComboBoxStyle.DropDownList;profiles.Width=250;profiles.Items.AddRange(new object[]{"Monitoring","Gaming","Bureau","Serveurs","Tout"});p.Controls.Add(profiles);
-            widgets.Width=500;widgets.Height=280;widgets.CheckOnClick=true;widgets.BackColor=Palette.Card;widgets.ForeColor=Palette.Ink;widgets.Font=Palette.Font(12);
+            var tab=new TabPage("Widgets"){BackColor=Palette.Bg,ForeColor=Palette.Ink};tabs.TabPages.Add(tab);
+            var top=new FlowLayoutPanel {Dock=DockStyle.Top,Height=92,Padding=new Padding(8),WrapContents=true,BackColor=Palette.Side};
+            top.Controls.Add(Palette.Label("ÉDITEUR D'ÉCRAN",18,true));
+            profiles.DropDownStyle=ComboBoxStyle.DropDownList;profiles.Width=130;profiles.Items.AddRange(new object[]{"Monitoring","Gaming","Bureau","Serveurs","Tout"});
+            top.Controls.Add(profiles);top.Controls.Add(Palette.Button("Aperçu local",(s,e)=>ShowDashboard(false)));
+            top.Controls.Add(Palette.Button("Afficher sur Portall",(s,e)=>ShowDashboard(true)));
+            top.Controls.Add(Palette.Button("Fermer l'écran",(s,e)=>{if(panel!=null)panel.Close();}));
+            screenLabel=Palette.Label("Écran ESP32-P4 • aperçu local",10);top.Controls.Add(screenLabel);
+            var body=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Padding=new Padding(8)};
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,182));body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,200));
+            body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            var library=new FlowLayoutPanel {Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,BackColor=Palette.Side,Padding=new Padding(7)};
+            library.Controls.Add(Palette.Label("BIBLIOTHÈQUE",13,true));library.Controls.Add(Palette.Label("Cocher pour ajouter",9));
+            widgets.Width=164;widgets.Height=290;widgets.CheckOnClick=true;widgets.BackColor=Palette.Card;widgets.ForeColor=Palette.Ink;widgets.Font=Palette.Font(10);widgets.BorderStyle=BorderStyle.None;
             foreach(string n in AllWidgets)widgets.Items.Add(n);
-            p.Controls.Add(widgets);
-            profiles.SelectedIndexChanged+=(s,e)=>ApplyProfile((string)profiles.SelectedItem);
+            library.Controls.Add(widgets);
+            library.Controls.Add(Palette.Button("Tout retirer",(s,e)=>{for(int j=0;j<widgets.Items.Count;j++)widgets.SetItemChecked(j,false);RefreshDashboards();}));
+            library.Controls.Add(Palette.Label("Glisser un widget dans\nl'aperçu pour le déplacer.",9));
+            body.Controls.Add(library,0,0);
+            designer=new WidgetCanvas(true,visual,history){Dock=DockStyle.Fill,Selected=selectedWidget};
+            designer.SelectWidget+=name=>{selectedWidget=name;selectedLabel.Text=name;widgets.SelectedIndex=widgets.Items.IndexOf(name);};
+            designer.ReorderWidget+=(from,to)=>{int i=widgets.Items.IndexOf(from),j=widgets.Items.IndexOf(to);if(i<0||j<0||i==j)return;
+                object item=widgets.Items[i];widgets.Items.RemoveAt(i);widgets.Items.Insert(j,item);widgets.SetItemChecked(j,true);widgets.SelectedIndex=j;RefreshDashboards();};
+            body.Controls.Add(designer,1,0);
+            var settings=new FlowLayoutPanel {Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,BackColor=Palette.Side,Padding=new Padding(8)};
+            settings.Controls.Add(Palette.Label("PERSONNALISATION",12,true));settings.Controls.Add(Palette.Label("Thème",10));
+            var theme=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=170};theme.Items.AddRange(new object[]{"Prism","Ocean","Sunset","Clair"});theme.SelectedIndex=0;
+            theme.SelectedIndexChanged+=(s,e)=>{visual.Theme=(string)theme.SelectedItem;visual.Background=null;visual.Text=null;visual.Accents.Clear();RefreshDashboards();};settings.Controls.Add(theme);
+            settings.Controls.Add(Palette.Label("Rendu des capteurs",10));
+            var meter=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=170};meter.Items.AddRange(new object[]{"Jauges","Barres","Courbes","Valeurs"});meter.SelectedIndex=0;
+            meter.SelectedIndexChanged+=(s,e)=>{visual.Meter=(string)meter.SelectedItem;RefreshDashboards();};settings.Controls.Add(meter);
+            settings.Controls.Add(Palette.Button("Couleur du fond",(s,e)=>ChooseColor(0)));
+            settings.Controls.Add(Palette.Button("Couleur du texte",(s,e)=>ChooseColor(1)));
+            settings.Controls.Add(Palette.Label("Widget sélectionné",10));selectedLabel=Palette.Label(selectedWidget,12,true);settings.Controls.Add(selectedLabel);
+            settings.Controls.Add(Palette.Button("Couleur du widget",(s,e)=>ChooseColor(2)));
+            settings.Controls.Add(Palette.Button("Retirer le widget",(s,e)=>{int j=widgets.Items.IndexOf(selectedWidget);if(j>=0)widgets.SetItemChecked(j,false);RefreshDashboards();}));
+            settings.Controls.Add(Palette.Label("Format de l'aperçu",10));
+            var format=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=170};format.Items.AddRange(new object[]{"Automatique","Paysage 16:10","Portrait 10:16","Ultra-large 32:9"});format.SelectedIndex=0;
+            format.SelectedIndexChanged+=(s,e)=>{previewAspect=format.SelectedIndex;RefreshDashboards();};settings.Controls.Add(format);
+            body.Controls.Add(settings,2,0);
+            tab.Controls.Add(body);tab.Controls.Add(top);
+            profiles.SelectedIndexChanged+=(s,e)=>{ApplyProfile((string)profiles.SelectedItem);RefreshDashboards();};
+            widgets.ItemCheck+=(s,e)=>{if(IsHandleCreated&&!closing)BeginInvoke((Action)(()=>{if(!closing)RefreshDashboards();}));};
             profiles.SelectedIndex=0;
-            var row=Row();row.Controls.Add(Palette.Button("Monter",(s,e)=>Move(-1)));row.Controls.Add(Palette.Button("Descendre",(s,e)=>Move(1)));row.Controls.Add(Palette.Button("Aperçu",(s,e)=>ShowDashboard(false)));row.Controls.Add(Palette.Button("Afficher",(s,e)=>ShowDashboard(true)));p.Controls.Add(row);
-            p.Controls.Add(Palette.Label("Les changements sont appliqués au tableau ouvert à la prochaine actualisation.",10));
+        }
+        int previewAspect;
+        double detectedAspect=1.6;
+        void ChooseColor(int part) {
+            using(var dialog=new ColorDialog {FullOpen=true,Color=part==0?visual.Bg:part==1?visual.Ink:visual.Accent(selectedWidget)}) {
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                if(part==0)visual.Background=dialog.Color;else if(part==1)visual.Text=dialog.Color;else visual.Accents[selectedWidget]=dialog.Color;
+                RefreshDashboards();
+            }
         }
         void ApplyProfile(string p) {
             string[] set=p=="Gaming"?new[]{"CPU","GPU","RAM","VRAM","Média","Réseau"}:p=="Bureau"?new[]{"Application active","CPU","RAM","Média","Réseau"}:
@@ -372,7 +509,7 @@ namespace PortallStudio {
             p.Controls.Add(Palette.Label("Le nom de l'application active est disponible dans Applications.\r\nAucun message Discord, Outlook ou autre n'est lu sans autorisation.",11));
         }
         void BuildAbout() {
-            var p=Page("À propos","Portall Studio 0.1","Prototype indépendant • Windows 11 x64 • aucun changement de l'add-on.");
+            var p=Page("À propos","Portall Studio 0.2","Prototype indépendant • Windows 11 x64 • aucun changement de l'add-on.");
             p.Controls.Add(Palette.Label("Données GPU, VRAM, réseau et média : assistant PortallMonitor installé.\r\nCPU/RAM : collecte Windows locale en secours.\r\nServeurs : APIs de lecture, validation TLS Windows obligatoire.\r\nPas de température, FPS en jeu, notifications natives ni widgets tiers Windows dans cette version.",11));
             p.Controls.Add(Palette.Label("Le tableau plein écran cible uniquement un moniteur PTL0001 actif,\r\nindépendant et non primaire. Aucun écran physique n'est capturé.",11));
         }
@@ -387,7 +524,7 @@ namespace PortallStudio {
             var d=full?panel:preview;if(d!=null&&!d.IsDisposed){d.Activate();return;}
             DisplayTarget.Target target=null;
             if(full){target=DisplayTarget.Find();if(target==null){MessageBox.Show(this,"Connectez Portall Display en mode Étendre. Aucun écran PTL0001 indépendant détecté.","Portall Studio");return;}}
-            d=new Dashboard(full);if(full){panel=d;d.Bounds=target.Bounds;d.Show();d.Bounds=target.Bounds;}
+            d=new Dashboard(full,visual,history);if(full){panel=d;d.Bounds=target.Bounds;d.Show();d.Bounds=target.Bounds;}
             else {preview=d;d.Show(this);}
             RefreshDashboards();
         }
@@ -410,17 +547,26 @@ namespace PortallStudio {
                     if(pid!=0&&pid!=Process.GetCurrentProcess().Id)try {using(var p=Process.GetProcessById((int)pid))lastApp=p.ProcessName;}catch(ArgumentException){}catch(InvalidOperationException){}
                     activity.Text=lastApp;data["Application active"]=lastApp;
                 }else{lastApp="—";activity.Text="Détection désactivée";data["Application active"]="Désactivée";}
+                data["Horloge"]=DateTime.Now.ToString("HH:mm:ss");
                 foreach(var c in servers){string v;data[c.Kind]=serverValues.TryGetValue(c.Kind,out v)?v:"Non connecté";}
+                foreach(var n in new[]{"CPU","GPU","RAM","VRAM","Disque C:"}) {
+                    double v=WidgetCanvas.Measurement(data[n]);if(double.IsNaN(v))continue;
+                    List<double> samples;if(!history.TryGetValue(n,out samples)){samples=new List<double>();history[n]=samples;}
+                    samples.Add(v);if(samples.Count>60)samples.RemoveAt(0);
+                }
                 foreach(var entry in live)entry.Value.Text=data[entry.Key];
                 var target=DisplayTarget.Find();
                 connection.Text=target==null?"Écran Portall non détecté":"Portall connecté • "+target.Bounds.Width+" × "+target.Bounds.Height;
                 connection.ForeColor=target==null?Palette.Warn:Palette.Good;
+                if(target!=null)detectedAspect=(double)target.Bounds.Width/target.Bounds.Height;
+                if(screenLabel!=null)screenLabel.Text=connection.Text;
                 if(panel!=null&&!panel.IsDisposed){if(target==null)panel.Close();else if(panel.Bounds!=target.Bounds)panel.Bounds=target.Bounds;}
                 RefreshDashboards();
             }finally{updating=false;}
         }
         void RefreshDashboards() {
             var chosen=widgets.CheckedItems.Cast<string>().ToArray();
+            if(designer!=null){designer.Aspect=previewAspect==1?1.6:previewAspect==2?.625:previewAspect==3?32.0/9:detectedAspect;designer.UpdateData(chosen,data);}
             if(panel!=null&&!panel.IsDisposed)panel.RefreshWidgets(chosen,data,"Écran Portall");
             if(preview!=null&&!preview.IsDisposed)preview.RefreshWidgets(chosen,data,"Aperçu local");
         }
