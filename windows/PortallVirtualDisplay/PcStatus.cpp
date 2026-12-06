@@ -70,7 +70,9 @@ std::string utf8(const std::wstring& text) {
     return out;
 }
 
-std::string quoted(const std::wstring& text, size_t limit = 160) {
+// Not named quoted(): with a std::wstring argument, argument-dependent lookup
+// finds std::quoted and prefers it, taking the length for its delimiter.
+std::string jsonText(const std::wstring& text, size_t limit = 160) {
     std::string raw = utf8(text.size() > limit ? text.substr(0, limit) : text);
     std::string out = "\"";
     for (unsigned char c : raw) {
@@ -308,7 +310,7 @@ struct Busiest {
             if (fallback.size() > 4 && _wcsicmp(fallback.c_str() + fallback.size() - 4, L".exe") == 0)
                 fallback.resize(fallback.size() - 4);
             if (i) json += ",";
-            json += "{\"name\":" + quoted(describe(order[i]->pid, fallback), 64) +
+            json += "{\"name\":" + jsonText(describe(order[i]->pid, fallback), 64) +
                     ",\"cpu\":" + number((std::min)(100.0, order[i]->cpu)) +
                     ",\"mem\":" + number(order[i]->mem, 0) + "}";
         }
@@ -369,7 +371,7 @@ struct Sound {
         for (auto& item : apps) {
             if (!first) json += ",";
             first = false;
-            json += "{\"pid\":" + std::to_string(item.first) + ",\"name\":" + quoted(describe(item.first, L"?"), 48) +
+            json += "{\"pid\":" + std::to_string(item.first) + ",\"name\":" + jsonText(describe(item.first, L"?"), 48) +
                     ",\"vol\":" + number(item.second.level, 3) + ",\"mute\":" + (item.second.mute ? "true" : "false") +
                     ",\"playing\":" + (item.second.playing ? "true" : "false") + "}";
         }
@@ -419,7 +421,8 @@ struct Playing {
                 tried = true;
                 manager = media::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
             }
-            return manager ? manager.GetCurrentSession() : nullptr;
+            if (manager) return manager.GetCurrentSession();
+            return nullptr;
         } catch (...) {
             return nullptr;
         }
@@ -487,7 +490,7 @@ struct Playing {
                 position = number((std::max)(0.0, (std::min)(at, length)));
                 end = number(length);
             }
-            json = "{\"title\":" + quoted(title) + ",\"artist\":" + quoted(artist) + ",\"app\":" + quoted(app, 48) +
+            json = "{\"title\":" + jsonText(title) + ",\"artist\":" + jsonText(artist) + ",\"app\":" + jsonText(app, 48) +
                    ",\"status\":\"" + status + "\",\"pos\":" + position + ",\"end\":" + end +
                    ",\"cover\":" + std::to_string(cover) +
                    ",\"can\":{\"play\":" + (controls.IsPlayPauseToggleEnabled() ? "true" : "false") +
@@ -569,7 +572,7 @@ bool apply(const std::string& line, Sound& sound, Playing& playing) {
 std::string hostName() {
     wchar_t name[MAX_COMPUTERNAME_LENGTH + 1];
     DWORD size = DWORD(std::size(name));
-    return GetComputerNameW(name, &size) ? quoted(name, 64) : "\"PC\"";
+    return GetComputerNameW(name, &size) ? jsonText(name, 64) : "\"PC\"";
 }
 
 std::string diskJson() {
@@ -580,7 +583,7 @@ std::string diskJson() {
     ULARGE_INTEGER total{}, free{};
     if (!GetDiskFreeSpaceExW(root.c_str(), nullptr, &total, &free) || !total.QuadPart) return "null";
     return "[" + number(double(total.QuadPart - free.QuadPart), 0) + "," + number(double(total.QuadPart), 0) + "," +
-           quoted(root.substr(0, 2), 4) + "]";
+           jsonText(root.substr(0, 2), 4) + "]";
 }
 
 }  // namespace
