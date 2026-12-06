@@ -1802,7 +1802,7 @@ the dashboard, where it is invisible while the keys go on working.
 ahead of the `pip install` as well as the `ADD`s, so a bump refetched
 everything — at the cost of the browser download on each update.
 `present_browser()` prints the Chromium version at startup and warns below 114,
-so this is never diagnosed by guesswork again. Currently **4.72.24**.
+so this is never diagnosed by guesswork again. Currently **4.72.25-beta.2**.
 
 **CORRECTED in 4.29.5: the cost was every update, and a pin removes it.**
 Asked as *"verifie addon ... si il ya pas des elements qui freine la
@@ -13786,3 +13786,51 @@ esp32_hosted, the native `CONFIG_ESP_WIFI_*` skipped on a chip with no
 radio -- is bdraco's. An ESPHome built from `dev` after b9f62b9 is the PR
 build, so `nettest-pr.yaml` now compares nothing, and its
 `github://pr#23122` entry is a frozen copy that will drift from `dev`.
+
+## The PC page, after the Corsair Xeneon Edge -- 4.72.25-beta.2
+
+**Asked as *"il manque un tres bon logiciel qui ressemble a Corsair mais en
+mieux"*, after the secondary display's picture and sound worked.** A draft at
+1280x800 was approved (*"ok ont test est ont ajustera"*) before any code.
+
+**The page is the add-on's, not a Windows window.** iCUE draws its widgets on
+the Xeneon as a Windows window; here that would need Windows touch injection,
+which the secondary display does not have. A launcher page gets the panel's
+touch for free, works while the desktop is NOT shown, and can sit beside Home
+Assistant. So `portall/portall_pc.py` serves `/pc` from the launcher, and the
+PC only sends data and receives commands.
+
+- **Its own TLS listener, TCP 7253**, same certificate, same saved key as
+  PD04 and PA01 (`PS01R` + 32 bytes). The PA01 listener serves one
+  connection at a time and a PA02 stream holds it, so sharing it would have
+  starved one of the two.
+- **Gated on the PD04 session, not on the viewer** (`SessionGate`): the
+  page is for the time the desktop is not watched, so `viewer_active()`,
+  which the sound needs, would be exactly wrong here.
+- **Request/response at 5 Hz from the PC**: each message (a status, a cover,
+  or nothing) is answered with the commands pressed since the last. One
+  thread on each side, no concurrent read and write on an SSL socket.
+- **Commands are a fixed vocabulary checked three times**: `command_from()`
+  on the add-on, a regex in the C# relay (`PcCommandAllowed`, in its
+  self-test), and a strict parse in the helper.
+- **A drag on the panel is wheel steps**, because the sender turns a drag
+  into `mouse.wheel`, so a slider listens for `wheel` as well as `click`.
+  A finger moving down sends a negative deltaY and lowers the level.
+- **Sliders keep their place** in first-seen order, or one would move under
+  the finger when another program starts playing.
+- `/pc` is in the sender's `LAUNCHER_FULL_PAGES` beside `/secondary-display`:
+  no bar above it, it has its own tabs.
+
+**The Windows half**: `PcStatus.cpp` in `PortallMonitor.exe --pc-status
+<owner>` (C++/WinRT for the media session, WASAPI sessions and endpoint
+volume, PDH for the GPU, DXGI for its memory, GetIfTable2 for the network,
+Toolhelp + GetProcessTimes for the busiest programs), relayed by
+`PortallDisplay.exe --pc <host>`, a child the window starts on "Connected."
+and retries every 10 s. Built with `/std:c++17 /permissive- /bigobj`.
+`--pc-status-once` is what the Windows build runs and parses as JSON.
+
+`tools/checkpcpage.py`: a stand-in PC on the real listener and launcher, the
+page in Chromium at 1280x800 -- 38 cases. **Not run on Windows or on a
+panel.** Unknown until a PC runs it: whether every browser fills the media
+session's timeline, what `FileDescription` names each program, and whether
+the GPU counters exist on every driver (the field is null if not).

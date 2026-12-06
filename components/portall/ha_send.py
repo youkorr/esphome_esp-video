@@ -243,6 +243,10 @@ def dither_565(picture):
 # How long to let the browser run between looks. Short, because this is
 # what bounds how stale a change can be before it is even noticed; not
 # zero, because each look is a round trip into the browser.
+# Pages of the add-on's own launcher that fill the screen and carry their own
+# way about (the PC desktop, and the PC page with its tabs): no bar above them.
+LAUNCHER_FULL_PAGES = ("/secondary-display", "/pc")
+
 PUMP_MS = 8
 VIDEO_PUMP_MS = 4
 # The beat while a new page is on its way -- see the loop. Only from a
@@ -10688,7 +10692,7 @@ def main():
                                 and not _same_page(here, args.url)
                                 and not (origin_of(here) == origin_of(args.url)
                                          and urllib.parse.urlsplit(here).hostname == "127.0.0.1"
-                                         and urllib.parse.urlsplit(here).path == "/secondary-display")
+                                         and urllib.parse.urlsplit(here).path in LAUNCHER_FULL_PAGES)
                                 and origin_of(here) not in ha_origins)
                         if want and origin_of(here) not in not_ha_origins:
                             # A Home Assistant this panel has no token for --
@@ -10877,7 +10881,7 @@ def main():
                                     and origin_of(link) not in ha_origins \
                                     and not (origin_of(link) == origin_of(args.url)
                                              and urllib.parse.urlsplit(link).hostname == "127.0.0.1"
-                                             and urllib.parse.urlsplit(link).path == "/secondary-display"):
+                                             and urllib.parse.urlsplit(link).path in LAUNCHER_FULL_PAGES):
                                 set_strip(True, restart=False)
                             done = (go_to(page, link) if was_tapped
                                     else open_link(page, link))

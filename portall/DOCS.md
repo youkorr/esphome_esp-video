@@ -3271,6 +3271,17 @@ stays with ESPHome.
 
 Enable the same audio option and install the matching Windows client. On Windows 11 or build 20348 and later, open the secondary display, select **Son d’une application**, then choose the application. The list starts with the programs Windows says have a sound open, the ones playing now first and the first of those already selected (**Joue du son**, then **Son ouvert**); every other program with a window follows. Choose from the top of the list: the process that plays is often not the one with the window. Wallpaper Engine, for example, plays from `wallpaper64` while its window belongs to `wallpaperui`, and a browser plays from an audio service process. Portall captures the selected process and its children. The application keeps its existing Windows audio output. Audio uses its own TLS connection and the panel’s existing speaker or Bluetooth route. Select **Arreter le son** to stop sharing. Standby and disconnect also stop sharing. Select the application again after resuming. A program that has not opened its sound yet is not in the top part: start it playing, then open the list again.
 
+### The PC page (4.72.25-beta.2 experimental)
+
+With **Activer Portall Display (PC)** on, the launcher gains a **Mon PC** tile beside **Écran secondaire**. It is a page of the paired PC, drawn by the add-on, so the panel's touch works on it whether the Windows desktop is shown or not:
+
+- **What plays on the PC**: the picture, the title, the artist and the application, with previous, play/pause and next. A piece with a known length shows its position; a live stream or a page that reports no timeline shows none.
+- **Volume per application**, plus the whole PC: tap a slider to set it, drag up or down to move it, tap the icon or the number to mute. Sliders stay where they first appeared.
+- **The PC's state**: processor and graphics load, memory, video memory, the Windows disk, the network both ways, and the two busiest programs. The processor temperature is not shown: Windows gives it only through a third-party tool.
+- Tabs at the top lead to **Maison** (the launcher) and **Bureau Windows** (the extended desktop).
+
+The Windows client fills it while it is connected, over its own TLS connection on TCP **7253** with the existing pairing key; nothing else can feed it. The commands the page sends are a fixed list (play/pause, next, previous, a volume, a mute), checked by the add-on, by the client and by the Windows helper. When the PC is not connected the page says so.
+
 For a dedicated Windows output, the optional Portall Audio kernel driver must first be signed for the target Windows installation and staged by an administrator. The CI artifact `PortallAudio-x64-FOR-SIGNING` contains the driver package for submission, separately from the display installer. The development installer alone supports application capture. With a trusted PortallAudio.inf staged, choose **Sortie Portall Audio**, approve device creation, and assign the application to Portall Audio in the Windows volume mixer. Closing sharing removes the software audio device. The client captures only the marked Portall render endpoint.
 
 To adjust lip sync for the internal speaker or Bluetooth, set **Decalage A/V (ms)** before connecting. A positive value delays audio in 20 ms blocks, a negative value delays video, and zero streams both immediately. Use a clip with a visible clap to calibrate the actual panel and speaker. The client clears buffered video on standby.

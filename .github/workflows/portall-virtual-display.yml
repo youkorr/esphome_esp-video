@@ -87,7 +87,7 @@ jobs:
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-          cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT Monitor.cpp AppAudio.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
+          cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT /std:c++17 /permissive- /bigobj Monitor.cpp AppAudio.cpp PcStatus.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: List sound sessions with the helper
         # A runner usually has no sound output, so an empty list is right. It
@@ -101,6 +101,25 @@ jobs:
           Write-Host "exit $($p.ExitCode)"
           if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 1) { throw "PortallMonitor --audio-apps ended with $($p.ExitCode)" }
           Remove-Item sessions.txt, sessions-error.txt
+      - name: Read the PC page's status with the helper
+        # One status line, valid JSON with the fields the PC page draws. A
+        # runner has no media session and no sound, so those may be empty.
+        run: |
+          $p = Start-Process .\PortallMonitor.exe -ArgumentList '--pc-status-once' -NoNewWindow -PassThru -RedirectStandardOutput pc.txt -RedirectStandardError pc-error.txt
+          $null = $p.Handle
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'PortallMonitor --pc-status-once did not end' }
+          Get-Content pc-error.txt
+          Write-Host "exit $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "PortallMonitor --pc-status-once ended with $($p.ExitCode)" }
+          $line = Get-Content pc.txt | Where-Object { $_ -like '{"t":"status"*' } | Select-Object -Last 1
+          Write-Host $line
+          $status = $line | ConvertFrom-Json
+          foreach ($field in 'host','cpu','ram','disk','net','top','apps','media') {
+            if (-not ($status.PSObject.Properties.Name -contains $field)) { throw "status has no $field" }
+          }
+          if ($status.cpu -eq $null -or $status.cpu -lt 0 -or $status.cpu -gt 100) { throw "cpu out of range: $($status.cpu)" }
+          if ($status.ram.Count -ne 2 -or $status.ram[1] -le 0) { throw 'no memory total' }
+          Remove-Item pc.txt, pc-error.txt
       - name: Build graphical Windows client
         run: .\Build-Gui.ps1
       - name: Check client and package development artifacts
