@@ -33,11 +33,13 @@ for invalid in (b"", ready[:-1], packet(1), packet(1, tlv(2, b"\x00\x00")),
     else:
         raise AssertionError("accepted malformed packet")
 
-with socket.socketpair() as (sender, receiver):
+sender, receiver = socket.socketpair()
+with sender, receiver:
     sender.sendall(ready[:3])
     sender.sendall(ready[3:])
     assert wd.receive_message(receiver)[0] == 1
-with socket.socketpair() as (sender, receiver):
+sender, receiver = socket.socketpair()
+with sender, receiver:
     sender.sendall(ready[:-1])
     sender.shutdown(socket.SHUT_WR)
     try:
