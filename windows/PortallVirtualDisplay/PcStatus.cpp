@@ -6,7 +6,10 @@
 //
 // PortallMonitor.exe --pc-status <owner pid> writes one JSON line a second on
 // standard output ({"t":"status",...}) and, when the picture of what plays
-// changes, one {"t":"cover",...} line before it. It reads commands on standard
+// changes, one {"t":"cover",...} line before it. Once a minute, starting with
+// the first line, it says what the PC is made of ({"t":"scan",...}): the
+// processor, the graphics adapters and the network adapters by their names,
+// which is what Portall Widgets' catalogue lists. It reads commands on standard
 // input, one per line, from a fixed vocabulary it checks itself:
 //   media playpause | media next | media previous
 //   volume <pid> <0-100> | mute <pid> <0|1> | master <0-100> | mastermute <0|1>
@@ -39,6 +42,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <deque>
 #include <map>
@@ -52,6 +56,7 @@
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "version.lib")
+#pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "windowsapp.lib")
 
 using Microsoft::WRL::ComPtr;
@@ -586,6 +591,159 @@ std::string diskJson() {
            jsonText(root.substr(0, 2), 4) + "]";
 }
 
+// ------------------------------------------------------ what the PC is
+
+// For the widgets' catalogue: the parts by their own names, read once a
+// minute rather than every second, since none of it changes while running.
+std::string processorName() {
+    wchar_t name[256] = {};
+    DWORD size = sizeof(name);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+                     L"ProcessorNameString", RRF_RT_REG_SZ, nullptr, name, &size) != ERROR_SUCCESS) return "\"\"";
+    std::wstring text = name;
+    while (!text.empty() && text.back() == L' ') text.pop_back();
+    while (!text.empty() && text.front() == L' ') text.erase(text.begin());
+    return jsonText(text, 96);
+}
+
+int physicalCores() {
+    DWORD bytes = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &bytes);
+    if (!bytes) return 0;
+    std::vector<BYTE> buffer(bytes);
+    auto info = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data());
+    if (!GetLogicalProcessorInformationEx(RelationProcessorCore, info, &bytes)) return 0;
+    int cores = 0;
+    for (DWORD offset = 0; offset < bytes;) {
+        auto item = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data() + offset);
+        if (item->Relationship == RelationProcessorCore) ++cores;
+        if (!item->Size) break;
+        offset += item->Size;
+    }
+    return cores;
+}
+
+// The graphics adapters, the one with the most memory of its own first: a
+// discrete card ahead of the processor's graphics. Microsoft's own adapters
+// (Basic Render Driver, Basic Display) and anything with no memory of its own
+// (an indirect display such as Portall's) are not graphics cards: a PC
+// without one lists none rather than "Microsoft Basic Render Driver".
+std::string adaptersJson() {
+    struct Adapter { std::wstring name; SIZE_T vram; };
+    std::vector<Adapter> list;
+    ComPtr<IDXGIFactory1> factory;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+        ComPtr<IDXGIAdapter1> adapter;
+        for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i, adapter.Reset()) {
+            DXGI_ADAPTER_DESC1 desc{};
+            if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+            if (desc.VendorId == 0x1414 || desc.DedicatedVideoMemory == 0) continue;
+            bool seen = false;
+            for (auto& a : list) seen = seen || a.name == desc.Description;
+            if (!seen) list.push_back({desc.Description, desc.DedicatedVideoMemory});
+        }
+    }
+    std::stable_sort(list.begin(), list.end(), [](const Adapter& a, const Adapter& b) { return a.vram > b.vram; });
+    std::string json = "[";
+    for (size_t i = 0; i < list.size() && i < 4; ++i) {
+        if (i) json += ",";
+        json += "{\"name\":" + jsonText(list[i].name, 96) + ",\"vram\":" + number(double(list[i].vram), 0) + "}";
+    }
+    return json + "]";
+}
+
+std::string nicsJson() {
+    PMIB_IF_TABLE2 table = nullptr;
+    std::string json = "[";
+    if (GetIfTable2(&table) == NO_ERROR) {
+        bool first = true;
+        for (ULONG i = 0; i < table->NumEntries; ++i) {
+            const MIB_IF_ROW2& row = table->Table[i];
+            if (row.Type == IF_TYPE_SOFTWARE_LOOPBACK || row.OperStatus != IfOperStatusUp ||
+                    !row.InterfaceAndOperStatusFlags.HardwareInterface) continue;
+            if (!first) json += ",";
+            first = false;
+            json += "{\"name\":" + jsonText(row.Alias, 64) + ",\"speed\":" + number(double(row.ReceiveLinkSpeed), 0) + "}";
+        }
+        FreeMibTable(table);
+    }
+    return json + "]";
+}
+
+std::string scanJson() {
+    SYSTEM_INFO system;
+    GetNativeSystemInfo(&system);
+    DWORD threads = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    return "{\"t\":\"scan\",\"host\":" + hostName() + ",\"cpu\":{\"name\":" + processorName() +
+           ",\"cores\":" + std::to_string(physicalCores()) + ",\"threads\":" + std::to_string(threads ? threads : system.dwNumberOfProcessors) +
+           "},\"gpus\":" + adaptersJson() + ",\"nics\":" + nicsJson() + "}";
+}
+
+// Every fixed drive with a letter, read every thirty seconds: how full a disk
+// is does not change by the second, and asking more often buys nothing.
+std::string disksJson() {
+    wchar_t roots[512] = {};
+    DWORD length = GetLogicalDriveStringsW(DWORD(std::size(roots) - 1), roots);
+    std::string json = "[";
+    bool first = true;
+    for (const wchar_t* root = roots; length && *root && root < roots + length; root += wcslen(root) + 1) {
+        if (GetDriveTypeW(root) != DRIVE_FIXED) continue;
+        ULARGE_INTEGER total{}, free{};
+        if (!GetDiskFreeSpaceExW(root, nullptr, &total, &free) || !total.QuadPart) continue;
+        wchar_t label[MAX_PATH + 1] = {};
+        if (!GetVolumeInformationW(root, label, DWORD(std::size(label)), nullptr, nullptr, nullptr, nullptr, 0)) label[0] = 0;
+        if (!first) json += ",";
+        first = false;
+        json += "{\"root\":" + jsonText(std::wstring(root, 2), 4) + ",\"label\":" + jsonText(label, 32) +
+                ",\"used\":" + number(double(total.QuadPart - free.QuadPart), 0) + ",\"total\":" + number(double(total.QuadPart), 0) + "}";
+    }
+    return json + "]";
+}
+
+// ------------------------------------------------------- temperatures
+
+// Windows has no standard way to read a processor's temperature: every tool
+// that shows one brings a kernel driver of its own, and HWiNFO, which shares
+// what it reads, forbids open-source programs from reading its shared memory.
+// So nothing is installed and nothing is borrowed: the one temperature read
+// here is an NVIDIA card's, from its own driver through nvml.dll, which the
+// driver puts in System32. Anything else stays null and the page says nothing.
+struct Temperatures {
+    using NvmlInit = int (*)();
+    using NvmlHandle = int (*)(unsigned int, void**);
+    using NvmlTemp = int (*)(void*, int, unsigned int*);
+    HMODULE nvml = nullptr;
+    NvmlTemp nvmlTemp = nullptr;
+    void* gpuDevice = nullptr;
+    bool triedNvml = false;
+    double cpu = -1, gpu = -1;
+
+    void openNvml() {
+        triedNvml = true;
+        nvml = LoadLibraryExW(L"nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!nvml) return;
+        auto init = reinterpret_cast<NvmlInit>(GetProcAddress(nvml, "nvmlInit_v2"));
+        auto handle = reinterpret_cast<NvmlHandle>(GetProcAddress(nvml, "nvmlDeviceGetHandleByIndex_v2"));
+        nvmlTemp = reinterpret_cast<NvmlTemp>(GetProcAddress(nvml, "nvmlDeviceGetTemperature"));
+        if (!init || !handle || !nvmlTemp || init() != 0 || handle(0, &gpuDevice) != 0) {
+            nvmlTemp = nullptr;
+            gpuDevice = nullptr;
+        }
+    }
+
+    void sample() {
+        cpu = gpu = -1;
+        if (!triedNvml) openNvml();
+        unsigned int t = 0;
+        if (nvmlTemp && gpuDevice && nvmlTemp(gpuDevice, 0, &t) == 0 && t > 0 && t < 125) gpu = double(t);
+    }
+
+    std::string json() const {
+        return "{\"cpu\":" + (cpu < 0 ? std::string("null") : number(cpu, 0)) +
+               ",\"gpu\":" + (gpu < 0 ? std::string("null") : number(gpu, 0)) + "}";
+    }
+};
+
 }  // namespace
 
 int pcStatus(DWORD ownerPid, bool once) {
@@ -605,17 +763,22 @@ int pcStatus(DWORD ownerPid, bool once) {
     Busiest busiest;
     Sound sound;
     Playing playing;
+    Temperatures temperatures;
     load.sample();
     busiest.sample();
     if (once) Sleep(700);
-    ULONGLONG nextStatus = 0, nextTop = GetTickCount64() + 2000;
+    ULONGLONG nextStatus = 0, nextTop = GetTickCount64() + 2000, nextScan = 0, nextDisks = 0;
+    std::string disks = "[]";
     while (true) {
         ULONGLONG now = GetTickCount64();
         if (now >= nextTop) { busiest.sample(); nextTop = now + 2000; }
+        if (now >= nextScan) { emit(scanJson()); nextScan = now + 60000; }
+        if (now >= nextDisks) { disks = disksJson(); nextDisks = now + 30000; }
         if (now >= nextStatus || once) {
             load.sample();
             sound.sample();
             playing.sample();
+            temperatures.sample();
             MEMORYSTATUSEX memory{};
             memory.dwLength = sizeof(memory);
             std::string ram = GlobalMemoryStatusEx(&memory)
@@ -627,14 +790,15 @@ int pcStatus(DWORD ownerPid, bool once) {
             emit("{\"t\":\"status\",\"host\":" + host +
                  ",\"cpu\":" + (load.cpu < 0 ? "null" : number(load.cpu)) +
                  ",\"gpu\":" + (load.gpu < 0 ? "null" : number(load.gpu)) +
-                 ",\"ram\":" + ram + ",\"vram\":" + vram + ",\"disk\":" + diskJson() +
+                 ",\"ram\":" + ram + ",\"vram\":" + vram + ",\"disk\":" + diskJson() + ",\"disks\":" + disks +
+                 ",\"temp\":" + temperatures.json() + ",\"uptime\":" + std::to_string(GetTickCount64() / 1000) +
                  ",\"net\":[" + number(load.downRate, 0) + "," + number(load.upRate, 0) + "]" +
                  ",\"top\":" + busiest.json + "," + sound.json + ",\"media\":" + playing.json + "}");
             if (once) return 0;
             nextStatus = GetTickCount64() + 1000;
         }
         HANDLE waits[] = {owner, commandsReady};
-        ULONGLONG wake = (std::min)(nextStatus, nextTop);
+        ULONGLONG wake = (std::min)((std::min)(nextStatus, nextTop), (std::min)(nextScan, nextDisks));
         now = GetTickCount64();
         DWORD wait = WaitForMultipleObjects(2, waits, FALSE, wake > now ? DWORD(wake - now) : 0);
         if (wait == WAIT_OBJECT_0) break;                      // the owner ended

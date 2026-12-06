@@ -127,6 +127,13 @@ public static class PortallDisplay {
         return found;
     }
     static LiveMonitor FindPortall() {return SelectPortall(LiveMonitors());}
+    // Where the Portall screen is right now, or an empty rectangle: what
+    // Portall Widgets places its board on. Never throws: a display that is
+    // being changed reads as absent until the next look.
+    public static Rectangle PortallBounds() {
+        try { var m=FindPortall(); return m==null?Rectangle.Empty:m.Bounds; }
+        catch(Exception) { return Rectangle.Empty; }
+    }
     public static int WaitForPortall() { return WaitForPortall(null); }
     public static int WaitForPortall(System.Diagnostics.Process helper) {
         Console.WriteLine("Recherche du moniteur Portall via Win32 (PTL0001). Win+P > Etendre si necessaire.");
@@ -446,84 +453,11 @@ public static class PortallDisplay {
             }
         }
     }
-    // The PC page: PortallMonitor.exe --pc-status reads what plays, the volumes
-    // and the load; this relays its lines to the add-on on port 7253 over TLS,
-    // with the saved pairing key, and hands the commands pressed on the panel
-    // back to it. A status replaces the one still waiting; a cover never does.
+    // What a widget may ask PortallMonitor.exe --pc-status to do: a fixed list,
+    // checked again by the helper. Anything else never reaches it.
     static readonly System.Text.RegularExpressions.Regex PcCommand=new System.Text.RegularExpressions.Regex(
         @"^(media (playpause|next|previous)|volume [1-9][0-9]{0,9} [0-9]{1,3}|mute [1-9][0-9]{0,9} [01]|master [0-9]{1,3}|mastermute [01])$");
     public static bool PcCommandAllowed(string line){return line!=null&&PcCommand.IsMatch(line);}
-    public static void RunPc(string host) {
-        string file=PairFile(host);
-        if(!File.Exists(file))throw new IOException("Appairez Portall Display avant la page PC.");
-        byte[] saved=ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser);
-        if(saved.Length!=64)throw new IOException("Appairage invalide.");
-        byte[] key=new byte[32];Buffer.BlockCopy(saved,32,key,0,32);
-        string helperPath=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PortallMonitor.exe");
-        if(!File.Exists(helperPath))throw new IOException("PortallMonitor.exe absent : reinstallez PortallSetup.");
-        var outbox=new List<string>();
-        object guard=new object();
-        System.Diagnostics.Process helper;
-        using(var self=System.Diagnostics.Process.GetCurrentProcess())
-            helper=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(helperPath,"--pc-status "+self.Id){
-                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardInput=true,
-                StandardOutputEncoding=new UTF8Encoding(false)});
-        if(helper==null)throw new IOException("Assistant PC non demarre.");
-        using(helper) {
-            var reader=new Thread(()=>{
-                try {
-                    string line;
-                    while((line=helper.StandardOutput.ReadLine())!=null) {
-                        lock(guard) {
-                            if(line.StartsWith("{\"t\":\"status\"",StringComparison.Ordinal))
-                                outbox.RemoveAll(m=>m.StartsWith("{\"t\":\"status\"",StringComparison.Ordinal));
-                            outbox.Add(line);
-                            while(outbox.Count>8)outbox.RemoveAt(0);
-                        }
-                    }
-                } catch(IOException){} catch(ObjectDisposedException){}
-            }){IsBackground=true};
-            reader.Start();
-            using(var tcp=new TcpClient()) {
-                if(!tcp.ConnectAsync(host,7253).Wait(5000))throw new TimeoutException("Page PC : serveur indisponible.");
-                tcp.NoDelay=true;tcp.ReceiveTimeout=8000;tcp.SendTimeout=8000;
-                using(var tls=new SslStream(tcp.GetStream(),false,(s,cert,chain,errors)=>{
-                    if(cert==null)return false;
-                    byte[] pin=Hash(cert.GetRawCertData());
-                    int diff=0;for(int i=0;i<32;i++)diff|=pin[i]^saved[i];return diff==0;
-                })) {
-                    tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
-                    Send(tls,Join(Encoding.ASCII.GetBytes("PS01R"),key));
-                    if(tls.ReadByte()!=1)throw new IOException("Page PC refusee : l'ecran secondaire n'est pas connecte.");
-                    Console.WriteLine("PC: page PC reliee a l'ecran.");
-                    var input=helper.StandardInput;
-                    while(true) {
-                        if(helper.HasExited)throw new IOException("Assistant PC arrete ("+helper.ExitCode+").");
-                        string next=null;
-                        lock(guard){if(outbox.Count>0){next=outbox[0];outbox.RemoveAt(0);}}
-                        byte[] payload=next==null?new byte[0]:Encoding.UTF8.GetBytes(next);
-                        int n=payload.Length;
-                        Send(tls,Join(new byte[]{(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n},payload));
-                        byte[] head=Read(tls,4);
-                        int size=(head[0]<<24)|(head[1]<<16)|(head[2]<<8)|head[3];
-                        if(size<0||size>65536)throw new IOException("Page PC : reponse invalide.");
-                        if(size>0) {
-                            foreach(string line in Encoding.ASCII.GetString(Read(tls,size)).Split('\n')) {
-                                if(line.Length==0)continue;
-                                if(!PcCommandAllowed(line))throw new IOException("Page PC : commande refusee.");
-                                input.WriteLine(line);
-                            }
-                            input.Flush();
-                        }
-                        // Queued lines (a cover, then its status) go out at once;
-                        // otherwise ask five times a second, which is how fast a
-                        // press on the panel reaches the PC.
-                        Thread.Sleep(next==null?200:10);
-                    }
-                }
-            }
-        }
-    }
     public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();
         Rectangle bounds;

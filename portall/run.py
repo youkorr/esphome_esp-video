@@ -977,11 +977,6 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
             french = str(locale or "").lower().startswith("fr")
             links.append({"name": "Écran secondaire" if french else "Secondary display",
                           "url": launcher.display_bridge.PATH, "icon": "portall-display"})
-            # The PC page beside it: what the paired PC plays, its volumes and
-            # its load, filled by the Windows client while it is connected.
-            if launcher.display_bridge.normalized_options(sd)["portall_display"]:
-                links.append({"name": "Mon PC" if french else "My PC",
-                              "url": launcher.portall_pc.PAGE_PATH, "icon": "ordinateur"})
     if not links:
         return None
     if launcher is None:

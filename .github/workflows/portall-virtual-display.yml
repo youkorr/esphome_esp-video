@@ -119,6 +119,14 @@ jobs:
           }
           if ($status.cpu -eq $null -or $status.cpu -lt 0 -or $status.cpu -gt 100) { throw "cpu out of range: $($status.cpu)" }
           if ($status.ram.Count -ne 2 -or $status.ram[1] -le 0) { throw 'no memory total' }
+          # The widgets read every fixed drive and the PC's parts by name.
+          if (-not $status.disks -or $status.disks[0].total -le 0 -or -not $status.disks[0].root) { throw 'no fixed drive in disks' }
+          if (-not ($status.PSObject.Properties.Name -contains 'temp')) { throw 'status has no temp' }
+          $scanLine = Get-Content pc.txt | Where-Object { $_ -like '{"t":"scan"*' } | Select-Object -First 1
+          Write-Host $scanLine
+          $scan = $scanLine | ConvertFrom-Json
+          if (-not $scan.cpu.name -or $scan.cpu.threads -le 0 -or $scan.cpu.cores -le 0) { throw 'scan has no processor' }
+          if ($scan.gpus -eq $null -or $scan.nics -eq $null) { throw 'scan has no adapter lists' }
           Remove-Item pc.txt, pc-error.txt
       - name: Build graphical Windows client
         run: .\Build-Gui.ps1
@@ -134,6 +142,8 @@ jobs:
           Copy-Item $inf.FullName package
           Get-ChildItem -Recurse -Filter PortallVirtualDisplay.cat | Where-Object { $_.FullName -notmatch '\\packages\\|\\package\\' } | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName package }
           Copy-Item PortallMonitor.exe,PortallDisplay.exe,LICENSE-MS-PL.txt,README.md package
+          # Portall Widgets: Microsoft's WebView2 libraries and their licence.
+          Copy-Item Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll,WebView2Loader.dll,LICENSE-WebView2.txt package
           Copy-Item ..\..\tools\PortallDisplay.ps1 package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

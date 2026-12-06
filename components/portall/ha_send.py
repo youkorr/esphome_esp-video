@@ -244,8 +244,8 @@ def dither_565(picture):
 # what bounds how stale a change can be before it is even noticed; not
 # zero, because each look is a round trip into the browser.
 # Pages of the add-on's own launcher that fill the screen and carry their own
-# way about (the PC desktop, and the PC page with its tabs): no bar above them.
-LAUNCHER_FULL_PAGES = ("/secondary-display", "/pc")
+# way about (the PC desktop): no bar above them.
+LAUNCHER_FULL_PAGES = ("/secondary-display",)
 
 PUMP_MS = 8
 VIDEO_PUMP_MS = 4
