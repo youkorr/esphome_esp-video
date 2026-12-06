@@ -20,7 +20,7 @@ Windows system; direct GPU frame export is not implemented.
 The separate CI produces an unsigned artifact and a TEST-SIGNED artifact.
 The latter uses a fresh, 30-day, non-exportable development key on the CI
 runner. The catalog is signed and INF/DLL membership is verified; the
-client script and helper are signed too. Only the public certificate is
+installer script, client script and helper are signed too. Only the public certificate is
 published. This is NOT a Microsoft-certified release.
 
 ## Development installation (dedicated test PC/VM only)
@@ -29,17 +29,89 @@ Download the TEST-SIGNED artifact from the successful GitHub Actions run.
 Copy the certificate SHA256 independently from that run's summary (not from
 the ZIP). Extract the archive. Review the installer source, then open
 Windows PowerShell as administrator under your own user account, enter the
-extracted directory and run:
+extracted directory. On machines with RemoteSigned or AllSigned, the signed
+installer itself cannot run until its self-signed publisher is trusted.
+Bootstrap trust using interactive PowerShell commands, not by bypassing
+execution policy or running an unsigned bootstrap script. Replace the
+SHA256 placeholder with the independently copied value from the CI run:
 
 ```powershell
-.\Install-Portall.ps1 -ExpectedCertificateSha256 <64_HEX_FROM_CI_SUMMARY>
+$expected = '<64_HEX_FROM_CI_SUMMARY>'
+$cer = (Resolve-Path .\PortallDevelopment.cer).Path
+if ($expected -notmatch '^[0-9A-Fa-f]{64}
+then stages the package using PnPUtil and copies the two client files to
+your home directory. If staging fails, it removes any trust entries it
+added itself. Certificates added during the interactive bootstrap are not
+removed automatically; remove those matching trust entries manually if
+installation fails or is cancelled. No execution policy, Secure Boot, HVCI, BCD or driver enforcement
+settings are changed. If Windows policy rejects the package or refuses
+to load the device, STOP; a Microsoft-signed release or an appropriately
+configured dedicated driver-testing environment is needed.
+
+After a successful test, close the client, uninstall the specific Portall
+OEM driver package using PnPUtil (identify the correct oemNN.inf with
+pnputil /enum-drivers), then remove ONLY the matching test certificate from
+Cert:\LocalMachine\Root and Cert:\LocalMachine\TrustedPublisher using its
+reported thumbprint. Never remove unrelated trust entries.
+Hardware/runtime validation and production signing are still outstanding.
+PortallMonitor.exe must be next to PortallDisplay.ps1 (or pass -DriverHelper).
+
+From the interactive desktop run:
+powershell -NoProfile -File .\PortallDisplay.ps1 -Server 192.168.1.30 -Extend
+
+Choose Extend in Windows display settings (Win+P) if needed. The client
+waits for the Portall-only active secondary display, rejects a primary or
+shared source and does not fall back to another monitor. Drag a window to
+the new monitor. Ctrl+C stops streaming; the helper's software device
+lifetime is bound to the PowerShell process. Manual mode without --parent
+ends when X is pressed. An existing mirror client still works without
+-Extend. The existing PD02 TLS pairing and server are unchanged.
+
+If capture is black or the monitor is not detected, report the error rather
+than disabling security settings. A real Windows installation test is
+required before distribution.
+ -or (Get-FileHash -LiteralPath $cer -Algorithm SHA256).Hash -ne $expected) { throw 'Certificate hash mismatch' }
+$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($cer)
+if ($cert.Subject -notlike 'CN=Portall Development CI *' -or $cert.HasPrivateKey -or $cert.NotBefore -gt (Get-Date) -or $cert.NotAfter -le (Get-Date)) { throw 'Unexpected certificate' }
+$eku = @($cert.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.37' })
+if ($eku.Count -ne 1 -or $eku[0].EnhancedKeyUsages.Count -ne 1 -or $eku[0].EnhancedKeyUsages[0].Value -ne '1.3.6.1.5.5.7.3.3') { throw 'Not restricted to code signing' }
+$installerSig = Get-AuthenticodeSignature .\Install-Portall.ps1
+if (-not $installerSig.SignerCertificate -or $installerSig.SignerCertificate.Thumbprint -ne $cert.Thumbprint -or $installerSig.Status -in @('NotSigned','HashMismatch','NotSupportedFileFormat','Incompatible')) { throw 'Unexpected installer signature' }
 ```
 
-Replace the placeholder with the actual SHA256. The script checks the exact
-certificate and CMS signature before asking for explicit consent to add
-the test certificate to the machine Root and TrustedPublisher stores.
-This changes machine-wide certificate trust, so use a dedicated test
-environment. The script verifies the catalog and signed client/helper,
+Only after reviewing the script and explicitly accepting machine-wide
+trust of this exact development certificate on a dedicated test machine,
+run the following as a single block. It rolls back newly imported
+certificates if the installer signature is not valid. No private key is
+installed.
+
+```powershell
+$added = @()
+try {
+    foreach ($store in @('Root','TrustedPublisher')) {
+        $path = "Cert:\LocalMachine\$store\$($cert.Thumbprint)"
+        if (-not (Test-Path -LiteralPath $path)) {
+            Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\$store" -ErrorAction Stop | Out-Null
+            $added += $path
+        }
+    }
+    $sig = Get-AuthenticodeSignature .\Install-Portall.ps1
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw 'Installer signature invalid' }
+} catch {
+    foreach ($path in $added) { Remove-Item -LiteralPath $path -ErrorAction Continue }
+    throw
+}
+```
+
+Then execute the now-trusted installer:
+
+```powershell
+.\Install-Portall.ps1 -ExpectedCertificateSha256 $expected
+```
+
+The script checks the exact certificate and CMS signature and asks for
+explicit consent before driver installation. The script verifies the
+catalog and signed client/helper,
 then stages the package using PnPUtil and copies the two client files to
 your home directory. If staging fails, it removes any trust entries it
 added. No execution policy, Secure Boot, HVCI, BCD or driver enforcement

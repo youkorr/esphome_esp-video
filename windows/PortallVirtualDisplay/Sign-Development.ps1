@@ -12,7 +12,8 @@ $inf = Join-Path $Destination 'PortallVirtualDisplay.inf'
 $dll = Join-Path $Destination 'PortallVirtualDisplay.dll'
 $client = Join-Path $Destination 'PortallDisplay.ps1'
 $helper = Join-Path $Destination 'PortallMonitor.exe'
-foreach ($file in @($catalog,$inf,$dll,$client,$helper)) {
+$installer = Join-Path $Destination 'Install-Portall.ps1'
+foreach ($file in @($catalog,$inf,$dll,$client,$helper,$installer)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
 }
 $sdk = Join-Path $PSScriptRoot 'packages\Microsoft.Windows.SDK.CPP.10.0.28000.3231'
@@ -40,9 +41,11 @@ try {
         & $signTool.FullName sign /fd SHA256 /s My /sha1 $thumb /v $file
         if ($LASTEXITCODE -ne 0) { throw "SignTool signing failed: $file" }
     }
-    $signature = Set-AuthenticodeSignature -FilePath $client -Certificate $cert -HashAlgorithm SHA256
-    if ($signature.Status -ne 'Valid') { throw "Client signature failed: $($signature.Status)" }
-    foreach ($file in @($catalog,$client,$helper)) {
+    foreach ($file in @($client,$installer)) {
+        $signature = Set-AuthenticodeSignature -FilePath $file -Certificate $cert -HashAlgorithm SHA256
+        if ($signature.Status -ne 'Valid') { throw "Script signature failed: $file $($signature.Status)" }
+    }
+    foreach ($file in @($catalog,$client,$helper,$installer)) {
         $signature = Get-AuthenticodeSignature -FilePath $file
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumb) {
             throw "Unexpected signature: $file $($signature.Status)"
@@ -62,7 +65,7 @@ try {
             ''
             "Expires UTC: $($cert.NotAfter.ToUniversalTime().ToString('u'))"
             ''
-            'Catalog membership and Authenticode verified on CI. Installation/loading on a physical Windows PC is not verified.'
+            'Catalog membership and Authenticode of installer, client and helper verified on CI. Installation/loading on a physical Windows PC is not verified.'
             'Download the TEST-SIGNED artifact from this run only. Never disable Secure Boot, HVCI or driver signature enforcement.'
         ) | Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
     }
