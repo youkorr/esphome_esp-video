@@ -140,6 +140,46 @@ public static class PortallDisplay {
         }
         throw new InvalidOperationException("No independent Portall monitor. Check signed driver and Windows Extend mode. No desktop sent.");
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativePoint { public int X,Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct CursorInfo {
+        public int Size;
+        public uint Flags;
+        public IntPtr Cursor;
+        public NativePoint Position;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct IconInfo {
+        [MarshalAs(UnmanagedType.Bool)] public bool IsIcon;
+        public uint HotspotX,HotspotY;
+        public IntPtr Mask,Color;
+    }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr icon,out IconInfo info);
+    [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc,int x,int y,IntPtr icon,int w,int h,uint step,IntPtr brush,uint flags);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    static Point CursorOrigin(Rectangle bounds,int x,int y,int hotX,int hotY) {
+        return new Point(x-bounds.Left-hotX,y-bounds.Top-hotY);
+    }
+    // CopyFromScreen does not include the hardware cursor. Composite the
+    // actual Windows cursor shape, with its hotspot, before JPEG encoding.
+    static void DrawCursor(Graphics graphics,Rectangle bounds) {
+        var c=new CursorInfo();c.Size=Marshal.SizeOf(typeof(CursorInfo));
+        if(!GetCursorInfo(ref c)||(c.Flags&1)==0||c.Cursor==IntPtr.Zero)return;
+        if(!bounds.Contains(c.Position.X,c.Position.Y))return;
+        IconInfo icon;
+        if(!GetIconInfo(c.Cursor,out icon))return;
+        try {
+            var p=CursorOrigin(bounds,c.Position.X,c.Position.Y,(int)icon.HotspotX,(int)icon.HotspotY);
+            IntPtr dc=graphics.GetHdc();
+            try {DrawIconEx(dc,p.X,p.Y,c.Cursor,0,0,0,IntPtr.Zero,3);}
+            finally {graphics.ReleaseHdc(dc);}
+        } finally {
+            if(icon.Mask!=IntPtr.Zero)DeleteObject(icon.Mask);
+            if(icon.Color!=IntPtr.Zero)DeleteObject(icon.Color);
+        }
+    }
     public static byte[] Encode(Bitmap source, int width, int quality) {
         double scale = Math.Min(1.0, Math.Min((double)width/source.Width,
                        Math.Min(1920.0/source.Height,
@@ -171,6 +211,8 @@ public static class PortallDisplay {
         layout.Remove(virtualMonitor);
         if(SelectPortall(layout)!=null)throw new Exception("Physical fallback was accepted");
         LiveMonitors(); // Verify native layout and callback ABI on CI.
+        if(CursorOrigin(new Rectangle(3200,-6,1024,640),3220,14,2,3)!=new Point(18,17))throw new Exception("Cursor hotspot mapping failed");
+        if(CursorOrigin(new Rectangle(-1280,0,1280,800),-1270,20,1,2)!=new Point(9,18))throw new Exception("Negative desktop coordinate mapping failed");
         using (var b = new Bitmap(64,32)) {
             byte[] data = Encode(b,320,65);
             if(data[0]!=255 || data[1]!=216 || data[data.Length-1]!=217)
@@ -281,6 +323,7 @@ public static class PortallDisplay {
                             if(current==null||current.DeviceName!=selectedName||current.Bounds!=bounds)
                                 throw new InvalidOperationException("Portall changed during capture; frame discarded.");
                         }
+                        DrawCursor(graphics,bounds);
                         byte[] frame=Encode(bitmap,width,quality);
                         if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
                         int n=frame.Length;

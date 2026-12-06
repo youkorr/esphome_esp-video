@@ -60,3 +60,12 @@ The TEST-SIGNED artifact is still not for general distribution. A stable,
 publicly trusted signing identity and a verified driver release are required.
 See PRODUCTION-SIGNING.md. Do not equate SmartScreen reputation with a
 malware detection or a successful CI build with a Microsoft approval.
+
+The first successful extended-display report confirmed PTL0001, but the
+user reported an invisible cursor and difficulty moving windows to Portall.
+The client now overlays the actual visible Win32 cursor before JPEG encoding,
+using screen-relative coordinates and the cursor hotspot, and releases GDI
+resources on each frame. Physical validation is required. To isolate desktop
+placement from pointer rendering, select a test window and use Win+Shift+Right
+until it reaches the Portall display. Windows display settings can arrange
+the displays. No input injection or driver change is introduced.
