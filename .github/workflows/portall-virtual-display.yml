@@ -89,6 +89,18 @@ jobs:
           $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
           cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT Monitor.cpp AppAudio.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: List sound sessions with the helper
+        # A runner usually has no sound output, so an empty list is right. It
+        # must answer and end: 0 with the list, 1 with Windows' error said.
+        # Anything else (a crash, a hang) would freeze the application list.
+        run: |
+          $p = Start-Process .\PortallMonitor.exe -ArgumentList '--audio-apps' -NoNewWindow -PassThru -RedirectStandardOutput sessions.txt -RedirectStandardError sessions-error.txt
+          $null = $p.Handle  # without it ExitCode can read empty after the wait
+          if (-not $p.WaitForExit(10000)) { $p.Kill(); throw 'PortallMonitor --audio-apps did not end' }
+          Get-Content sessions.txt, sessions-error.txt
+          Write-Host "exit $($p.ExitCode)"
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 1) { throw "PortallMonitor --audio-apps ended with $($p.ExitCode)" }
+          Remove-Item sessions.txt, sessions-error.txt
       - name: Build graphical Windows client
         run: .\Build-Gui.ps1
       - name: Check client and package development artifacts

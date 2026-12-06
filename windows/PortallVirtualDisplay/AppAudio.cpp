@@ -4,10 +4,12 @@
 #include <propsys.h>
 #include <audioclient.h>
 #include <audioclientactivationparams.h>
+#include <audiopolicy.h>
 #include <wrl.h>
 #include <algorithm>
 #include <array>
 #include <deque>
+#include <map>
 #include <cstdio>
 
 #pragma comment(lib, "mmdevapi.lib")
@@ -142,4 +144,62 @@ int captureAppAudio(DWORD pid, DWORD ownerPid) {
     if (owner) CloseHandle(owner);
     if (FAILED(hr)) fprintf(stderr, "Capture audio Windows: HRESULT 0x%08lx\n", (unsigned long)hr);
     return FAILED(hr) ? 1 : 0;
+}
+
+// Which processes have a sound session open on any output, and whether one is
+// playing now, one line each: "<pid>\tplaying" or "<pid>\topen". The window
+// list cannot answer this, because the process that plays the sound often has
+// no window of its own: Wallpaper Engine plays from wallpaper64.exe while its
+// only window belongs to wallpaperui.exe, and a browser plays from an audio
+// service process. Capturing a window's process then records silence.
+int listAudioApps() {
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(hr)) {
+        fprintf(stderr, "Sessions audio Windows: HRESULT 0x%08lx\n", (unsigned long)hr);
+        return 1;
+    }
+    std::map<DWORD, bool> found;
+    {
+        ComPtr<IMMDeviceEnumerator> enumerator;
+        ComPtr<IMMDeviceCollection> devices;
+        UINT count = 0;
+        hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
+        if (SUCCEEDED(hr)) hr = enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &devices);
+        if (SUCCEEDED(hr)) hr = devices->GetCount(&count);
+        for (UINT i = 0; SUCCEEDED(hr) && i < count; ++i) {
+            ComPtr<IMMDevice> device;
+            ComPtr<IAudioSessionManager2> manager;
+            ComPtr<IAudioSessionEnumerator> sessions;
+            int total = 0;
+            // One output that cannot be asked (a device going away) does not
+            // hide the sessions of the others.
+            if (FAILED(devices->Item(i, &device)) ||
+                    FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
+                                            reinterpret_cast<void**>(manager.GetAddressOf()))) ||
+                    FAILED(manager->GetSessionEnumerator(&sessions)) ||
+                    FAILED(sessions->GetCount(&total))) continue;
+            for (int s = 0; s < total; ++s) {
+                ComPtr<IAudioSessionControl> control;
+                ComPtr<IAudioSessionControl2> detail;
+                DWORD pid = 0;
+                AudioSessionState state = AudioSessionStateExpired;
+                if (FAILED(sessions->GetSession(s, &control)) || FAILED(control.As(&detail))) continue;
+                if (detail->IsSystemSoundsSession() == S_OK) continue;
+                // AUDCLNT_S_NO_SINGLE_PROCESS is a success code whose pid
+                // names nobody in particular: only S_OK is a process.
+                if (detail->GetProcessId(&pid) != S_OK || !pid) continue;
+                if (FAILED(detail->GetState(&state)) || state == AudioSessionStateExpired) continue;
+                bool& playing = found[pid];
+                playing = playing || state == AudioSessionStateActive;
+            }
+        }
+    }
+    CoUninitialize();
+    if (FAILED(hr)) {
+        fprintf(stderr, "Sessions audio Windows: HRESULT 0x%08lx\n", (unsigned long)hr);
+        return 1;
+    }
+    for (auto it = found.begin(); it != found.end(); ++it)
+        printf("%lu\t%s\n", (unsigned long)it->first, it->second ? "playing" : "open");
+    return 0;
 }
