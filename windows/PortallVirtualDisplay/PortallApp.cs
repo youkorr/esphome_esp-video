@@ -34,7 +34,7 @@ internal sealed class PortallApp : Form {
             worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;
             p.OutputDataReceived+=(s,e)=>Receive(p,e.Data);
             p.ErrorDataReceived+=(s,e)=>Receive(p,e.Data);
-            p.Exited+=(s,e)=>{if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{if(worker==p){log.AppendText("Connexion terminee.\r\n");Reset();}}));};
+            p.Exited+=(s,e)=>{try{p.WaitForExit();}catch(InvalidOperationException){}if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{if(worker==p){log.AppendText("Connexion terminee.\r\n");Reset();}}));};
             p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();
         }catch(Exception e){MessageBox.Show(e.Message);Disconnect();}
     }

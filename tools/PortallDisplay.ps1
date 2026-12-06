@@ -19,6 +19,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
 using System.Globalization;
+using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Net.Security;
 using System.Security.Authentication;
@@ -47,28 +48,77 @@ public static class PortallDisplay {
         return id.StartsWith(@"MONITOR\PTL0001\",StringComparison.OrdinalIgnoreCase) ||
                id.StartsWith(@"\\?\DISPLAY#PTL0001#",StringComparison.OrdinalIgnoreCase);
     }
-    static bool IsPortallOnly(Screen screen) {
-        if(screen.Primary) return false;
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect {
+        public int Left,Top,Right,Bottom;
+        public Rectangle Bounds {get{return Rectangle.FromLTRB(Left,Top,Right,Bottom);}}
+    }
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct MonitorInfo {
+        public int Size;
+        public NativeRect Monitor,Work;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string Name;
+    }
+    delegate bool MonitorCallback(IntPtr monitor,IntPtr dc,IntPtr rect,IntPtr data);
+    [DllImport("user32.dll",SetLastError=true)]
+    static extern bool EnumDisplayMonitors(IntPtr dc,IntPtr clip,MonitorCallback callback,IntPtr data);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+    sealed class LiveMonitor {
+        public string DeviceName;
+        public Rectangle Bounds;
+        public bool Primary;
+        public bool Portall;
+        public string Ids;
+    }
+    static bool IsPortallOnly(string name,out string ids) {
         int portall=0,other=0;
+        var list=new List<string>();
         for(uint i=0;;i++) {
             var d=new DisplayDevice();d.cb=Marshal.SizeOf(typeof(DisplayDevice));
-            if(!EnumDisplayDevices(screen.DeviceName,i,ref d,0))break;
-            if((d.StateFlags&1)==0)continue; // active attached monitor
+            if(!EnumDisplayDevices(name,i,ref d,0))break;
+            if((d.StateFlags&1)==0)continue;
+            list.Add(d.DeviceID??"unknown");
             if(IsPortallMonitorId(d.DeviceID))portall++;else other++;
         }
+        ids=String.Join(", ",list.ToArray());
         return portall==1&&other==0;
     }
-    static Screen FindPortall() {
-        Screen found=null;
-        foreach(var s in Screen.AllScreens) if(IsPortallOnly(s)) {
+    // Query Win32 on every poll: Screen.AllScreens is cached by WinForms and
+    // this headless worker cannot rely on its display-change notifications.
+    static List<LiveMonitor> LiveMonitors() {
+        var list=new List<LiveMonitor>();
+        bool valid=true;
+        MonitorCallback callback=delegate(IntPtr handle,IntPtr dc,IntPtr rect,IntPtr data) {
+            var info=new MonitorInfo();info.Size=Marshal.SizeOf(typeof(MonitorInfo));
+            if(!GetMonitorInfo(handle,ref info)){valid=false;return false;}
+            string ids;
+            bool portall=IsPortallOnly(info.Name,out ids);
+            list.Add(new LiveMonitor {DeviceName=info.Name,Bounds=info.Monitor.Bounds,Primary=(info.Flags&1)!=0,Portall=portall,Ids=ids});
+            return true;
+        };
+        bool success=EnumDisplayMonitors(IntPtr.Zero,IntPtr.Zero,callback,IntPtr.Zero);
+        GC.KeepAlive(callback);
+        if(!success||!valid)throw new InvalidOperationException("Live Windows monitor enumeration failed; no screen sent.");
+        return list;
+    }
+    static LiveMonitor SelectPortall(List<LiveMonitor> monitors) {
+        LiveMonitor found=null;
+        foreach(var m in monitors) if(m.Portall&&!m.Primary) {
             if(found!=null)throw new InvalidOperationException("Multiple Portall screens; refusing ambiguous capture");
-            found=s;
+            found=m;
         }
+        if(found==null||found.Bounds.Width<=0||found.Bounds.Height<=0)return null;
+        foreach(var m in monitors) if(m!=found&&m.Bounds.IntersectsWith(found.Bounds))
+            throw new InvalidOperationException("Portall overlaps another screen. Choose Extend, not Duplicate. No desktop sent.");
         return found;
     }
+    static LiveMonitor FindPortall() {return SelectPortall(LiveMonitors());}
     public static int WaitForPortall() { return WaitForPortall(null); }
     public static int WaitForPortall(System.Diagnostics.Process helper) {
-        Console.WriteLine("Waiting for Portall monitor. If needed, use Win+P > Extend.");
+        Console.WriteLine("Recherche du moniteur Portall via Win32 (PTL0001). Win+P > Etendre si necessaire.");
+        string last="";
         for(int i=0;i<60;i++) {
             if(helper!=null && helper.HasExited) {
                 uint code=unchecked((uint)helper.ExitCode);
@@ -76,13 +126,15 @@ public static class PortallDisplay {
                 if(code==0x800700B7)throw new InvalidOperationException("Portall helper: another software-device instance already exists. Close the other Portall session.");
                 throw new InvalidOperationException("Portall helper stopped: 0x"+code.ToString("X8"));
             }
-            var found=FindPortall();
+            var monitors=LiveMonitors();
+            var desc=new StringBuilder();
+            foreach(var m in monitors)desc.AppendLine("Ecran Windows: "+m.DeviceName+" "+m.Bounds+" "+m.Ids);
+            string snapshot=desc.ToString();
+            if(snapshot!=last){Console.Write(snapshot);last=snapshot;}
+            var found=SelectPortall(monitors);
             if(found!=null) {
-                var screens=Screen.AllScreens;
-                for(int j=0;j<screens.Length;j++)if(screens[j].DeviceName==found.DeviceName) {
-                    Console.WriteLine("Portall extended screen: "+found.DeviceName+" "+found.Bounds);
-                    return j;
-                }
+                Console.WriteLine("Portall extended screen: "+found.DeviceName+" "+found.Bounds);
+                return 0; // Extended mode reselects by monitor identity, never by ordinal.
             }
             Thread.Sleep(1000);
         }
@@ -108,6 +160,17 @@ public static class PortallDisplay {
     }
     public static void SelfTest() {
         if(!IsPortallMonitorId(@"MONITOR\PTL0001\ABC") || IsPortallMonitorId(@"MONITOR\DEL1234\ABC") || IsPortallMonitorId(null)) throw new Exception("Monitor identity test failed");
+        var physical=new LiveMonitor {DeviceName="DISPLAY1",Primary=true,Bounds=new Rectangle(0,0,1920,1080)};
+        var virtualMonitor=new LiveMonitor {DeviceName="DISPLAY9",Portall=true,Bounds=new Rectangle(1920,0,1024,640)};
+        var layout=new List<LiveMonitor>{physical,virtualMonitor};
+        if(SelectPortall(layout)!=virtualMonitor)throw new Exception("Independent monitor selection failed");
+        virtualMonitor.Bounds=new Rectangle(0,0,1024,640);
+        bool refused=false;
+        try{SelectPortall(layout);}catch(InvalidOperationException){refused=true;}
+        if(!refused)throw new Exception("Overlapping monitor was accepted");
+        layout.Remove(virtualMonitor);
+        if(SelectPortall(layout)!=null)throw new Exception("Physical fallback was accepted");
+        LiveMonitors(); // Verify native layout and callback ABI on CI.
         using (var b = new Bitmap(64,32)) {
             byte[] data = Encode(b,320,65);
             if(data[0]!=255 || data[1]!=216 || data[data.Length-1]!=217)
@@ -139,12 +202,18 @@ public static class PortallDisplay {
     }
     public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();
-        var screens = Screen.AllScreens;
-        if(screen<0 || screen>=screens.Length) throw new ArgumentException("Invalid screen index");
-        var selected = extend ? FindPortall() : screens[screen];
-        if(selected==null)throw new InvalidOperationException("Portall monitor is not independently active");
-        Rectangle bounds = selected.Bounds;
-        string selectedName=selected.DeviceName;
+        Rectangle bounds;
+        string selectedName;
+        if(extend) {
+            var selected=FindPortall();
+            if(selected==null)throw new InvalidOperationException("Portall monitor is not independently active");
+            bounds=selected.Bounds;selectedName=selected.DeviceName;
+        } else {
+            var screens=Screen.AllScreens;
+            if(screen<0||screen>=screens.Length)throw new ArgumentException("Invalid screen index");
+            bounds=screens[screen].Bounds;selectedName=screens[screen].DeviceName;
+        }
+        Console.WriteLine("Connexion au serveur Portall: "+host+":7251");
         string file=PairFile(host);
         if(forget && File.Exists(file)) File.Delete(file);
         byte[] saved=null;
@@ -207,6 +276,11 @@ public static class PortallDisplay {
                                 throw new InvalidOperationException("Portall monitor changed or disconnected; reconnect. No other screen will be captured.");
                         }
                         graphics.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
+                        if(extend) {
+                            var current=FindPortall();
+                            if(current==null||current.DeviceName!=selectedName||current.Bounds!=bounds)
+                                throw new InvalidOperationException("Portall changed during capture; frame discarded.");
+                        }
                         byte[] frame=Encode(bitmap,width,quality);
                         if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
                         int n=frame.Length;

@@ -39,3 +39,11 @@ The client now elevates only the installed helper through UAC. The helper
 returns its HRESULT to the client and releases the monitor when the worker
 exits. To diagnose actual device activation with the standalone diagnostics
 EXE, run that tool as administrator; it does not change Windows policies.
+
+Physical test confirmed an active independent PTL0001 (DISPLAY9) with
+administrator permissions. The headless GUI worker subsequently stalled
+waiting for a monitor. This revision polls fresh Win32 EnumDisplayMonitors
+and GetMonitorInfo instead of the WinForms Screen.AllScreens cache in
+extended mode. The selection rejects primary, ambiguous and overlapping
+sources, logs changing topology, and rechecks before and after each capture.
+Physical runtime validation of this candidate fix and video capture is pending.
