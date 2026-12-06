@@ -1,3 +1,8 @@
+## 4.72.25-beta.3 — The PC page is removed
+
+- The **Mon PC** tile and its page are gone, and the add-on no longer listens on TCP 7253. Portall Widgets in the Windows client replaces it: a board of widgets laid out on the PC and shown on the Portall screen.
+- Update the Windows client (PortallSetup) with this version: it no longer tries to reach the PC page.
+
 ## 4.72.25-beta.2 — The PC page (experimental)
 
 - A **Mon PC** tile beside **Écran secondaire** opens a page of the paired PC, drawn by the add-on so the panel's touch works on it: what plays (picture, title, application, previous / play-pause / next), a volume slider per application and for the whole PC (tap to set, drag to move, tap the icon to mute), and the PC's processor, graphics, memory, disk and network load with the two busiest programs. Tabs lead to Home and to the Windows desktop.

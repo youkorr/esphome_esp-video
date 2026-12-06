@@ -20,7 +20,6 @@ import time
 
 from secondary_display import MAX_BYTES
 import portall_audio
-import portall_pc
 from windows_discovery import lan_ipv4, route_ip
 
 PORT = 7251
@@ -163,8 +162,7 @@ def panel_dimensions(panel):
     return (height, width) if rotate in (90, 270) else (width, height)
 
 
-def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0), audio_gate=None,
-            pc_gate=None):
+def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0), audio_gate=None):
     mode = exact(conn, 5)
     demand = mode in (b"PD04P", b"PD04R")
     native = demand or mode in (b"PD03P", b"PD03R")
@@ -177,15 +175,11 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     if native:
         conn.sendall(struct.pack("!HH", *dimensions))
     ticket = audio_gate.begin() if demand and audio_gate is not None else None
-    # The PC page lives exactly as long as this PD04 session, viewed or not.
-    pc_ticket = pc_gate.begin() if demand and pc_gate is not None else None
     try:
         return receive_video(conn, bridge, demand, native)
     finally:
         if ticket is not None:
             audio_gate.end(ticket)
-        if pc_ticket is not None:
-            pc_gate.end(pc_ticket)
 
 
 def receive_video(conn, bridge, demand, native):
@@ -228,10 +222,6 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), au
                 if audio_gate is not None:
                     portall_audio.start(address, context, credential_file, audio_gate,
                                         audio_sink, exact, lan_ipv4, stop, log)
-                pc_gate = portall_pc.SessionGate()
-                bridge.pc = portall_pc.State()
-                portall_pc.start(address, context, credential_file, pc_gate,
-                                 bridge.pc, exact, lan_ipv4, stop, log)
                 log(f"Portall Display v2: TLS receiver at {address}:{PORT}; "
                     f"defaults {profile[0]} fps / {profile[1]} px / JPEG {profile[2]}")
                 while not stop.is_set():
@@ -246,8 +236,7 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), au
                             raw.settimeout(3)
                             with context.wrap_socket(raw, server_side=True) as conn:
                                 log(f"Portall Display: TLS connection from {peer[0]}")
-                                receive(conn, bridge, pairing, pin, credential_file, profile, dimensions, audio_gate,
-                                        pc_gate)
+                                receive(conn, bridge, pairing, pin, credential_file, profile, dimensions, audio_gate)
                         except (OSError, EOFError, ValueError):
                             pass
                         finally:
@@ -260,7 +249,6 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), au
             stop.set()
             bridge.pairing = None
             bridge.pairing_control = None
-            bridge.pc = None
 
     threading.Thread(target=serve, name="portall-display", daemon=True).start()
     return stop

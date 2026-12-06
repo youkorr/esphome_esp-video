@@ -1802,7 +1802,7 @@ the dashboard, where it is invisible while the keys go on working.
 ahead of the `pip install` as well as the `ADD`s, so a bump refetched
 everything — at the cost of the browser download on each update.
 `present_browser()` prints the Chromium version at startup and warns below 114,
-so this is never diagnosed by guesswork again. Currently **4.72.25-beta.2**.
+so this is never diagnosed by guesswork again. Currently **4.72.25-beta.3**.
 
 **CORRECTED in 4.29.5: the cost was every update, and a pin removes it.**
 Asked as *"verifie addon ... si il ya pas des elements qui freine la
@@ -13789,6 +13789,9 @@ build, so `nettest-pr.yaml` now compares nothing, and its
 
 ## The PC page, after the Corsair Xeneon Edge -- 4.72.25-beta.2
 
+**REMOVED in 4.72.25-beta.3** in favour of Portall Widgets (next section); what
+follows is history.
+
 **Asked as *"il manque un tres bon logiciel qui ressemble a Corsair mais en
 mieux"*, after the secondary display's picture and sound worked.** A draft at
 1280x800 was approved (*"ok ont test est ont ajustera"*) before any code.
@@ -13848,7 +13851,11 @@ placed by hand, shown on the Portall screen the way Wallpaper Engine shows a
 wallpaper there. The ask named Wallpaper Engine, which only works because the
 Portall screen is a real Windows monitor -- that was the clue to where it
 belongs. A two-picture draft was approved (*"ok fait le"*) before any code.
-The PC page stays; its helper is the widgets' source.
+The PC page went in 4.72.25-beta.3, asked as *"il reste dans addon l'ancien
+portall display"*: `portall_pc.py`, the 7253 listener, the Mon PC tile, `/pc`
+in `LAUNCHER_FULL_PAGES`, `tools/checkpcpage.py`, and in the Windows client
+`RunPc` and its `--pc` child. `PcCommandAllowed` and the helper stay; the
+widgets use both.
 
 **Where things live** (`windows/PortallVirtualDisplay/`):
 - `widgets/` -- `widgets.js` (types, formats, the Unraid and Proxmox
@@ -13867,13 +13874,13 @@ The PC page stays; its helper is the widgets' source.
 - `PcStatus.cpp` -- a `{"t":"scan"}` line once a minute (processor name from
   the registry, cores, threads, DXGI adapters sorted by VRAM, network
   adapters), and `disks` (every fixed drive, every 30 s), `temp`, `uptime` in
-  the status. The PC page relay drops scan lines.
+  the status.
 
 **The pages talk to the host only through `window.chrome.webview`.** Host to
 page: `layout`, `screen`, `status`/`scan`/`cover` verbatim from the helper,
 `servers`, `server` (with `raw`, the servers' JSON as it came), `saved`,
 `server-result`, `picked`. Page to host: `ready`, `save`, `cmd` (checked
-against the PC page's own `PcCommand` regex), `server-add`, `server-remove`,
+against `PortallDisplay.PcCommandAllowed`), `server-add`, `server-remove`,
 `pick-image`. Nothing is posted before a page says `ready`. Opening the
 editor with no layout saved saves the starter board: opening it IS opting in,
 and a board never appears on a Portall screen nobody asked to cover.
