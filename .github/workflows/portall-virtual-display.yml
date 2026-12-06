@@ -28,6 +28,26 @@ jobs:
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
           if (-not $msbuild) { throw 'MSBuild not found' }
+          # Match Microsoft's sample build: initialize the developer environment.
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+          if (-not $vs) { throw 'Visual C++ developer environment not found' }
+          Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          # NuGet WDK tools may not be on PATH even after MSBuild imports its props.
+          # Prefer the exact restored kit rather than an unrelated installed SDK.
+          $kit = Join-Path (Get-Location) 'packages\Microsoft.Windows.WDK.x64.10.0.28000.3231'
+          $roots = @($kit, (Join-Path (Get-Location) 'packages\Microsoft.Windows.SDK.CPP.x64.10.0.28000.3231'), (Join-Path (Get-Location) 'packages\Microsoft.Windows.SDK.CPP.10.0.28000.3231'))
+          $dirs = @()
+          foreach ($tool in @('stampinf.exe','tracewpp.exe','infverif.exe','inf2cat.exe')) {
+            $matches = @(foreach ($root in $roots) { Get-ChildItem -LiteralPath $root -Recurse -Filter $tool -File -ErrorAction SilentlyContinue })
+            $chosen = $matches | Where-Object { $_.DirectoryName -match '\\x64(\\|$)' } | Select-Object -First 1
+            if (-not $chosen) { $chosen = $matches | Where-Object { $_.DirectoryName -notmatch '\\arm64(\\|$)' } | Select-Object -First 1 }
+            if ($chosen) { $dirs += $chosen.DirectoryName; Write-Host "$tool : $($chosen.FullName)" }
+          }
+          $env:PATH = (($dirs | Select-Object -Unique) -join ';') + ';' + $env:PATH
+          if (-not (Get-Command stampinf.exe -ErrorAction SilentlyContinue)) {
+            throw 'stampinf.exe is absent from the restored WDK and developer PATH'
+          }
           & $msbuild .\PortallVirtualDisplay.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /p:RunCodeAnalysis=false /bl:driver.binlog
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build software-device lifetime helper
