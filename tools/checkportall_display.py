@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as folder:
     Image.new("RGB", (64, 32), "red").save(out, "JPEG")
     jpeg = out.getvalue()
     saved = None
-    for mode in ("reject", "pair", "reconnect", "native_reconnect", "native_pair", "badkey"):
+    for mode in ("reject", "pair", "reconnect", "native_reconnect", "native_pair", "demand_reconnect", "badkey"):
         raw_a, raw_b = socket.socketpair()
         errors = []
         def server():
@@ -68,15 +68,33 @@ with tempfile.TemporaryDirectory() as folder:
                     saved = pd.exact(conn, 32)
                     assert credential.read_bytes() == saved
             else:
-                conn.sendall((b"PD03R" if mode == "native_reconnect" else b"PD02R") + (saved if mode in ("reconnect", "native_reconnect") else bytes(32)))
-                assert pd.exact(conn, 1) == (b"\x01" if mode in ("reconnect", "native_reconnect") else b"\x00")
-            if mode in ("pair", "reconnect", "native_reconnect", "native_pair"):
+                conn.sendall((b"PD04R" if mode == "demand_reconnect" else b"PD03R" if mode == "native_reconnect" else b"PD02R") + (saved if mode in ("reconnect", "native_reconnect", "demand_reconnect") else bytes(32)))
+                assert pd.exact(conn, 1) == (b"\x01" if mode in ("reconnect", "native_reconnect", "demand_reconnect") else b"\x00")
+            if mode in ("pair", "reconnect", "native_reconnect", "native_pair", "demand_reconnect"):
                 assert pd.exact(conn, 4) == struct.pack("!BHB", 15, 1280, 65)
-                if mode.startswith("native_"):
+                if mode.startswith(("native_", "demand_")):
                     assert pd.exact(conn, 4) == struct.pack("!HH", 1280, 800)
+                if mode == "demand_reconnect":
+                    viewer = "b" * 32
+                    conn.sendall(bytes(4))
+                    assert pd.exact(conn, 1) == b"\x00"
+                    assert bridge.viewer(viewer, True)
+                    conn.sendall(bytes(4))
+                    assert pd.exact(conn, 1) == b"\x01"
                 conn.sendall(struct.pack("!I", len(jpeg)) + jpeg)
                 assert pd.exact(conn, 1) == b"\x01"
                 assert bridge.latest()[0] == jpeg
+                if mode == "demand_reconnect":
+                    assert bridge.viewer(viewer, False)
+                    conn.sendall(struct.pack("!I", len(jpeg)) + jpeg)
+                    assert pd.exact(conn, 1) == b"\x00"
+                    assert bridge.latest()[0] is None
+                    assert bridge.viewer(viewer, True)
+                    conn.sendall(bytes(4))
+                    assert pd.exact(conn, 1) == b"\x01"
+                    conn.sendall(struct.pack("!I", len(jpeg)) + jpeg)
+                    assert pd.exact(conn, 1) == b"\x01"
+                    assert bridge.latest()[0] == jpeg
             elif mode == "reject":
                 assert not credential.exists()
         thread.join(6)

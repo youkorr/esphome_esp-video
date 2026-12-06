@@ -395,12 +395,12 @@ public static class PortallDisplay {
                 tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
                 if(saved!=null) {
                     byte[] key=new byte[32];Buffer.BlockCopy(saved,32,key,0,32);
-                    Send(tls,Join(Encoding.ASCII.GetBytes(extend?"PD03R":"PD02R"),key));
+                    Send(tls,Join(Encoding.ASCII.GetBytes(extend?"PD04R":"PD02R"),key));
                     if(tls.ReadByte()!=1)throw new Exception("Pairing rejected; use -ForgetPairing");
                 } else {
                     byte[] nonce=new byte[32];
                     using(var rng=RandomNumberGenerator.Create())rng.GetBytes(nonce);
-                    Send(tls,Join(Encoding.ASCII.GetBytes(extend?"PD03P":"PD02P"),Hash(nonce)));
+                    Send(tls,Join(Encoding.ASCII.GetBytes(extend?"PD04P":"PD02P"),Hash(nonce)));
                     byte[] remote=Read(tls,32);Send(tls,nonce);
                     Console.WriteLine("Code: "+Sas(peerPin,nonce,remote));
                     Console.Write("Comparez avec l'ESP32-P4. Codes identiques ? (o/N): ");
@@ -430,10 +430,24 @@ public static class PortallDisplay {
                 tcp.ReceiveTimeout=6000;
                 Console.WriteLine("Connected. "+fps+" fps / "+width+" px / JPEG "+quality+". Ctrl+C to stop.");
                 var stats=System.Diagnostics.Stopwatch.StartNew();
+                bool allowed=!extend, paused=false;
                 int count=0; long bytes=0;
                 using(var bitmap=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb))
                 using(var graphics=Graphics.FromImage(bitmap)) {
                     while(true) {
+                        if(extend&&!allowed) {
+                            if(!paused){Console.WriteLine("En veille : ecran secondaire ferme, capture suspendue.");paused=true;}
+                            var current=FindPortall();
+                            if(current==null||current.DeviceName!=selectedName||current.Bounds!=bounds)
+                                throw new InvalidOperationException("Portall monitor changed during standby; reconnect.");
+                            Send(tls,new byte[4]);
+                            int demand=tls.ReadByte();
+                            if(demand!=0&&demand!=1)throw new IOException("Portall control disconnected");
+                            allowed=demand==1;
+                            if(!allowed){Thread.Sleep(500);continue;}
+                            Console.WriteLine("Ecran secondaire actif : reprise du flux video.");
+                            paused=false;stats.Restart();count=0;bytes=0;
+                        }
                         var timer=System.Diagnostics.Stopwatch.StartNew();
                         if(extend) {
                             var current=FindPortall();
@@ -453,7 +467,9 @@ public static class PortallDisplay {
                         byte[] header = new byte[]{(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n};
                         tls.Write(header,0,header.Length);
                         tls.Write(frame,0,frame.Length); tls.Flush();
-                        if(tls.ReadByte()!=1) throw new IOException("Frame rejected or disconnected");
+                        int ack=tls.ReadByte();
+                        if(ack!=1&&!(extend&&ack==0))throw new IOException("Frame rejected or disconnected");
+                        allowed=ack==1;
                         count++;bytes+=frame.Length;
                         if(stats.ElapsedMilliseconds>=5000) {
                             double sec=stats.Elapsed.TotalSeconds;

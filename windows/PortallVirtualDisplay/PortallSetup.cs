@@ -69,6 +69,7 @@ internal static class Setup {
         lt.InvokeMember("TargetPath",BindingFlags.SetProperty,null,link,new object[]{Path.Combine(Target,"PortallDisplay.exe")});
         lt.InvokeMember("WorkingDirectory",BindingFlags.SetProperty,null,link,new object[]{Target});
         lt.InvokeMember("Description",BindingFlags.SetProperty,null,link,new object[]{"Portall - ecran independant"});
+        lt.InvokeMember("IconLocation",BindingFlags.SetProperty,null,link,new object[]{Path.Combine(Target,"PortallDisplay.exe")+",0"});
         lt.InvokeMember("Save",BindingFlags.InvokeMethod,null,link,null);
     }
     static X509Certificate2 ValidatePayload() {

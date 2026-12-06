@@ -163,7 +163,8 @@ def panel_dimensions(panel):
 
 def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0)):
     mode = exact(conn, 5)
-    native = mode in (b"PD03P", b"PD03R")
+    demand = mode in (b"PD04P", b"PD04R")
+    native = demand or mode in (b"PD03P", b"PD03R")
     # Keep PD02 authentication, SAS, certificate and saved credentials intact.
     if native:
         mode = MAGIC + mode[-1:]
@@ -176,12 +177,15 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     while True:
         size = struct.unpack("!I", exact(conn, 4, 20 if first and native else 5))[0]
         first = False
+        if demand and size == 0:
+            conn.sendall(b"\x01" if bridge.viewer_active() else b"\x00")
+            continue
         if not 4 <= size <= MAX_BYTES:
             raise ValueError("invalid frame size")
         frame = exact(conn, size)
-        if not bridge.publish(frame):
+        if not bridge.publish(frame, require_viewer=demand):
             raise ValueError("invalid JPEG")
-        conn.sendall(b"\x01")
+        conn.sendall(b"\x01" if not demand or bridge.viewer_active() else b"\x00")
 
 
 def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), data_root="/data/portall-display"):

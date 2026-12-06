@@ -372,6 +372,15 @@ def logo_svg(value, dark):
     Inline because nothing here is fetched, and as a path rather than an image
     so it takes the colour it is given -- see _readable above.
     """
+    if str(value or "").strip().lower() == "portall-display":
+        return ('<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">'
+                '<rect x="2" y="2" width="60" height="60" rx="14" fill="#263879"/>'
+                '<rect x="9" y="13" width="34" height="25" rx="4" fill="#6d9cff"/>'
+                '<rect x="13" y="17" width="26" height="17" rx="2" fill="#edf5ff"/>'
+                '<path d="M26 38v7m-9 0h18" stroke="#edf5ff" stroke-width="3" stroke-linecap="round"/>'
+                '<rect x="34" y="29" width="22" height="23" rx="4" fill="#43d2d3" stroke="#263879" stroke-width="2"/>'
+                '<rect x="38" y="33" width="14" height="15" rx="2" fill="#edf5ff"/>'
+                '</svg>')
     entry = logos.LOGOS.get(str(value or "").strip().lower())
     if entry is None:
         return None

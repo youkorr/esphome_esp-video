@@ -13,25 +13,41 @@ internal sealed class PortallApp : Form {
     readonly CheckBox forget=new CheckBox {Text="Nouvel appairage",AutoSize=true};
     readonly TextBox log=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
     Process worker;
+    readonly NotifyIcon tray=new NotifyIcon();
+    readonly ToolStripMenuItem trayConnect=new ToolStripMenuItem("Connecter");
+    readonly ToolStripMenuItem trayDisconnect=new ToolStripMenuItem("Deconnecter");
     PortallApp() {
-        Text="Portall Display"; Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
+        Text="Portall Display"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
         var top=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(8)};
         top.Controls.Add(new Label {Text="Serveur Portall",AutoSize=true,Margin=new Padding(3,8,3,3)});
         top.Controls.Add(host);top.Controls.Add(connect);top.Controls.Add(stop);top.Controls.Add(settings);top.Controls.Add(forget);
         Controls.Add(log);Controls.Add(top);
         connect.Click+=(s,e)=>StartConnection();stop.Click+=(s,e)=>Disconnect();
         settings.Click+=(s,e)=>Process.Start(new ProcessStartInfo("ms-settings:display"){UseShellExecute=true});
-        FormClosing+=(s,e)=>Disconnect();
+        tray.Icon=Icon;tray.Text="Portall Display - deconnecte";tray.Visible=true;
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Ouvrir Portall Display",null,(s,e)=>RestoreWindow());
+        menu.Items.Add(trayConnect);menu.Items.Add(trayDisconnect);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Quitter",null,(s,e)=>Close());
+        tray.ContextMenuStrip=menu;trayDisconnect.Enabled=false;
+        trayConnect.Click+=(s,e)=>{RestoreWindow();StartConnection();};
+        trayDisconnect.Click+=(s,e)=>Disconnect();
+        tray.DoubleClick+=(s,e)=>RestoreWindow();
+        Resize+=(s,e)=>{if(WindowState==FormWindowState.Minimized){Hide();ShowInTaskbar=false;}};
+        FormClosing+=(s,e)=>{Disconnect();tray.Visible=false;tray.Dispose();menu.Dispose();};
         log.AppendText("Portall - bureau etendu uniquement. Aucun ecran physique ne sera capture.\r\n");
     }
+    void RestoreWindow(){ShowInTaskbar=true;Show();WindowState=FormWindowState.Normal;Activate();}
     void StartConnection() {
+        if(worker!=null)return;
         string h=host.Text.Trim();
         if(Uri.CheckHostName(h)==UriHostNameType.Unknown){MessageBox.Show("Adresse IP ou nom de serveur invalide.");return;}
         try {
             var p=new Process {StartInfo=new ProcessStartInfo(Application.ExecutablePath,"--worker "+h+(forget.Checked?" --forget":"")) {
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
             },EnableRaisingEvents=true};
-            worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;
+            worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;trayConnect.Enabled=false;trayDisconnect.Enabled=true;tray.Text="Portall Display - connexion";
             p.OutputDataReceived+=(s,e)=>Receive(p,e.Data);
             p.ErrorDataReceived+=(s,e)=>Receive(p,e.Data);
             p.Exited+=(s,e)=>{try{p.WaitForExit();}catch(InvalidOperationException){}if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{if(worker==p){log.AppendText("Connexion terminee.\r\n");Reset();}}));};
@@ -43,13 +59,16 @@ internal sealed class PortallApp : Form {
         BeginInvoke((Action)(()=>{
             if(worker!=p)return;
             log.AppendText(line+"\r\n");
+            if(line.StartsWith("En veille",StringComparison.Ordinal))tray.Text="Portall Display - en veille";
+            if(line.StartsWith("Ecran secondaire actif",StringComparison.Ordinal))tray.Text="Portall Display - actif";
             if(line.StartsWith("Code: ",StringComparison.Ordinal)) {
+                RestoreWindow();
                 bool ok=MessageBox.Show("Code : "+line.Substring(6)+"\r\n\r\nComparez avec votre ecran Portall. Les deux codes sont-ils identiques ?","Appairage Portall",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
                 try{if(!p.HasExited){p.StandardInput.WriteLine(ok?"o":"n");p.StandardInput.Flush();}}catch(IOException){}
             }
         }));
     }
-    void Reset(){var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;}
+    void Reset(){var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";}
     void Disconnect(){var p=worker;if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}Reset();}}
     [STAThread] static int Main(string[] args){
         if(args.Length==1&&args[0]=="--self-test"){PortallDisplay.SelfTest();return 0;}

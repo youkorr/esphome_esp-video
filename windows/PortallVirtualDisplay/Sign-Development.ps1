@@ -70,7 +70,7 @@ try {
     $setupDir = Join-Path $PSScriptRoot 'setup'
     New-Item -ItemType Directory -Path $setupDir | Out-Null
     $setup = Join-Path $setupDir 'PortallSetup.exe'
-    & $csc /nologo /target:winexe /platform:x64 /optimize+ "/out:$setup" /win32manifest:Setup.manifest /reference:System.dll /reference:System.Core.dll /reference:System.Security.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll @resources PortallSetup.cs SetupWizard.cs
+    & $csc /nologo /target:winexe /platform:x64 /optimize+ "/out:$setup" /win32manifest:Setup.manifest /win32icon:Portall.ico /reference:System.dll /reference:System.Core.dll /reference:System.Security.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll @resources PortallSetup.cs SetupWizard.cs
     if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
     & $signTool.FullName sign /fd SHA256 /s My /sha1 $thumb /v $setup
     if ($LASTEXITCODE -ne 0) { throw 'Setup signing failed' }

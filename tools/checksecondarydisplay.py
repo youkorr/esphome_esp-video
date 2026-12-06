@@ -56,6 +56,13 @@ assert bridge.latest() == (frame, 1, False)
 assert bridge.latest(1) == (None, 1, False)
 now[0] = 3
 assert bridge.latest() == (None, 1, True)
+assert not bridge.viewer_active()
+assert bridge.viewer("b" * 32, True) and bridge.viewer_active()
+assert bridge.viewer("c" * 32, False) and bridge.viewer_active()
+now[0] += sd.VIEW_TTL + .1
+assert not bridge.viewer_active()
+assert bridge.viewer("b" * 32, True) and bridge.viewer_active()
+assert bridge.viewer("b" * 32, False) and not bridge.viewer_active()
 
 def request(url, data=None, headers=None, code=200):
     try:
@@ -89,6 +96,8 @@ with sync_playwright() as pw:
     page.goto(page_url)
     request(frame_url, frame, headers, 204)
     page.locator("#frame").wait_for(state="visible", timeout=4000)
+    page.locator("#frame").click()
+    page.locator("#home").wait_for(state="visible")
     page.locator("#status").wait_for(state="visible", timeout=5000)
     page.locator("#home").click()
     assert page.url == on

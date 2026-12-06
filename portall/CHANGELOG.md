@@ -1,3 +1,9 @@
+## 4.72.22 — Portall Display standby and identity
+
+- Add PD04 viewer demand control: suspend capture and JPEG transmission when the selected secondary-display page is left or hidden; resume on return. A two-second viewer lease also handles lost page-close notifications. Keep the authenticated control link and virtual Windows monitor alive.
+- Add a dedicated dual-display icon for the dashboard tile, Windows application, setup and shortcut. Minimize to the Windows notification area, with restore/connect/disconnect/quit controls.
+- Preserve PD02/PD03 compatibility (older clients do not pause). Update both Windows and add-on to use PD04. No ESP32 firmware changes.
+
 ## 4.72.21 — Portall native panel geometry
 
 - PD03 extended-desktop clients receive authenticated panel width and height, accounting for rotation. Existing PD02 clients remain supported; update the new Windows extended client together with the add-on.

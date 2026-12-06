@@ -85,3 +85,10 @@ monitor if the exact mode cannot be confirmed. No server, driver or firmware
 changes in this client-only fix. The 125% DPI hypothesis requires real PC
 confirmation; the logged native mode and capture rectangle distinguish it
 from a Windows source-mode choice.
+
+4.72.22 (PD04): update add-on and Windows client together. The virtual monitor
+stays attached while the selected panel is away from its secondary-display
+page; capture and JPEG transport pause and automatically resume. Control
+heartbeats remain. The notification-area icon supports restore, connect,
+disconnect and quit. Dedicated multi-size ICO is built from original vector
+artwork. Existing driver and firmware sources are unchanged.

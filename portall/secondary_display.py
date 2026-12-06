@@ -20,6 +20,8 @@ import time
 PATH = "/secondary-display"
 FRAME = PATH + "/frame"
 PAIR = PATH + "/pair"
+VIEW = PATH + "/view"
+VIEW_TTL = 2.0
 MAX_BYTES = 2 * 1024 * 1024
 MAX_AGE = 2.0
 
@@ -96,6 +98,29 @@ class Bridge:
         self._frame = None
         self._sequence = 0
         self._received = 0.0
+        self._viewer = None
+        self._viewer_until = 0.0
+
+    def viewer(self, viewer_id, active):
+        if not isinstance(viewer_id, str) or not re.fullmatch(r"[a-f0-9]{32}", viewer_id):
+            return False
+        with self._lock:
+            if active:
+                self._viewer = viewer_id
+                self._viewer_until = self._clock() + VIEW_TTL
+            elif self._viewer == viewer_id:
+                self._viewer = None
+                self._viewer_until = 0.0
+                self._frame = None
+            return True
+
+    def viewer_active(self):
+        with self._lock:
+            if self._viewer is not None and self._clock() < self._viewer_until:
+                return True
+            self._viewer = None
+            self._frame = None
+            return False
 
     def authorized(self, value):
         try:
@@ -103,7 +128,7 @@ class Bridge:
         except (AttributeError, UnicodeError):
             return False
 
-    def publish(self, frame):
+    def publish(self, frame, require_viewer=False):
         if not isinstance(frame, bytes) or not 4 <= len(frame) <= MAX_BYTES:
             return False
         if not frame.startswith(b"\xff\xd8") or not frame.endswith(b"\xff\xd9"):
@@ -124,6 +149,10 @@ class Bridge:
         except (OSError, ValueError, Image.DecompressionBombError):
             return False
         with self._lock:
+            if require_viewer and (self._viewer is None or self._clock() >= self._viewer_until):
+                # Valid but obsolete frame already in flight; never store it.
+                self._frame = None
+                return True
             self._sequence += 1
             self._frame = frame
             self._received = self._clock()
@@ -163,13 +192,24 @@ document.getElementById('waiting').textContent='Waiting for the experimental vid
 document.getElementById('detail').textContent='Miracast and Windows + K are unavailable. Use the Portall Display client.';
 document.getElementById('home').textContent='Home';document.getElementById('compare').textContent='Compare this code with the PC';document.getElementById('confirm').textContent='Allow';document.getElementById('reject').textContent='Reject';}
 let seq=0, previous=null, alive=true, pending=null;
+const viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+let generation=0, timer=null;
+function leave(){
+ alive=false;generation++;clearTimeout(timer);clear();
+ fetch('/secondary-display/view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:viewer,active:false}),keepalive:true}).catch(()=>{});
+}
+function enter(){
+ if(alive)return;
+ alive=true;generation++;seq=0;poll();pairPoll();
+}
 const pairbox=document.getElementById('pairbox');
 async function pairPoll(){
  if(!alive)return;
+ const g=generation;
  try{const r=await fetch('/secondary-display/pair',{cache:'no-store',signal:AbortSignal.timeout(2000)});
- if(r.ok){const s=await r.json();pending=s.pending;document.getElementById('pairing').textContent=s.address||'';pairbox.hidden=!pending;document.getElementById('code').textContent=pending?pending.code:'';}}
+ if(r.ok){const s=await r.json();if(!alive||g!==generation)return;pending=s.pending;document.getElementById('pairing').textContent=s.address||'';pairbox.hidden=!pending;document.getElementById('code').textContent=pending?pending.code:'';}}
  catch(e){pending=null;pairbox.hidden=true;}
- if(alive)setTimeout(pairPoll,500);
+ if(alive&&g===generation)setTimeout(pairPoll,500);
 }
 async function decide(allow){if(!pending)return;const id=pending.id;pending=null;pairbox.hidden=true;try{await fetch('/secondary-display/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,allow})});}catch(e){}}
 document.getElementById('confirm').onclick=()=>decide(true);document.getElementById('reject').onclick=()=>decide(false);
@@ -180,27 +220,29 @@ function clear(){img.hidden=true;status.hidden=false;home.hidden=false;clearTime
 if(previous){URL.revokeObjectURL(previous);previous=null;}}
 async function poll(){
  if(!alive)return;
+ const g=generation;
  try{
-  const response=await fetch('/secondary-display/frame?after='+seq,{cache:'no-store',signal:AbortSignal.timeout(2000)});
-  if(!alive)return;
+  const response=await fetch('/secondary-display/frame?after='+seq+'&viewer='+viewer,{cache:'no-store',signal:AbortSignal.timeout(2000)});
+  if(!alive||g!==generation)return;
   if(response.headers.get('X-Frame-Stale')==='1'){clear();}
   else if(response.status===200){
    const next=URL.createObjectURL(await response.blob());
-   if(!alive){URL.revokeObjectURL(next);return;}
+   if(!alive||g!==generation){URL.revokeObjectURL(next);return;}
    const decoded=new Image();decoded.src=next;
    try{await decoded.decode();}catch(e){URL.revokeObjectURL(next);throw e;}
-   if(!alive){URL.revokeObjectURL(next);return;}
+   if(!alive||g!==generation){URL.revokeObjectURL(next);return;}
    if(img.hidden)home.hidden=true;
    img.src=next;img.hidden=false;status.hidden=true;
    if(previous)URL.revokeObjectURL(previous);
    previous=next;seq=Number(response.headers.get('X-Frame-Sequence'))||0;
   }else if(response.status!==204){clear();}
- }catch(e){clear();}
- if(alive)setTimeout(poll,34);
+ }catch(e){if(alive&&g===generation)clear();}
+ if(alive&&g===generation)timer=setTimeout(poll,34);
 }
-addEventListener('pagehide',()=>{alive=false;clear();});
-addEventListener('pageshow',e=>{if(e.persisted&&!alive){alive=true;seq=0;poll();pairPoll();}});
-poll();pairPoll();
+addEventListener('pagehide',leave);
+addEventListener('pageshow',()=>{if(!document.hidden)enter();});
+addEventListener('visibilitychange',()=>{if(document.hidden)leave();else enter();});
+if(document.hidden)alive=false;else{poll();pairPoll();}
 </script></body></html>""".encode("utf-8")
 
 
@@ -208,7 +250,7 @@ def handle(handler, bridge, post=False):
     """Called only for the two reserved paths on the loopback launcher."""
     from urllib.parse import parse_qs, urlsplit
     path = urlsplit(handler.path)
-    if path.path not in (PATH, FRAME, PAIR):
+    if path.path not in (PATH, FRAME, PAIR, VIEW):
         return False
     if bridge is None:
         handler.send_error(404)
@@ -218,6 +260,28 @@ def handle(handler, bridge, post=False):
             or handler.headers.get("Origin") not in (None, "http://" + expected)
             or handler.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
         handler.send_error(403)
+        return True
+    if path.path == VIEW:
+        if (not post or path.query or handler.headers.get("Origin") != "http://" + expected
+                or handler.headers.get_content_type() != "application/json"
+                or handler.headers.get("Transfer-Encoding")
+                or len(handler.headers.get_all("Content-Length", [])) != 1):
+            handler.send_error(403)
+            return True
+        try:
+            size = int(handler.headers.get("Content-Length", "0"))
+            if not 0 < size <= 256:
+                raise ValueError
+            handler.connection.settimeout(2)
+            payload = json.loads(handler.rfile.read(size))
+            if (not isinstance(payload, dict) or payload.get("active") is not False
+                    or not bridge.viewer(payload.get("id"), False)):
+                raise ValueError
+        except (OSError, ValueError):
+            handler.send_error(400)
+            return True
+        handler.send_response(204)
+        handler.end_headers()
         return True
     if path.path == PAIR:
         control = bridge.pairing_control
@@ -288,7 +352,10 @@ def handle(handler, bridge, post=False):
                         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
     else:
         try:
-            after = int((parse_qs(path.query).get("after") or ["0"])[0])
+            query = parse_qs(path.query)
+            after = int((query.get("after") or ["0"])[0])
+            if "viewer" in query and not bridge.viewer(query["viewer"][0], True):
+                raise ValueError
         except ValueError:
             handler.send_error(400)
             return True

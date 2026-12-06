@@ -3259,3 +3259,14 @@ The client tests the requested Windows mode and applies it only to PTL0001;
 if not supported it keeps the existing resolution and aspect ratio. The
 secondary display occupies the whole panel without the browser navigation
 strip. Tap the image to temporarily reveal Home. PD02 clients still work.
+
+### Automatic standby (4.72.22)
+
+With the matching Windows client, leaving or hiding the secondary-display
+page stops JPEG capture and transport, while retaining the authenticated TLS
+control link and independent Windows monitor. Page-close notification and a
+two-second viewer lease prevent indefinite streaming when the page is absent.
+Returning to the tile resumes streaming without a new pairing or UAC prompt.
+The Windows client can minimize into the notification area; use its icon to
+restore or disconnect. Disconnect removes the virtual monitor as before.
+Older PD02/PD03 clients do not implement automatic standby.

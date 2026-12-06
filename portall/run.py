@@ -976,7 +976,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
             locale = _SCREENS.get(str(screens[0]).lower(), {}).get("locale") or config.get("locale")
             french = str(locale or "").lower().startswith("fr")
             links.append({"name": "Écran secondaire" if french else "Secondary display",
-                          "url": launcher.display_bridge.PATH, "icon": "bureau"})
+                          "url": launcher.display_bridge.PATH, "icon": "portall-display"})
     if not links:
         return None
     if launcher is None:
