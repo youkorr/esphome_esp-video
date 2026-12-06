@@ -1,5 +1,5 @@
 name: Portall
-version: "4.72.17"
+version: "4.72.18"
 # Home Assistant identifies an add-on by its slug, so this one moving from
 # usb_display_panel to portall makes the Supervisor see a NEW add-on: options
 # are not carried over and /data starts empty, which means the browser
@@ -184,6 +184,7 @@ options:
     panel: ""
     name: Portall
     windows_discovery_test: false
+    portall_display: false
   links:
     - name: Home Assistant
       # From inside an add-on this is the name Home Assistant answers to. Use
@@ -502,6 +503,7 @@ schema:
     panel: str
     name: str
     windows_discovery_test: bool?
+    portall_display: bool?
   links:
     - name: str
       url: str

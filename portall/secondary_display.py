@@ -32,7 +32,8 @@ def normalized_options(value):
     return {"enabled": value.get("enabled") is True,
             "panel": str(value.get("panel") or "").strip(),
             "name": str(value.get("name") or "Portall").strip()[:64] or "Portall",
-            "windows_discovery_test": value.get("windows_discovery_test") is True}
+            "windows_discovery_test": value.get("windows_discovery_test") is True,
+            "portall_display": value.get("portall_display") is True}
 
 
 def migrate_options(options):
@@ -76,6 +77,7 @@ class Bridge:
             raise ValueError("Invalid secondary-display token")
         self._token = token.encode("ascii")
         self.name = name
+        self.pairing = None
         self._clock = clock
         self._lock = threading.Lock()
         self._frame = None
@@ -138,14 +140,14 @@ small{max-width:38em;color:#cbd5e1}
 <img id="frame" hidden alt=""><section id="status"><h1 id="heading">Écran secondaire</h1>
 <p id="receiver">PORTALL_RECEIVER_NAME</p>
 <p id="waiting">En attente du pont vidéo expérimental</p>
-<small id="detail">Miracast et la découverte Windows + K ne sont pas encore implémentés.
-Un récepteur externe doit fournir les images JPEG.</small></section>
+<small id="detail">Miracast et Windows + K ne sont pas disponibles. Utilisez le client Portall Display.</small>
+<p id="pairing">PORTALL_PAIRING_TEXT</p></section>
 <a href="/" id="home">Accueil</a>
 <script>
 const fr=(navigator.language||'').toLowerCase().startsWith('fr');
 if(!fr){document.getElementById('heading').textContent='Secondary display';
 document.getElementById('waiting').textContent='Waiting for the experimental video bridge';
-document.getElementById('detail').textContent='Miracast and Windows + K discovery are not implemented yet. An external receiver must supply JPEG frames.';
+document.getElementById('detail').textContent='Miracast and Windows + K are unavailable. Use the Portall Display client.';
 document.getElementById('home').textContent='Home';}
 let seq=0, previous=null, alive=true;
 const img=document.getElementById('frame'), status=document.getElementById('status');
@@ -222,9 +224,13 @@ def handle(handler, bridge, post=False):
                 handler.end_headers()
         return True
     if path.path == PATH:
-        handler._reply(PAGE.replace(b"PORTALL_RECEIVER_NAME", html.escape(bridge.name).encode("utf-8")), "text/html; charset=utf-8",
+        pairing = bridge.pairing
+        label = f"{pairing[0]}:7251 | {pairing[1]}" if pairing else ""
+        page = PAGE.replace(b"PORTALL_RECEIVER_NAME", html.escape(bridge.name).encode("utf-8"))
+        page = page.replace(b"PORTALL_PAIRING_TEXT", html.escape(label).encode("utf-8"))
+        handler._reply(page, "text/html; charset=utf-8",
                        {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
-                        "X-Content-Type-Options": "nosniff"})
+                        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
     else:
         try:
             after = int((parse_qs(path.query).get("after") or ["0"])[0])

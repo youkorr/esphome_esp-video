@@ -3178,6 +3178,7 @@ secondary_display:
   panel: salon
   name: Portall
   windows_discovery_test: false
+  portall_display: true
 ```
 
 Select one enabled screen by its name in My screens. It must open the ordinary
@@ -3202,6 +3203,23 @@ with untrusted processes. The previous manual token is discarded on upgrade.
 Only the latest frame is retained and expires after two seconds; the maximum
 frame size is 2 MiB and 1920x1080 pixels, including portrait equivalents.
 The JPEG bridge itself adds no LAN listener.
+
+### Portall Display (Windows client)
+
+Enable `portall_display` and restart the add-on. Disable the old
+`windows_discovery_test` unless diagnosing Miracast. Open Secondary display
+on the selected ESP32-P4 after the TLS receiver startup log. The page shows
+its address and a temporary pairing code. Download the Windows client from
+https://github.com/youkorr/esphome_esp-video/blob/main/tools/PortallDisplay.ps1
+and run it in Windows PowerShell: `powershell -NoProfile -File .\PortallDisplay.ps1`.
+Enter the add-on IP and the pairing code shown on the panel. Use Ctrl+C to
+stop. `-ListScreens` lists existing monitors; `-Screen 1` selects another
+existing monitor, `-Fps 15` and `-Width 1280` are defaults. TCP 7251 is bound
+only to the private IPv4 interface used for the panel. The client pins the
+TLS certificate and authenticates before sending any image. Keep the code
+private; it changes on restart. Do not forward the port to the Internet.
+This mirrors an existing desktop; a signed Windows virtual-display driver
+is still needed to create an additional desktop. No Win+K or firmware changes.
 
 For a Windows network diagnostic, enable `windows_discovery_test` and restart
 Portall. The add-on advertises the MS-MICE DNS-SD service `_display._tcp.local`

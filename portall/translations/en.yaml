@@ -150,6 +150,9 @@ configuration:
       name:
         name: Display name
         description: Portall by default. Shown on the waiting page and used by the network diagnostic.
+      portall_display:
+        name: Enable Portall Display (PC)
+        description: Encrypted video from the Windows client. Pairing code on the associated screen. Existing-display mirroring only for now.
       windows_discovery_test:
         name: Windows discovery test (no video)
         description: Off by default. Local-network mDNS announcement and TCP 7250 diagnostic only. Win + K connection is not implemented yet.

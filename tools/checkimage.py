@@ -51,7 +51,7 @@ print(f"Image for {machine}, version {open(os.path.join(APP, 'BUNDLE')).read().s
 print("The add-on's own code:")
 for module in ("ha_send", "udisp_send", "run", "launcher", "logos", "files",
                "homekit", "voice", "voicelinks", "alerts", "notices",
-               "morning", "signin", "windows_discovery"):
+               "morning", "signin", "windows_discovery", "portall_display"):
     try:
         __import__(module)
         need(True, f"{module}.py imports")
@@ -67,7 +67,7 @@ for tool, why in (("pulseaudio", "the page's sound"),
                   ("websockify", "signing in from a telephone"),
                   ("xdotool", "signing in from a telephone")):
     need(shutil.which(tool) is not None, f"{tool} ({why})")
-for module in ("numpy", "PIL", "pyhap", "zeroconf"):
+for module in ("numpy", "PIL", "pyhap", "zeroconf", "cryptography"):
     try:
         __import__(module)
         need(True, f"Python {module}")

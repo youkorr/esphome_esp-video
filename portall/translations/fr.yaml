@@ -153,6 +153,9 @@ configuration:
       name:
         name: Nom de diffusion
         description: Portall par défaut. Nom affiché sur la page et utilisé par le diagnostic réseau.
+      portall_display:
+        name: Activer Portall Display (PC)
+        description: Réception vidéo chiffrée depuis le client Windows. Code d’appairage affiché sur l’écran associé. Duplication uniquement pour le moment.
       windows_discovery_test:
         name: Test de découverte Windows (sans vidéo)
         description: Désactivé par défaut. Annonce mDNS et test TCP 7250 sur le réseau local uniquement. Ne permet pas encore la connexion Win + K.

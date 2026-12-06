@@ -1,3 +1,9 @@
+## 4.72.18 — Portall Display v1
+
+- Add an optional private-LAN TLS receiver on TCP 7251 and a Windows PowerShell client for mirroring an existing display. The on-screen pairing code pins the certificate and authenticates the client; no manual token in Supervisor settings.
+- Reuse the selected panel’s existing JPEG bridge; no firmware changes. No Win+K, virtual monitor driver, audio or touch forwarding yet.
+- Add TLS/JPEG regression and Windows client compilation/encoding checks.
+
 ## 4.72.17 — Windows discovery network diagnostic
 
 - Add an explicit opt-in MS-MICE diagnostic: advertise `_display._tcp.local`, listen on TCP 7250 on the private IPv4 interface used by the selected panel, and log bounded MS-MICE messages without initiating RTSP or receiving media.
