@@ -565,6 +565,14 @@ JS = """<script>
       loading = false; open.disabled = false; open.removeAttribute('aria-busy');
     }
   });
+  // The native close event is queued; finish cancellation before another
+  // touch can reopen the dialog and before callers observe it as closed.
+  function closeAppearance() {
+    if (!dialog.open) return;
+    dialog.close();
+    closePickers(); initial = {}; draft = {};
+    (previousFocus && previousFocus.isConnected ? previousFocus : open).focus();
+  }
   dialog.addEventListener('click', event => { if (!event.target.closest('.appearance-picker')) closePickers(); });
   dialog.addEventListener('keydown', event => {
     event.stopPropagation();
@@ -572,15 +580,11 @@ JS = """<script>
       const picker = pickers.find(item => !item.list.hidden);
       event.preventDefault();
       if (picker) { picker.close(); picker.toggle.focus(); }
-      else if (!saving) dialog.close();
+      else if (!saving) closeAppearance();
     }
   });
-  dialog.addEventListener('cancel', event => { event.preventDefault(); if (!saving) dialog.close(); });
-  dialog.addEventListener('close', () => {
-    closePickers(); initial = {}; draft = {};
-    (previousFocus && previousFocus.isConnected ? previousFocus : open).focus();
-  });
-  ['appearance-cancel', 'appearance-close'].forEach(id => document.getElementById(id).addEventListener('click', () => { if (!saving) dialog.close(); }));
+  dialog.addEventListener('cancel', event => { event.preventDefault(); if (!saving) closeAppearance(); });
+  ['appearance-cancel', 'appearance-close'].forEach(id => document.getElementById(id).addEventListener('click', () => { if (!saving) closeAppearance(); }));
   async function save(payload) {
     if (saving) return;
     saving = true; error.hidden = true; closePickers(); form.setAttribute('aria-busy', 'true');
@@ -603,7 +607,7 @@ JS = """<script>
     event.preventDefault();
     const changes = {};
     fields.forEach(field => { if (draft[field.key] !== initial[field.key]) changes[field.key] = draft[field.key]; });
-    if (Object.keys(changes).length) save(changes); else dialog.close();
+    if (Object.keys(changes).length) save(changes); else closeAppearance();
   });
   document.getElementById('appearance-reset').addEventListener('click', () => save({reset: true}));
   document.getElementById('appearance-previous').addEventListener('click', () => save({restore_previous: true}));
