@@ -1,6 +1,8 @@
 """Secondary display: optional routing, private frame ingestion and browser view."""
 import io
+import json
 import pathlib
+import tempfile
 import sys
 import urllib.error
 import urllib.request
@@ -9,6 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "portall"))
 
 from PIL import Image
 import launcher
+import run
 import secondary_display as sd
 from playwright.sync_api import sync_playwright
 
@@ -85,4 +88,59 @@ with sync_playwright() as pw:
     page.locator("#home").click()
     assert page.url == on
     browser.close()
-print("Secondary display bridge: passed")
+# Exercise actual startup with two screens sharing the normal home, not just
+# a hand-constructed receiver page. Check saved Prism choices and privacy.
+with tempfile.TemporaryDirectory() as folder:
+    run.AVATAR_DIR = str(pathlib.Path(folder) / "avatar")
+    run.WALLPAPER_DIR = str(pathlib.Path(folder) / "wallpaper")
+    ordinary = [{"name": "Video", "url": "https://example.com", "icon": "tv"}]
+    shared_config = {"links": ordinary, "locale": "fr-FR", "launcher_layout": "prism",
+                     "launcher_clock": False, "secondary_display": config}
+    panels = [{"name": "salon", "url": "launcher", "host": "127.0.0.2"},
+              {"name": "other", "url": "launcher", "host": "127.0.0.3",
+               "assistant_home": True}]
+    shared_file = pathlib.Path(run.appearance_file("") + ".prism.json")
+    shared_file.parent.mkdir(parents=True)
+    state = launcher.prism_ui.defaults(ordinary)
+    state["palette"] = "daylight"
+    state["tiles"][0]["home"] = True
+    shared_file.write_text(json.dumps(state))
+    run._config = shared_config
+    run._SCREENS.update({p["name"]: p for p in panels})
+    assert run.secondary_target(shared_config, panels) == "salon"
+    assert run.secondary_target(shared_config, [{**panels[0], "enabled": False}]) is None
+    assert run.secondary_target(shared_config, [{**panels[0], "url": "http://example.com"}]) is None
+    assert run.secondary_target(shared_config, [{**panels[0], "kiosk_mode": True}]) is None
+    shared, individual = run.start_launchers(shared_config, panels)
+    assert shared and "salon" in individual and "other" not in individual
+    assert individual["salon"][0] != shared
+    assert "_secondary_auto" in individual["salon"][1]
+    run.route_to_launcher(panels, shared, individual)
+    chosen, other = panels
+    assert chosen["url"] != other["url"]
+    assert chosen.get("assistant") is None
+    assert other["assistant"] == shared.rstrip("/")
+    assert chosen["launcher_links"] == ordinary
+    assert shared_config["links"] == ordinary and "launchers" not in shared_config
+    request(other["url"].rstrip("/") + sd.PATH, code=404)
+    request(other["url"].rstrip("/") + sd.FRAME, code=404)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page(locale="fr-FR", viewport={"width": 1024, "height": 600})
+        page.goto(chosen["url"])
+        assert page.locator('a.tile[href="https://example.com"]').is_visible()
+        assert not page.locator('a.tile[href="/secondary-display"]').is_visible()
+        page.locator('[data-crystal-nav="apps"]').click()
+        tile = page.locator('a.tile[href="/secondary-display"]')
+        tile.wait_for(state="visible")
+        assert "Écran secondaire" in tile.inner_text()
+        tile.click()
+        page.locator("#heading").wait_for(state="visible")
+        assert page.url.endswith(sd.PATH)
+        page.locator("#home").click()
+        page.goto(other["url"])
+        page.locator('[data-crystal-nav="apps"]').click()
+        assert page.locator('a.tile[href="/secondary-display"]').count() == 0
+        browser.close()
+    assert json.loads(shared_file.read_text()) == state
+print("Secondary display bridge and automatic shared-launcher routing: passed")

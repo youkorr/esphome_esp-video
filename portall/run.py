@@ -973,7 +973,8 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
             if target in [str(s).strip().casefold() for s in screens] and bridge is None:
                 say("Secondary display: requires a launcher used only by the selected panel")
         if bridge is not None:
-            french = str(config.get("locale") or "").lower().startswith("fr")
+            locale = _SCREENS.get(str(screens[0]).lower(), {}).get("locale") or config.get("locale")
+            french = str(locale or "").lower().startswith("fr")
             links.append({"name": "Écran secondaire" if french else "Secondary display",
                           "url": launcher.display_bridge.PATH, "icon": "bureau"})
     if not links:
@@ -1110,6 +1111,63 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
     return where
 
 
+def secondary_target(config, panels):
+    """Select exactly one active, ordinary Portall screen; never guess."""
+    if launcher is None:
+        return None
+    sd = launcher.display_bridge.normalized_options(config.get("secondary_display"))
+    if not sd["enabled"]:
+        return None
+    matches = [p for p in panels if screen_key(p).casefold() == sd["panel"].casefold()
+               and sd["panel"]]
+    if len(matches) != 1:
+        say("Secondary display: select the exact name of one screen in My screens; "
+            "available names: " + ", ".join(screen_key(p) for p in panels))
+        return None
+    panel = matches[0]
+    if (not in_use(panel) or kiosk_enabled(panel)
+            or str(panel.get("url") or "").strip().lower() != LAUNCHER_KEYWORD):
+        say(f"[{screen_key(panel)}] Secondary display: the screen must be enabled "
+            "and open the normal Portall home (url: launcher), not kiosk or a direct URL.")
+        return None
+    return screen_key(panel)
+
+
+def seed_secondary_appearance(label):
+    """On the first automatic split, inherit the existing shared visual state.
+
+    Separate paths thereafter avoid two independent HTTP servers writing the
+    same Prism composition or avatar file. Never overwrite an existing choice.
+    The actual shared settings remain managed by the Supervisor's shared form.
+    """
+    shared, private = appearance_file(""), appearance_file(label)
+    shared_avatar, private_avatar = avatar_file(""), avatar_file(label)
+    pairs = [(shared + suffix, private + suffix)
+             for suffix in ("", ".avatar", ".prism-avatar", ".prism.json")]
+    pairs += [(shared_avatar, private_avatar),
+              (shared_avatar.replace(AVATAR_DIR, WALLPAPER_DIR),
+               private_avatar.replace(AVATAR_DIR, WALLPAPER_DIR))]
+    for source, dest in pairs:
+        created = False
+        try:
+            with open(source, "rb") as src:
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with open(dest, "xb") as dst:
+                    created = True
+                    shutil.copyfileobj(src, dst)
+        except FileNotFoundError:
+            pass
+        except FileExistsError:
+            pass
+        except OSError:
+            if created:
+                try:
+                    os.unlink(dest)
+                except OSError:
+                    pass
+            say("Secondary display: could not inherit one saved appearance file")
+
+
 def start_launchers(config, panels):
     """The house's launcher, and one of its own for each panel that has one.
 
@@ -1118,6 +1176,9 @@ def start_launchers(config, panels):
     Only panels whose url is "launcher" are served; an entry for a panel that
     shows a page of its own is said, not silently ignored.
     """
+    target = secondary_target(config, panels)
+    if target is None:
+        config = {**config, "secondary_display": {"enabled": False}}
     entries = own_launchers(config, panels)
     house = config.get("links") or []
     own = {}
@@ -1155,8 +1216,24 @@ def start_launchers(config, panels):
             on_house.append(screen_key(panel))
         else:
             own[name.lower()] = (where, entry)
+    # A shared home is ordinary Portall configuration. Give the selected
+    # screen an isolated copy at runtime, without requiring the user to
+    # duplicate links or add a launchers: entry. Other panels never see the
+    # receiver route. Existing individually configured homes are untouched.
+    if target is not None and len(on_house) > 1 and target in on_house:
+        selected = next(p for p in panels if screen_key(p) == target)
+        name = str(selected.get("name") or "").strip()
+        label = f" [Secondary display: {name}]"
+        seed_secondary_appearance(label)
+        address = start_launcher(config, port=launcher.ANY_PORT,
+                                 label=label, screens=(target,))
+        if address is not None:
+            own[name.lower()] = (address, {"links": list(house),
+                                           "_secondary_auto": True})
+            on_house.remove(target)
+            say(f"[{name}] Secondary display: isolated automatically; shared links retained")
     shared = (start_launcher(config, screens=tuple(on_house))
-              if wants_house else None)
+              if wants_house and on_house else None)
     return shared, own
 
 
@@ -2565,7 +2642,8 @@ def route_to_launcher(panels, where, own=None):
     # than one, the household may explicitly select exactly one panel.
     shared = [p for p in panels
               if str(p.get("url", "")).strip().lower() == LAUNCHER_KEYWORD
-              and str(p.get("name", "")).strip().lower() not in own]
+              and (str(p.get("name", "")).strip().lower() not in own
+                   or own[str(p.get("name", "")).strip().lower()][1].get("_secondary_auto"))]
     selected = [p for p in shared if truthy(p.get("assistant_home", False))]
     shared_assistant = (selected[0] if len(selected) == 1 else
                         shared[0] if len(shared) == 1 else None)
@@ -2620,7 +2698,8 @@ def route_to_launcher(panels, where, own=None):
         base = address if address is not None else where
         if (base and not kiosk_enabled(panel)
                 and truthy(panel.get("assistant_home", True))
-                and (address is not None or panel is shared_assistant)):
+                and ((address is not None and not (entry or {}).get("_secondary_auto"))
+                     or panel is shared_assistant)):
             panel["assistant"] = base.split("?")[0].rstrip("/")
         if minutes > 0 and base:
             panel["saver"] = base.split("?")[0].rstrip("/") + "/saver"
@@ -2628,7 +2707,10 @@ def route_to_launcher(panels, where, own=None):
         if address is not None:
             panel["url"] = address
             panel["launcher_links"] = list(mine)
-            say(f"[{name}] launcher: its own, {len(mine)} link(s)")
+            if (entry or {}).get("_secondary_auto"):
+                say(f"[{name}] launcher: automatic private view of the shared home, {len(mine)} link(s)")
+            else:
+                say(f"[{name}] launcher: its own, {len(mine)} link(s)")
         else:
             panel["url"] = where
             # Said on every panel sharing the house's launcher, because that
