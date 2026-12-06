@@ -82,6 +82,13 @@ jobs:
           name: PortallVirtualDisplay-x64-UNSIGNED
           path: windows/PortallVirtualDisplay/package/
           if-no-files-found: error
+      - name: Sign development package and verify signatures
+        run: .\Sign-Development.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PortallVirtualDisplay-x64-TEST-SIGNED
+          path: windows/PortallVirtualDisplay/package-test-signed/
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

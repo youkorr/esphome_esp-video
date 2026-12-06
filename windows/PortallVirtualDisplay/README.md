@@ -17,17 +17,43 @@ first integration remains the interactive user's GDI desktop capture.
 Whether that capture works on this indirect monitor must be tested on a real
 Windows system; direct GPU frame export is not implemented.
 
-The separate CI builds the driver and monitor lifetime helper. The artifact
-is for development and signing, **not an installable signed release**.
-No Windows signing policy or Secure Boot settings are changed by Portall.
-Driver signing and hardware/runtime validation are outstanding.
+The separate CI produces an unsigned artifact and a TEST-SIGNED artifact.
+The latter uses a fresh, 30-day, non-exportable development key on the CI
+runner. The catalog is signed and INF/DLL membership is verified; the
+client script and helper are signed too. Only the public certificate is
+published. This is NOT a Microsoft-certified release.
 
-## After a properly signed package is available
+## Development installation (dedicated test PC/VM only)
 
-On Windows 11 x64, install the trusted signed INF package with an elevated
-PnPUtil invocation: pnputil /add-driver PortallVirtualDisplay.inf /install.
-Do not install an unsigned or untrusted artifact. PortallMonitor.exe must
-be next to PortallDisplay.ps1 (or pass -DriverHelper with its location).
+Download the TEST-SIGNED artifact from the successful GitHub Actions run.
+Copy the certificate SHA256 independently from that run's summary (not from
+the ZIP). Extract the archive. Review the installer source, then open
+Windows PowerShell as administrator under your own user account, enter the
+extracted directory and run:
+
+```powershell
+.\Install-Portall.ps1 -ExpectedCertificateSha256 <64_HEX_FROM_CI_SUMMARY>
+```
+
+Replace the placeholder with the actual SHA256. The script checks the exact
+certificate and CMS signature before asking for explicit consent to add
+the test certificate to the machine Root and TrustedPublisher stores.
+This changes machine-wide certificate trust, so use a dedicated test
+environment. The script verifies the catalog and signed client/helper,
+then stages the package using PnPUtil and copies the two client files to
+your home directory. If staging fails, it removes any trust entries it
+added. No execution policy, Secure Boot, HVCI, BCD or driver enforcement
+settings are changed. If Windows policy rejects the package or refuses
+to load the device, STOP; a Microsoft-signed release or an appropriately
+configured dedicated driver-testing environment is needed.
+
+After a successful test, close the client, uninstall the specific Portall
+OEM driver package using PnPUtil (identify the correct oemNN.inf with
+pnputil /enum-drivers), then remove ONLY the matching test certificate from
+Cert:\LocalMachine\Root and Cert:\LocalMachine\TrustedPublisher using its
+reported thumbprint. Never remove unrelated trust entries.
+Hardware/runtime validation and production signing are still outstanding.
+PortallMonitor.exe must be next to PortallDisplay.ps1 (or pass -DriverHelper).
 
 From the interactive desktop run:
 powershell -NoProfile -File .\PortallDisplay.ps1 -Server 192.168.1.30 -Extend
