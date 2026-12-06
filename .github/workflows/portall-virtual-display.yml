@@ -26,11 +26,12 @@ jobs:
       - name: Build unsigned UMDF driver
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-          if (-not $msbuild) { throw 'MSBuild not found' }
           # Match Microsoft's sample build: initialize the developer environment.
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
           if (-not $vs) { throw 'Visual C++ developer environment not found' }
+          $msbuild = Join-Path $vs 'MSBuild\Current\Bin\amd64\MSBuild.exe'
+          if (-not (Test-Path -LiteralPath $msbuild)) { throw 'Native x64 MSBuild not found' }
+          Write-Host "Native MSBuild: $msbuild"
           Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           # NuGet WDK tools may not be on PATH even after MSBuild imports its props.
@@ -44,11 +45,17 @@ jobs:
             if (-not $chosen) { $chosen = $matches | Where-Object { $_.DirectoryName -notmatch '\\arm64(\\|$)' } | Select-Object -First 1 }
             if ($chosen) { $dirs += $chosen.DirectoryName; Write-Host "$tool : $($chosen.FullName)" }
           }
+          # Include native DLL directories (InfVerif and PREfast) as well.
+          foreach ($dll in @('InfVerif.dll','WindowsPrefast.dll','drivers.dll')) {
+            $matches = @(Get-ChildItem -LiteralPath $kit -Recurse -Filter $dll -File -ErrorAction SilentlyContinue)
+            $native = $matches | Where-Object { $_.DirectoryName -match '\\x64(\\|$)' } | Select-Object -First 1
+            if ($native) { $dirs += $native.DirectoryName; Write-Host "$dll : $($native.FullName)" }
+          }
           $env:PATH = (($dirs | Select-Object -Unique) -join ';') + ';' + $env:PATH
           if (-not (Get-Command stampinf.exe -ErrorAction SilentlyContinue)) {
             throw 'stampinf.exe is absent from the restored WDK and developer PATH'
           }
-          & $msbuild .\PortallVirtualDisplay.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /p:RunCodeAnalysis=false /bl:driver.binlog
+          & $msbuild .\PortallVirtualDisplay.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 /p:PreferredToolArchitecture=x64 /p:SignMode=Off /p:RunCodeAnalysis=false /bl:driver.binlog
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build software-device lifetime helper
         run: |
