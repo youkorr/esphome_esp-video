@@ -3179,10 +3179,15 @@ secondary_display:
   name: Portall
 ```
 
-Select one active panel using a dedicated launcher. If several active panels
-share the house launcher, configure an individual launcher with its own links
-for the selected panel. Restart Portall. In Prism, add the tile from
-Applications to Home if desired. Classic and Dashboard show it as a link.
+Select one enabled screen by its name in My screens. It must open the ordinary
+Portall home (url: launcher); a direct URL or kiosk is not a Portall app menu.
+If the home is shared, Portall automatically isolates the selected screen at
+runtime while retaining its links and initially copying the saved appearance.
+No separate launcher entry or duplicated links is needed. The isolated
+Prism composition and avatar position are independent thereafter, while
+shared settings remain in the shared configuration. Restart Portall.
+In Prism, add the tile from Applications to Home if desired. Classic and
+Dashboard show it as a link.
 The display name is reserved for the future receiver and appears on the
 waiting page; it is not broadcast on the network.
 

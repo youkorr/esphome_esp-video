@@ -146,7 +146,7 @@ configuration:
         name: Enable secondary display
       panel:
         name: Associated screen
-        description: Exact name of an active screen with a dedicated launcher.
+        description: Name of the selected screen in My screens (for example salon). Portall automatically isolates the secondary display.
       name:
         name: Display name
         description: Portall by default. Reserved for the future receiver; no network advertisement yet.

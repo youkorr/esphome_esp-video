@@ -1,3 +1,10 @@
+## 4.72.16 — Secondary display on shared homes
+
+- Automatically isolate the selected active Portall screen when it shares the house launcher, keeping shared links and copying existing visual state on the first split. No manually configured individual launcher.
+- Preserve the original shared assistant-home selection; no second screen is woken by the automatic split.
+- Explain the screen name using My screens, and log missing, disabled, kiosk or direct-URL selections instead of silently hiding the tile.
+- Test actual launcher routing and Prism Applications with two screens, including the other screen's missing receiver route. Miracast and AirPlay are still not implemented.
+
 ## 4.72.15 — Visible secondary-display settings
 
 - Put Secondary display in a separate configuration section directly after My screens, with an enable switch, associated screen and display name.

@@ -149,7 +149,7 @@ configuration:
         name: Activer l'écran secondaire
       panel:
         name: Écran associé
-        description: Nom exact d'un écran actif utilisant un lanceur non partagé.
+        description: Nom de l'écran choisi dans Mes écrans (par exemple salon). Portall isole automatiquement l'affichage secondaire.
       name:
         name: Nom de diffusion
         description: Portall par défaut. Nom réservé pour le futur récepteur ; aucune annonce réseau pour le moment.
