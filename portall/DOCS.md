@@ -3273,7 +3273,13 @@ Enable the same audio option and install the matching Windows client. On Windows
 
 ### The PC page is gone (4.72.25-beta.3)
 
-The **Mon PC** tile of 4.72.25-beta.2 is removed. What the PC plays, its volumes and its load are now **Portall Widgets**, in the Windows client: press **Widgets**, lay the widgets out on the PC, and the board is shown on the Portall screen. The add-on no longer listens on TCP 7253.
+The **Mon PC** tile of 4.72.25-beta.2 is removed. What the PC plays, its volumes and its load are now **Portall Widgets**, in the Windows client: press **Widgets**, lay the widgets out on the PC, and the board is shown on the Portall screen.
+
+### The panel's touch on Portall Widgets (4.72.25-beta.4)
+
+With the matching Windows client, the screen's touch drives the widgets the way an Android home screen does: a tap presses the button under it, a drag that starts on a slider moves it, and a sideways swipe turns the page. On the first page a swipe to the right shows the Windows desktop; a swipe to the left there brings the widgets back. The screen's own way home (`home_gesture`, the corner by default) still leads back to the launcher. The touches travel on the picture's own TLS connection (PD05); an older Windows client keeps working without them, and a tap then shows **Accueil** as before. The desktop takes no touch: nothing moves the PC's own mouse.
+
+The widget editor can also take a page's background from what was downloaded on the screens (the Files tile): the paired PC asks the add-on for them on TCP **7253**, with the same certificate and saved key as the picture, and only pictures the Files tile lists are given. Do not expose 7253 to the Internet.
 
 For a dedicated Windows output, the optional Portall Audio kernel driver must first be signed for the target Windows installation and staged by an administrator. The CI artifact `PortallAudio-x64-FOR-SIGNING` contains the driver package for submission, separately from the display installer. The development installer alone supports application capture. With a trusted PortallAudio.inf staged, choose **Sortie Portall Audio**, approve device creation, and assign the application to Portall Audio in the Windows volume mixer. Closing sharing removes the software audio device. The client captures only the marked Portall render endpoint.
 

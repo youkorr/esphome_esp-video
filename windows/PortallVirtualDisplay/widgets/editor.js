@@ -265,6 +265,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.target.closest && e.target.closest('input, textarea, select')) return;
     if (!$('modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
+    if (!$('picker').hidden) { if (e.key === 'Escape') closePicker(); return; }
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); redo(); return; }
@@ -485,7 +486,7 @@
     } else if (f.kind === 'file') {
       const name = value ? decodeURIComponent(value.split('/').pop()) : 'aucune';
       box.innerHTML = label + '<div class="actions"><button type="button" class="ghostbtn">Choisir une image…</button></div><div class="help">' + PW.esc(name) + '</div>';
-      box.querySelector('button').addEventListener('click', () => PW.send({ t: 'pick-image', target: w.id }));
+      box.querySelector('button').addEventListener('click', () => openPicker(w.id));
     }
     return box;
   }
@@ -533,7 +534,8 @@
   function drawPageProps() {
     const p = layout.pages[page];
     const head = document.createElement('div');
-    head.innerHTML = '<h3>' + PW.esc(p.name) + '</h3><div class="sub">Page ' + (page + 1) + ' sur ' + layout.pages.length + ' · choisis un widget pour le régler</div>';
+    head.innerHTML = '<h3>' + PW.esc(p.name) + '</h3><div class="sub">Page ' + (page + 1) + ' sur ' + layout.pages.length + ' · choisis un widget pour le régler</div>' +
+      '<div class="sub">Sur l\'écran Portall : balayez pour changer de page, et vers la droite depuis la première pour voir le bureau Windows.</div>';
     props.appendChild(head);
     props.appendChild(field({ k: 'name', l: 'Nom de la page', kind: 'text' }, p.name, (v) => {
       change(() => { p.name = v.slice(0, 32) || 'Page'; }, 'page:' + page);
@@ -550,7 +552,7 @@
     bg.addEventListener('click', (e) => {
       const g = e.target.closest('[data-g]');
       if (g) { change(() => { layout.background = { kind: 'gradient', value: g.dataset.g }; }); draw(); return; }
-      if (e.target.closest('[data-pick]')) PW.send({ t: 'pick-image', target: 'background' });
+      if (e.target.closest('[data-pick]')) openPicker('background');
     });
     bg.querySelector('input[type=color]').addEventListener('change', (e) => { change(() => { layout.background = { kind: 'color', value: e.target.value }; }); draw(); });
     props.appendChild(bg);
@@ -600,6 +602,42 @@
     $('sname').focus();
   }
   function closeModal() { $('modal').hidden = true; $('skey').value = ''; clearTimeout(resultTimer); }
+
+  // A picture for the background or a picture widget: what was downloaded on
+  // the screens (asked of the add-on), a link, or a file of this PC.
+  let pickTarget = null;
+  function pickSay(text, bad) { $('presult').textContent = text || ''; $('presult').className = bad ? 'bad' : ''; }
+  function openPicker(target) {
+    pickTarget = target;
+    $('shots').innerHTML = '<div class="help">Recherche des images de l\'écran Portall…</div>';
+    $('plink').value = '';
+    pickSay('');
+    $('picker').hidden = false;
+    PW.send({ t: 'addon-files' });
+  }
+  function closePicker() { $('picker').hidden = true; pickTarget = null; }
+  function drawShots(m) {
+    const shots = $('shots');
+    if (!m.ok) { shots.innerHTML = '<div class="help">' + PW.esc(m.error || 'Indisponible') + '</div>'; return; }
+    if (!m.items.length) { shots.innerHTML = '<div class="help">Rien de téléchargé sur l\'écran pour l\'instant : la tuile Fichiers de l\'écran garde ce que vous téléchargez.</div>'; return; }
+    shots.innerHTML = m.items.map((x) => '<button type="button" data-ref="' + PW.esc(x.ref) + '" title="' + PW.esc(x.name) + '"' +
+      (x.thumb ? ' style="background-image:url(&quot;' + PW.esc(x.thumb) + '&quot;)"' : '') + '><span>' + PW.esc(x.name) + '</span></button>').join('');
+  }
+  $('shots').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ref]');
+    if (!b || pickTarget === null) return;
+    pickSay('Copie de l\'image sur ce PC…');
+    PW.send({ t: 'addon-pick', ref: b.dataset.ref, target: pickTarget });
+  });
+  $('linkForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = $('plink').value.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) { pickSay('Une adresse qui commence par http:// ou https://, s\'il vous plaît.', true); return; }
+    pickSay('Téléchargement de l\'image…');
+    PW.send({ t: 'link-pick', url, target: pickTarget });
+  });
+  $('ppc').addEventListener('click', () => { const t = pickTarget; closePicker(); PW.send({ t: 'pick-image', target: t }); });
+  $('pclose').addEventListener('click', closePicker);
   $('kind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setKind(b.dataset.v); });
   $('cancel').addEventListener('click', closeModal);
   $('serverForm').addEventListener('submit', (e) => {
@@ -641,8 +679,11 @@
       if (m.ok) { $('skey').value = ''; resultTimer = setTimeout(closeModal, 1600); }
       return;
     }
+    if (m.t === 'addon-files') { if (!$('picker').hidden) drawShots(m); return; }
+    if (m.t === 'pick-error') { if (!$('picker').hidden) pickSay(m.error || 'Échec', true); return; }
     if (m.t === 'picked') {
       if (!m.url) return;
+      if (!$('picker').hidden) closePicker();
       if (m.target === 'background') { change(() => { layout.background = { kind: 'image', value: m.url }; }); draw(); return; }
       const w = find(m.target);
       if (w) { setOption(w, 'src', m.url); drawProps(); }

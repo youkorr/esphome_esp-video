@@ -144,3 +144,14 @@
 .dots { position: absolute; left: 50%; bottom: 9px; transform: translateX(-50%); display: flex; gap: 7px; z-index: 5; }
 .dots i { width: 7px; height: 7px; border-radius: 4px; background: rgba(140,155,190,.35); }
 .dots i.on { background: var(--ink); width: 20px; }
+
+/* A touch from the panel, drawn where it landed, the way Android shows one. */
+.touch-ripple { position: fixed; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; pointer-events: none; z-index: 50;
+  background: rgba(255,255,255,.28); animation: touch-ripple .42s ease-out forwards; }
+@keyframes touch-ripple { from { transform: scale(.35); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+/* A page turned by a swipe comes in from the side it was pulled from. */
+.board.from-right { animation: page-from-right .26s ease-out; }
+.board.from-left { animation: page-from-left .26s ease-out; }
+@keyframes page-from-right { from { translate: 18% 0; opacity: .25; } to { translate: 0 0; opacity: 1; } }
+@keyframes page-from-left { from { translate: -18% 0; opacity: .25; } to { translate: 0 0; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .board.from-right, .board.from-left, .touch-ripple { animation: none; } }

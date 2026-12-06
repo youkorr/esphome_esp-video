@@ -19,9 +19,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -107,23 +109,186 @@ internal static class WidgetFiles {
     // A picture the household chose, copied where the pages may show it, under
     // a name made from its content so the same picture is kept once.
     internal static readonly string[] PictureTypes = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"};
+    internal const int MaxPicture = 50 * 1024 * 1024;
     internal static string CopyPicture(string source) {
         string ext = Path.GetExtension(source).ToLowerInvariant();
         if (Array.IndexOf(PictureTypes, ext) < 0) throw new IOException("Ce fichier n'est pas une image.");
-        if (new FileInfo(source).Length > 50L * 1024 * 1024) throw new IOException("Image trop lourde : 50 Mo au plus.");
+        if (new FileInfo(source).Length > MaxPicture) throw new IOException("Image trop lourde : 50 Mo au plus.");
+        return SavePicture(File.ReadAllBytes(source));
+    }
+    // What a picture is, from its first bytes rather than from a name or a
+    // server's word for it; null for anything that is not one.
+    internal static string PictureKind(byte[] data) {
+        if (data == null || data.Length < 12) return null;
+        if (data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') return ".png";
+        if (data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) return ".jpg";
+        if (data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8') return ".gif";
+        if (data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P') return ".webp";
+        if (data[0] == 'B' && data[1] == 'M') return ".bmp";
+        return null;
+    }
+    internal static string SavePicture(byte[] data) {
+        string ext = PictureKind(data);
+        if (ext == null) throw new IOException("Ce fichier n'est pas une image.");
+        if (data.Length > MaxPicture) throw new IOException("Image trop lourde : 50 Mo au plus.");
         Directory.CreateDirectory(FilesDir);
         string hash;
-        using (var sha = SHA256.Create()) using (var file = File.OpenRead(source))
-            hash = BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").Substring(0, 20).ToLowerInvariant();
+        using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").Substring(0, 20).ToLowerInvariant();
         string name = hash + ext;
         string target = Path.Combine(FilesDir, name);
-        if (!File.Exists(target)) File.Copy(source, target);
+        if (!File.Exists(target)) {
+            File.WriteAllBytes(target + ".tmp", data);
+            File.Move(target + ".tmp", target);
+        }
         return "https://" + FilesHost + "/" + name;
+    }
+
+    // A wallpaper from a link: fetched once, kept on this PC, so the board
+    // neither depends on the site later nor asks it for anything while shown.
+    internal static string DownloadPicture(string url) {
+        Uri uri;
+        if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out uri) || (uri.Scheme != "http" && uri.Scheme != "https") || uri.UserInfo != "")
+            throw new IOException("Une adresse qui commence par http:// ou https://, s'il vous plaît.");
+        try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; }
+        catch (NotSupportedException) { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; }
+        var req = (HttpWebRequest)WebRequest.Create(uri);
+        req.Timeout = 20000;
+        req.ReadWriteTimeout = 20000;
+        req.AllowAutoRedirect = true;
+        req.MaximumAutomaticRedirections = 5;
+        req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Portall-Widgets";
+        req.Accept = "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8";
+        byte[] data;
+        string type;
+        try {
+            using (var res = (HttpWebResponse)req.GetResponse()) {
+                type = (res.ContentType ?? "").ToLowerInvariant();
+                if (res.ContentLength > MaxPicture) throw new IOException("Image trop lourde : 50 Mo au plus.");
+                using (var input = res.GetResponseStream()) using (var buffer = new MemoryStream()) {
+                    var chunk = new byte[65536];
+                    int n;
+                    while ((n = input.Read(chunk, 0, chunk.Length)) > 0) {
+                        buffer.Write(chunk, 0, n);
+                        if (buffer.Length > MaxPicture) throw new IOException("Image trop lourde : 50 Mo au plus.");
+                    }
+                    data = buffer.ToArray();
+                }
+            }
+        } catch (WebException e) {
+            var res = e.Response as HttpWebResponse;
+            throw new IOException(res != null ? "Le site a répondu " + (int)res.StatusCode + "." : "Le site ne répond pas (" + e.Status + ").");
+        }
+        if (PictureKind(data) == null)
+            throw new IOException(type.StartsWith("text/html", StringComparison.Ordinal)
+                ? "Ce lien mène à une page, pas à une image : ouvrez l'image elle-même puis copiez son adresse."
+                : "Ce lien ne donne pas une image que Portall sait afficher (JPEG, PNG, GIF, WebP ou BMP).");
+        return SavePicture(data);
     }
 
     internal static string Get(Dictionary<string, object> m, string key) {
         object v;
         return m != null && m.TryGetValue(key, out v) ? v as string : null;
+    }
+}
+
+// ---------------------------------------------- the screens' downloads
+// What was downloaded on the panels, offered as backgrounds and pictures.
+// The add-on gives it only to this PC: the same pinned certificate and the
+// same saved key as the picture's own connection, on port 7253.
+internal static class WidgetAddon {
+    internal static string Host;
+    internal static int Port = 7253;   // a field only so a test can point it elsewhere
+    const int Thumbs = 60;
+
+    sealed class Session : IDisposable {
+        readonly TcpClient tcp;
+        readonly SslStream tls;
+        internal Session(string host) {
+            if (string.IsNullOrEmpty(host)) throw new IOException("L'adresse de l'add-on Portall n'est pas encore indiquée dans Portall Display.");
+            byte[] saved = PortallDisplay.SavedPairing(host);
+            if (saved == null) throw new IOException("Ce PC n'est pas encore appairé avec l'add-on Portall : connectez Portall Display une première fois.");
+            tcp = new TcpClient();
+            try {
+                if (!tcp.ConnectAsync(host, Port).Wait(4000)) throw new IOException("timeout");
+            } catch (Exception) {
+                tcp.Close();
+                throw new IOException("L'add-on ne répond pas sur le port " + Port + " : mettez-le à jour, et vérifiez que l'écran secondaire et Portall Display y sont activés.");
+            }
+            tcp.ReceiveTimeout = 20000;
+            tcp.SendTimeout = 8000;
+            tls = new SslStream(tcp.GetStream(), false, (s, cert, chain, errors) => {
+                if (cert == null) return false;
+                byte[] pin;
+                using (var sha = SHA256.Create()) pin = sha.ComputeHash(cert.GetRawCertData());
+                int diff = 0;
+                for (int i = 0; i < 32; i++) diff |= pin[i] ^ saved[i];
+                return diff == 0;
+            });
+            tls.AuthenticateAsClient("Portall Display", null, System.Security.Authentication.SslProtocols.Tls12, false);
+            var hello = new byte[37];
+            Encoding.ASCII.GetBytes("PF01R").CopyTo(hello, 0);
+            Buffer.BlockCopy(saved, 32, hello, 5, 32);
+            tls.Write(hello, 0, hello.Length);
+            tls.Flush();
+            if (tls.ReadByte() != 1) throw new IOException("L'add-on Portall ne reconnaît pas ce PC : refaites l'appairage dans Portall Display.");
+        }
+        internal byte[] Ask(char kind, string reference) {
+            byte[] request;
+            if (reference == null) request = new[] { (byte)kind };
+            else {
+                byte[] r = Encoding.UTF8.GetBytes(reference);
+                if (r.Length == 0 || r.Length > 1024) return new byte[0];
+                request = new byte[3 + r.Length];
+                request[0] = (byte)kind; request[1] = (byte)(r.Length >> 8); request[2] = (byte)r.Length;
+                Buffer.BlockCopy(r, 0, request, 3, r.Length);
+            }
+            tls.Write(request, 0, request.Length);
+            tls.Flush();
+            byte[] head = Read(4);
+            long size = ((long)head[0] << 24) | ((long)head[1] << 16) | ((long)head[2] << 8) | head[3];
+            if (size > WidgetFiles.MaxPicture) throw new IOException("Réponse trop grande.");
+            return Read((int)size);
+        }
+        byte[] Read(int n) {
+            var b = new byte[n];
+            int p = 0;
+            while (p < n) {
+                int got = tls.Read(b, p, n - p);
+                if (got == 0) throw new IOException("L'add-on a coupé la connexion.");
+                p += got;
+            }
+            return b;
+        }
+        public void Dispose() { try { tls.Dispose(); } catch (Exception) {} tcp.Close(); }
+    }
+
+    // The pictures, newest first, each with a small JPEG of it to choose from.
+    internal static List<Dictionary<string, object>> Gallery() {
+        using (var session = new Session(Host)) {
+            var list = WidgetFiles.Json().DeserializeObject(Encoding.UTF8.GetString(session.Ask('L', null))) as object[];
+            var items = new List<Dictionary<string, object>>();
+            if (list == null) return items;
+            foreach (object o in list) {
+                var e = o as Dictionary<string, object>;
+                string reference = WidgetFiles.Get(e, "ref");
+                if (reference == null) continue;
+                var item = new Dictionary<string, object> { {"ref", reference}, {"name", WidgetFiles.Get(e, "name") ?? reference}, {"screen", WidgetFiles.Get(e, "screen") ?? ""} };
+                if (items.Count < Thumbs) {
+                    byte[] thumb = session.Ask('T', reference);
+                    if (thumb.Length > 0 && WidgetFiles.PictureKind(thumb) == ".jpg") item["thumb"] = "data:image/jpeg;base64," + Convert.ToBase64String(thumb);
+                }
+                items.Add(item);
+            }
+            return items;
+        }
+    }
+    // One of them, copied to this PC like any picture chosen here.
+    internal static string Fetch(string reference) {
+        using (var session = new Session(Host)) {
+            byte[] data = session.Ask('G', reference);
+            if (data.Length == 0) throw new IOException("Cette image n'est plus sur l'add-on.");
+            return WidgetFiles.SavePicture(data);
+        }
     }
 }
 
@@ -700,6 +865,7 @@ internal sealed class WidgetBoard {
     internal void LayoutChanged(string text) {
         layout = text;
         mode = WidgetFiles.ModeOf(text);
+        parked = false;   // a board just saved is a board somebody wants to see
         if (!timer.Enabled) timer.Start();
         Guarded();
         if (view != null) view.Post(LayoutMessage());
@@ -722,7 +888,7 @@ internal sealed class WidgetBoard {
             screen = now;
             if (Editor != null && !Editor.IsDisposed) Editor.Post(ScreenMessage());
         }
-        bool want = screen != Rectangle.Empty && layout != null && mode != "off";
+        bool want = screen != Rectangle.Empty && layout != null && mode != "off" && !parked;
         if (!want) {
             if (form != null && form.Visible) form.Hide();
             Feed();
@@ -734,6 +900,7 @@ internal sealed class WidgetBoard {
             view.Message += (m) => {
                 if (WidgetFiles.Get(m, "t") == "ready") { viewReady = true; view.Post(LayoutMessage()); attached = false; Feed(); }
                 else if (WidgetFiles.Get(m, "t") == "cmd") WidgetHub.Instance.Command(WidgetFiles.Get(m, "line"));
+                else if (WidgetFiles.Get(m, "t") == "desktop" && Environment.TickCount - swipedAt < 2000) Park();
             };
             form.Place(screen, mode);
             Start();
@@ -742,6 +909,71 @@ internal sealed class WidgetBoard {
         }
         Feed();
     }
+
+    // ------------------------------------------------ touches from the panel
+    // They arrive as fractions of the Portall screen. The board takes one
+    // only where it is the window showing at that spot -- in wallpaper mode a
+    // program's window over it keeps its own -- and the desktop takes none:
+    // nothing here moves the PC's own mouse. Like an Android home screen, a
+    // swipe right on the first page shows the desktop and a swipe left on the
+    // desktop brings the board back; the board page decides the first half,
+    // since only it knows which page it shows.
+    bool parked;
+    int swipedAt = Environment.TickCount - 100000;
+    readonly Dictionary<string, bool> gestures = new Dictionary<string, bool>();
+    [StructLayout(LayoutKind.Sequential)] struct HitPoint { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(HitPoint point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    const uint GA_ROOT = 2;
+
+    internal void Input(string line) {
+        string[] f = line.Split(' ');
+        if (layout == null || mode == "off" || screen == Rectangle.Empty) return;
+        var inv = CultureInfo.InvariantCulture;
+        if (f[0] == "swipe" && f.Length == 5) {
+            double x = double.Parse(f[3], inv), y = double.Parse(f[4], inv);
+            if (parked) { if (f[2] == "left") Unpark(); return; }
+            if (!Showing() || !OnBoard(x, y)) return;
+            swipedAt = Environment.TickCount;
+            view.Post(WidgetFiles.Text(new Dictionary<string, object> { {"t", "touch"}, {"k", "swipe"}, {"g", f[1]}, {"d", f[2]}, {"x", x}, {"y", y} }));
+            return;
+        }
+        if (parked || !Showing()) return;
+        if (f[0] == "tap" && f.Length == 3) {
+            double x = double.Parse(f[1], inv), y = double.Parse(f[2], inv);
+            if (OnBoard(x, y))
+                view.Post(WidgetFiles.Text(new Dictionary<string, object> { {"t", "touch"}, {"k", "tap"}, {"x", x}, {"y", y} }));
+        } else if (f[0] == "move" && f.Length == 6) {
+            double x = double.Parse(f[2], inv), y = double.Parse(f[3], inv);
+            bool on;
+            if (!gestures.TryGetValue(f[1], out on)) {
+                if (gestures.Count > 32) gestures.Clear();
+                on = gestures[f[1]] = OnBoard(x, y);
+            }
+            if (on)
+                view.Post(WidgetFiles.Text(new Dictionary<string, object> { {"t", "touch"}, {"k", "move"}, {"g", f[1]}, {"x", x}, {"y", y},
+                                                                            {"dx", double.Parse(f[4], inv)}, {"dy", double.Parse(f[5], inv)} }));
+        }
+    }
+    bool Showing() { return form != null && form.Visible && view != null && viewReady; }
+    bool OnBoard(double x, double y) {
+        var p = new HitPoint { X = screen.X + Math.Min(screen.Width - 1, (int)(x * screen.Width)),
+                               Y = screen.Y + Math.Min(screen.Height - 1, (int)(y * screen.Height)) };
+        IntPtr hit = WindowFromPoint(p);
+        return hit != IntPtr.Zero && GetAncestor(hit, GA_ROOT) == form.Handle;
+    }
+    void Park() {
+        if (parked) return;
+        parked = true;
+        Guarded();
+        if (Log != null) Log("Widgets : le bureau Windows est affiché. Balayez vers la gauche sur l'écran pour revenir aux widgets.");
+    }
+    void Unpark() {
+        parked = false;
+        Guarded();
+        if (view != null) view.Post("{\"t\":\"page\",\"page\":0,\"from\":\"right\"}");
+    }
+
     async void Start() {
         try { await view.Start(false); }
         catch (Exception e) {
@@ -782,6 +1014,14 @@ internal sealed class WidgetEditorForm : Form {
         FormClosed += (s, e) => { if (attached) WidgetHub.Instance.Detach(view); attached = false; };
     }
     internal void Post(string json) { view.Post(json); }
+    // What to tell the household when a picture could not be had: our own
+    // sentences as they are, anything else in a few words.
+    static string Reason(Exception e) {
+        while ((e is AggregateException || e is System.Reflection.TargetInvocationException) && e.InnerException != null) e = e.InnerException;
+        if (e is IOException) return e.Message;
+        if (e is System.Security.Authentication.AuthenticationException) return "L'add-on n'a pas le certificat appairé : refaites l'appairage dans Portall Display.";
+        return "Échec : " + e.Message;
+    }
 
     void OnMessage(Dictionary<string, object> m) {
         string t = WidgetFiles.Get(m, "t");
@@ -807,6 +1047,23 @@ internal sealed class WidgetEditorForm : Form {
             WidgetHub.Instance.AddServer(view, WidgetFiles.Get(m, "kind"), WidgetFiles.Get(m, "name"), WidgetFiles.Get(m, "url"), WidgetFiles.Get(m, "key"));
         } else if (t == "server-remove") {
             WidgetHub.Instance.RemoveServer(WidgetFiles.Get(m, "id"));
+        } else if (t == "addon-files") {
+            Task.Run(() => {
+                Dictionary<string, object> reply;
+                try { reply = new Dictionary<string, object> { {"t", "addon-files"}, {"ok", true}, {"items", WidgetAddon.Gallery()} }; }
+                catch (Exception e) { reply = new Dictionary<string, object> { {"t", "addon-files"}, {"ok", false}, {"error", Reason(e)} }; }
+                view.Post(WidgetFiles.Text(reply));
+            });
+        } else if (t == "addon-pick" || t == "link-pick") {
+            string target = WidgetFiles.Get(m, "target"), source = WidgetFiles.Get(m, t == "addon-pick" ? "ref" : "url");
+            Task.Run(() => {
+                Dictionary<string, object> reply;
+                try {
+                    string url = t == "addon-pick" ? WidgetAddon.Fetch(source) : WidgetFiles.DownloadPicture(source);
+                    reply = new Dictionary<string, object> { {"t", "picked"}, {"target", target}, {"url", url} };
+                } catch (Exception e) { reply = new Dictionary<string, object> { {"t", "pick-error"}, {"error", Reason(e)} }; }
+                view.Post(WidgetFiles.Text(reply));
+            });
         } else if (t == "pick-image") {
             string target = WidgetFiles.Get(m, "target");
             using (var dialog = new OpenFileDialog { Title = "Choisir une image", Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp" }) {

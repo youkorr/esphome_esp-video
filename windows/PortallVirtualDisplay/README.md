@@ -120,6 +120,18 @@ exists.
   `%APPDATA%\Portall\Widgets\servers.json` and never handed to a page. A
   server's own self-signed certificate is accepted once, when the server is
   added, and its fingerprint kept: a different certificate later is refused.
+- **The panel's touch**, like an Android home screen: a tap presses the
+  button under it, a drag that starts on a slider moves it, and a sideways
+  swipe turns the page. A swipe to the right on the first page shows the
+  Windows desktop; a swipe to the left there brings the widgets back. The
+  touches ride on the picture's own connection (PD05) and need the add-on
+  from 4.72.25-beta.4. The desktop takes no touch: nothing moves the PC's
+  own mouse. In *Fond d'écran* mode a program's window over the board keeps
+  its spot.
+- **Pictures** for a page's background or a picture widget: **Image…** opens
+  a chooser with what was downloaded on the screens (the add-on's Files tile,
+  asked over port 7253 with the same pairing as the picture), a field for an
+  image's link, which is downloaded once, and **Depuis ce PC…**.
 - **Temperatures**: an NVIDIA card's, from its own driver (nvml.dll). Windows
   has no standard way to read a processor's temperature, and nothing is
   installed to get one, so none is shown.
@@ -132,5 +144,7 @@ PortallDisplay.exe (BSD-style licence, `LICENSE-WebView2.txt`). The layout is
 
 Checked without Windows: `tools/checkwidgets.py` drives both pages in
 Chromium with a stand-in host; `tools/checkwidgetshost.py` compiles the host
-with Mono and asks stand-in Unraid and Proxmox servers. Not yet seen on a
-Windows PC or a panel.
+with Mono and asks stand-in Unraid and Proxmox servers and the add-on's own
+listener for the downloads; `tools/checkpanelinput.py` carries touches from
+the real Écran secondaire page to a PD05 client. Not yet seen on a Windows PC
+or a panel.

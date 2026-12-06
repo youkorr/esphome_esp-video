@@ -1802,7 +1802,7 @@ the dashboard, where it is invisible while the keys go on working.
 ahead of the `pip install` as well as the `ADD`s, so a bump refetched
 everything — at the cost of the browser download on each update.
 `present_browser()` prints the Chromium version at startup and warns below 114,
-so this is never diagnosed by guesswork again. Currently **4.72.25-beta.3**.
+so this is never diagnosed by guesswork again. Currently **4.72.25-beta.4**.
 
 **CORRECTED in 4.29.5: the cost was every update, and a pin removes it.**
 Asked as *"verifie addon ... si il ya pas des elements qui freine la
@@ -13932,3 +13932,62 @@ from nvml.dll, which the driver puts in System32.
 **Not verified**: nothing has run on Windows or reached a panel. WebView2
 SDK 1.0.4314.35 is pinned in `packages.config`; its three files and licence
 ship in the package and in PortallSetup's payload list.
+
+### The panel's touch reaches the board, like Android -- 4.72.25-beta.4
+
+**Reported from the panel**: pages made in the editor did nothing on the
+display, there was no way back to the plain desktop, and a background could
+not come from the add-on's downloads or a link. Asked how to switch between
+widgets and desktop, the answer was *"comme un android!!"*; asked which
+downloads, the answer was the household's own YAML, whose launcher
+`background:` is a file under `/data/downloads/salon/`. Both answers were
+read as such.
+
+The cause of the first was structural: a tap on the panel was replayed into
+the add-on's `/secondary-display` page and went no further. Nothing carried
+input to Windows at all.
+
+- **PD05** is PD04 with the touches riding on every answer: one byte, then
+  `!H` length and that many bytes of lines (`tap X Y`, `move G X Y DX DY`,
+  `swipe G left|right X Y`, fractions of the PC's picture). The PC sends a
+  frame about every 33 ms while watched, so that is the latency. A PD04
+  client is answered byte for byte as before; a new client facing an old
+  add-on (which closes on PD05 without a word) reconnects once with PD04
+  and says the add-on needs updating -- never "use -ForgetPairing", which
+  is what the old error would have told it.
+- **The page decides the gesture, the PC decides what is under it.**
+  `secondary_display.PAGE` turns a click into `tap`, a pointer move plus
+  wheel steps (how the sender replays a drag) into `move`, and a drag past
+  12% sideways into one `swipe` per gesture. A new landing is a pointer
+  move, so it starts a new gesture. `Accueil` no longer pops up on a tap
+  once the PC reads touches (`X-Input: 1`); the screen's home gesture is
+  the way back.
+- **The worker prints `PORTALL-INPUT <line>`, the window routes it** to
+  `WidgetBoard.Input`, which posts it to the board only where the board is
+  the window at that spot (`WindowFromPoint`, `GA_ROOT`). The desktop takes
+  nothing: no `SendInput`, deliberately.
+- **Android's rules in `board.js`**: a tap presses the button under it and
+  does NOTHING on empty space (a mouse click there still turns the page), a
+  drag that started on a range moves it by the finger's own travel, a swipe
+  turns the page with a slide; right on the first page asks the host for
+  the desktop, which hides the board (`parked`) until a swipe left. The
+  host honours that only within 2 s of a panel swipe it forwarded.
+- **Backgrounds**: `portall/portall_files.py` on 7253 (free since the PC
+  page went), `PF01R` + the saved key, the same certificate. `L` lists the
+  Files tile's images, `T` a 320 px thumbnail, `G` the file; a ref is
+  matched against the listing, never joined. The editor's **Image…** is a
+  chooser: those, a link (downloaded once by the host, the first bytes
+  must be a picture, an HTML answer is named as a page), or the PC.
+
+Checks: `tools/checkpanelinput.py` (lines, queue, PD05 and PD04 on a real
+TLS socket, the real page in Chromium driven like the sender, and the PC's
+own line check compiled from the PS1 with Mono), `checkwidgets.py` (touch
+rules on the board, the chooser), `checkwidgetshost.py` (the shipped
+`WidgetAddon` against the shipped `portall_files` listener: listing,
+thumbnails, a copy, an invented ref, another key, another certificate, a
+closed port; and a link: picture, redirect, HTML, 404, file:). Two faults in
+the rulers on the way: a PD04 "no extra byte" read with an SSL timeout left
+the server waiting; `input type=url` blocked the submit before the editor
+could say anything in French (`novalidate`). **Not run on Windows or a
+panel**: `WindowFromPoint` on the WebView2 child, the slide animation's cost
+in the stream, and a swipe's feel with `glide:` on are what a panel says.

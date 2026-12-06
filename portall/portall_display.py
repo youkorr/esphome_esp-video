@@ -20,6 +20,7 @@ import time
 
 from secondary_display import MAX_BYTES
 import portall_audio
+import portall_files
 from windows_discovery import lan_ipv4, route_ip
 
 PORT = 7251
@@ -164,7 +165,12 @@ def panel_dimensions(panel):
 
 def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0), audio_gate=None):
     mode = exact(conn, 5)
-    demand = mode in (b"PD04P", b"PD04R")
+    # PD05 is PD04 with the panel's touches riding on every answer: after the
+    # one-byte answer, two bytes of length and that many bytes of lines (see
+    # secondary_display.input_line). A PC that never asks for it is answered
+    # exactly as before.
+    events = mode in (b"PD05P", b"PD05R")
+    demand = events or mode in (b"PD04P", b"PD04R")
     native = demand or mode in (b"PD03P", b"PD03R")
     # Keep PD02 authentication, SAS, certificate and saved credentials intact.
     if native:
@@ -175,30 +181,45 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     if native:
         conn.sendall(struct.pack("!HH", *dimensions))
     ticket = audio_gate.begin() if demand and audio_gate is not None else None
+    if events:
+        bridge.input_session(True)
     try:
-        return receive_video(conn, bridge, demand, native)
+        return receive_video(conn, bridge, demand, native, events)
     finally:
+        if events:
+            bridge.input_session(False)
         if ticket is not None:
             audio_gate.end(ticket)
 
 
-def receive_video(conn, bridge, demand, native):
+def answer(bridge, ok, events):
+    """The byte that answers a frame or a heartbeat, and with PD05 the
+    touches waiting for the PC."""
+    head = b"\x01" if ok else b"\x00"
+    if not events:
+        return head
+    lines = bridge.take_input()
+    return head + struct.pack("!H", len(lines)) + lines
+
+
+def receive_video(conn, bridge, demand, native, events=False):
     first = True
     while True:
         size = struct.unpack("!I", exact(conn, 4, 20 if first and native else 5))[0]
         first = False
         if demand and size == 0:
-            conn.sendall(b"\x01" if bridge.viewer_active() else b"\x00")
+            conn.sendall(answer(bridge, bridge.viewer_active(), events))
             continue
         if not 4 <= size <= MAX_BYTES:
             raise ValueError("invalid frame size")
         frame = exact(conn, size)
         if not bridge.publish(frame, require_viewer=demand):
             raise ValueError("invalid JPEG")
-        conn.sendall(b"\x01" if not demand or bridge.viewer_active() else b"\x00")
+        conn.sendall(answer(bridge, not demand or bridge.viewer_active(), events))
 
 
-def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), audio_sink=None, data_root="/data/portall-display"):
+def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), audio_sink=None, data_root="/data/portall-display",
+          files_root=None):
     stop = threading.Event()
     atexit.register(stop.set)
 
@@ -222,6 +243,9 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), au
                 if audio_gate is not None:
                     portall_audio.start(address, context, credential_file, audio_gate,
                                         audio_sink, exact, lan_ipv4, stop, log)
+                if files_root:
+                    portall_files.start(address, context, credential_file, files_root,
+                                        exact, lan_ipv4, stop, log)
                 log(f"Portall Display v2: TLS receiver at {address}:{PORT}; "
                     f"defaults {profile[0]} fps / {profile[1]} px / JPEG {profile[2]}")
                 while not stop.is_set():

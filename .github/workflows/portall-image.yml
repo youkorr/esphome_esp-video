@@ -46,6 +46,7 @@ on:
       - "tools/checkwindowsdiscovery.py"
       - "tools/checkportall_display.py"
       - "tools/checkportall_audio.py"
+      - "tools/checkpanelinput.py"
       - "tools/PortallDisplay.ps1"
   workflow_dispatch:
   # From portall-chrome.yml, with the commit that moves the version for a new
@@ -80,6 +81,7 @@ jobs:
       - run: python tools/checkwindowsdiscovery.py
       - run: python tools/checkportall_display.py
       - run: python tools/checkportall_audio.py
+      - run: python tools/checkpanelinput.py
       - run: python tools/checkdashboard.py
       - run: python tools/checkprism_browser.py
         env:

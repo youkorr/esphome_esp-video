@@ -51,7 +51,8 @@ print(f"Image for {machine}, version {open(os.path.join(APP, 'BUNDLE')).read().s
 print("The add-on's own code:")
 for module in ("ha_send", "udisp_send", "run", "launcher", "logos", "files",
                "homekit", "voice", "voicelinks", "alerts", "notices",
-               "morning", "signin", "windows_discovery", "portall_display", "portall_audio"):
+               "morning", "signin", "windows_discovery", "portall_display", "portall_audio",
+               "portall_files"):
     try:
         __import__(module)
         need(True, f"{module}.py imports")

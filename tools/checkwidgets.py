@@ -269,6 +269,76 @@ def board_checks(browser, shots):
     page.close()
 
 
+def touch_checks(browser):
+    # The panel's touches, as the host hands them over: fractions of the
+    # board's window. Android's rules: a tap presses what is under it and
+    # nothing else, a drag that starts on a slider moves the slider, a
+    # sideways swipe turns the page and, past the first, asks for the desktop.
+    page = browser.new_page(viewport={"width": 1280, "height": 800}, bypass_csp=True)
+    page.add_init_script(SHIM)
+    page.goto((WEB / "board.html").as_uri())
+    page.wait_for_function("typeof PW !== 'undefined' && document.querySelectorAll('.w').length > 0")
+    page.evaluate("(m) => window.__deliver(m)", {"t": "layout", "layout": BOARD, "screen": [1280, 800]})
+    feed(page)
+    page.wait_for_timeout(150)
+    W = '.w[data-id="%s"] '
+
+    def centre(selector, along=0.5):
+        r = page.eval_on_selector(selector, "(e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }")
+        return (r[0] + r[2] * along) / 1280, (r[1] + r[3] / 2) / 800
+
+    def touch(**m):
+        page.evaluate("(m) => window.__deliver(m)", dict(t="touch", **m))
+
+    def dots():
+        return page.eval_on_selector_all(".dots i", "(l) => l.map((e) => e.className)")
+
+    page.evaluate("window.__sent = []")
+    x, y = centre(W % "media" + "[data-k=playpause]")
+    touch(k="tap", x=x, y=y)
+    check("a tap on a widget's button presses it", [m["line"] for m in sent(page, "cmd")] == ["media playpause"], str(sent(page, "cmd")))
+    check("and the touch is drawn where it landed", page.evaluate("document.querySelectorAll('.touch-ripple').length") == 1)
+    page.evaluate("window.__sent = []")
+    x, y = centre(W % "volumes" + '.vol[data-row="master"] input', 0.25)
+    touch(k="tap", x=x, y=y)
+    page.wait_for_timeout(150)
+    lines = [m["line"] for m in sent(page, "cmd")]
+    check("a tap on a slider puts it where the finger is", lines == ["master 25"], str(lines))
+
+    page.evaluate("window.__sent = []")
+    sx, sy = centre(W % "volumes" + '.vol[data-row="1234"] input', 0.5)
+    width = page.eval_on_selector(W % "volumes" + '.vol[data-row="1234"] input', "(e) => e.getBoundingClientRect().width")
+    before = int(page.eval_on_selector(W % "volumes" + '.vol[data-row="1234"] input', "(e) => e.value"))
+    for _ in range(4):
+        touch(k="move", g="7", x=sx, y=sy, dx=10 / 1280, dy=0.0)
+    touch(k="swipe", g="7", d="right", x=sx, y=sy)
+    page.wait_for_timeout(150)
+    want = before + round(40 / width * 100)
+    lines = [m["line"] for m in sent(page, "cmd")]
+    check("a drag that starts on a slider moves it by the finger's own travel",
+          lines and lines[-1] == "volume 1234 %d" % want, f"{lines} want {want}")
+    check("and that drag going sideways is not a page turn", dots() == ["on", ""] and not sent(page, "desktop"), str(dots()))
+
+    page.evaluate("window.__sent = []")
+    touch(k="tap", x=1270 / 1280, y=560 / 800)
+    page.wait_for_timeout(100)
+    check("a tap on nothing does nothing, as on Android", dots() == ["on", ""] and not sent(page), str(dots()))
+    touch(k="move", g="8", x=0.6, y=0.5, dx=-0.2, dy=0.0)
+    touch(k="swipe", g="8", d="left", x=0.6, y=0.5)
+    page.wait_for_timeout(50)
+    check("a swipe to the left brings the next page in from the right",
+          dots() == ["", "on"] and page.eval_on_selector(".board", "(e) => e.classList.contains('from-right')"), str(dots()))
+    touch(k="swipe", g="9", d="left", x=0.6, y=0.5)
+    check("there is no page after the last", dots() == ["", "on"])
+    touch(k="swipe", g="10", d="right", x=0.4, y=0.5)
+    check("a swipe to the right goes back", dots() == ["on", ""])
+    page.evaluate("window.__sent = []")
+    touch(k="swipe", g="11", d="right", x=0.4, y=0.5)
+    check("past the first page, a swipe to the right asks for the Windows desktop",
+          sent(page) == [{"t": "desktop"}] and dots() == ["on", ""], str(sent(page)))
+    page.close()
+
+
 def editor_checks(browser, shots):
     page = browser.new_page(viewport={"width": 1600, "height": 960}, bypass_csp=True)
     page.add_init_script(SHIM)
@@ -400,8 +470,41 @@ def editor_checks(browser, shots):
     check("its name and the display mode are saved", saved["pages"][2]["name"] == "Serveurs" and saved["display"]["mode"] == "top")
     page.click('#props .bgs button[data-g="aurora"]')
     check("the board's background is chosen", layout_saved()["background"] == {"kind": "gradient", "value": "aurora"})
+    page.evaluate("window.__sent = []")
+    page.click('#props [data-pick]')
+    check("Image… opens the picture chooser and asks the add-on what was downloaded on the screens",
+          page.eval_on_selector("#picker", "(e) => !e.hidden") and sent(page) == [{"t": "addon-files"}], str(sent(page)))
+    thumb = "data:image/png;base64," + cover()
+    page.evaluate("(m) => window.__deliver(m)", {"t": "addon-files", "ok": True, "items": [
+        {"ref": "salon/surreal-cherry-3840x2160-26233.jpg", "name": "surreal-cherry-3840x2160-26233.jpg", "screen": "salon", "thumb": thumb},
+        {"ref": "salon/<b>.png", "name": "<b>.png", "screen": "salon"}]})
+    shots = page.eval_on_selector_all("#shots button", "(l) => l.map((e) => [e.dataset.ref, e.textContent, e.style.backgroundImage.slice(0, 27)])")
+    check("its downloads are shown as pictures with their names, a name never as markup",
+          shots == [["salon/surreal-cherry-3840x2160-26233.jpg", "surreal-cherry-3840x2160-26233.jpg", 'url("data:image/png;base64,'],
+                    ["salon/<b>.png", "<b>.png", ""]], str(shots))
+    page.evaluate("window.__sent = []")
+    page.click('#shots button[data-ref="salon/surreal-cherry-3840x2160-26233.jpg"]')
+    check("one chosen is asked of the host for this background",
+          sent(page) == [{"t": "addon-pick", "ref": "salon/surreal-cherry-3840x2160-26233.jpg", "target": "background"}], str(sent(page)))
     page.evaluate("(m) => window.__deliver(m)", {"t": "picked", "target": "background", "url": "https://files.portall.example/ciel.jpg"})
-    check("or a picture of the household's", layout_saved()["background"] == {"kind": "image", "value": "https://files.portall.example/ciel.jpg"})
+    check("or a picture of the household's", layout_saved()["background"] == {"kind": "image", "value": "https://files.portall.example/ciel.jpg"}
+          and page.eval_on_selector("#picker", "(e) => e.hidden"))
+    page.click('#props [data-pick]')
+    page.evaluate("(m) => window.__deliver(m)", {"t": "addon-files", "ok": False, "error": "Ce PC n'est pas encore appairé avec l'add-on Portall : connectez Portall Display une première fois."})
+    check("an add-on it cannot reach says why, in the chooser", "pas encore appairé" in text(page, "#shots"))
+    page.evaluate("window.__sent = []")
+    page.fill("#plink", "4kwallpapers.com/fond")
+    page.click("#plinkgo")
+    check("a link without http is refused before anything is sent", not sent(page) and "http://" in text(page, "#presult"))
+    page.fill("#plink", "https://example.com/fond.jpg")
+    page.click("#plinkgo")
+    check("a link is handed to the host to fetch", sent(page) == [{"t": "link-pick", "url": "https://example.com/fond.jpg", "target": "background"}], str(sent(page)))
+    page.evaluate("(m) => window.__deliver(m)", {"t": "pick-error", "error": "Ce lien mène à une page, pas à une image : ouvrez l'image elle-même puis copiez son adresse."})
+    check("and what it could not do is said there", "pas à une image" in text(page, "#presult"))
+    page.evaluate("window.__sent = []")
+    page.click("#ppc")
+    check("a file of this PC is still one press away", sent(page) == [{"t": "pick-image", "target": "background"}]
+          and page.eval_on_selector("#picker", "(e) => e.hidden"), str(sent(page)))
 
     # Servers: the key goes to the host once and nowhere else.
     page.evaluate("window.__sent = []")
@@ -456,6 +559,7 @@ def main():
         try:
             csp_checks(browser)
             board_checks(browser, shots)
+            touch_checks(browser)
             editor_checks(browser, shots)
         finally:
             browser.close()

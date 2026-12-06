@@ -81,6 +81,10 @@ internal sealed class PortallApp : Form {
         widgets=new WidgetBoard(Icon);
         widgets.Log=line=>log.AppendText(line+"\r\n");
         WidgetBoard.Instance=widgets;
+        // The add-on the widgets ask for the screens' downloaded pictures is
+        // the one this window connects to.
+        WidgetAddon.Host=host.Text.Trim();
+        host.TextChanged+=(s,e)=>WidgetAddon.Host=host.Text.Trim();
     }
     void OpenWidgets(){
         try{OpenWidgetsNow();}
@@ -100,6 +104,10 @@ internal sealed class PortallApp : Form {
         try{WidgetsWatchedNow(on);}catch(Exception){}
     }
     [MethodImpl(MethodImplOptions.NoInlining)] void WidgetsWatchedNow(bool on){if(widgets!=null)widgets.SetWatched(on);}
+    void WidgetsInput(string line){
+        try{WidgetsInputNow(line);}catch(Exception){}
+    }
+    [MethodImpl(MethodImplOptions.NoInlining)] void WidgetsInputNow(string line){if(widgets!=null&&PortallDisplay.InputAllowed(line))widgets.Input(line);}
     void StartConnection() {
         if(worker!=null)return;
         string h=host.Text.Trim();
@@ -116,10 +124,12 @@ internal sealed class PortallApp : Form {
             p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();
         }catch(Exception e){MessageBox.Show(e.Message);Disconnect();}
     }
+    const string InputPrefix="PORTALL-INPUT ";
     void Receive(Process p,string line) {
         if(line==null||IsDisposed||!IsHandleCreated)return;
         BeginInvoke((Action)(()=>{
             if(worker!=p)return;
+            if(line.StartsWith(InputPrefix,StringComparison.Ordinal)){WidgetsInput(line.Substring(InputPrefix.Length));return;}
             log.AppendText(line+"\r\n");
             if(line.StartsWith("En veille",StringComparison.Ordinal)){tray.Text="Portall Display - en veille";videoActive=false;StopAudioTest();WidgetsWatched(false);}
             if(line.StartsWith("Ecran secondaire actif",StringComparison.Ordinal)){tray.Text="Portall Display - actif";videoActive=true;RefreshAudio();WidgetsWatched(true);}
@@ -295,6 +305,9 @@ internal sealed class PortallApp : Form {
                     "--parent "+Process.GetCurrentProcess().Id){UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden});
                 if(helper==null)throw new Exception("Assistant Portall non demarre.");
                 int screen=PortallDisplay.WaitForPortall(helper);
+                // Touches from the panel go up to the window, which hands
+                // them to the widget board; this process only carries them.
+                PortallDisplay.InputSink=line=>Console.WriteLine(InputPrefix+line);
                 PortallDisplay.Run(args[1],screen,0,0,0,args.Length==3&&args[2]=="--forget",true);
                 return 0;
             }catch(System.ComponentModel.Win32Exception e){

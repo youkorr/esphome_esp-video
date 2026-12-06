@@ -16,6 +16,9 @@ using System.Web.Script.Serialization;
 public static class PortallDisplay {
     public static bool PcCommandAllowed(string line) { return line == "media playpause"; }
     public static Rectangle PortallBounds() { return Rectangle.Empty; }
+    // The saved pairing, as the engine reads it from the PC: fingerprint, key.
+    public static byte[] Pairing;
+    public static byte[] SavedPairing(string host) { return Pairing; }
 }
 
 sealed class RecordingPage : IWidgetPage {
@@ -57,6 +60,32 @@ static class HostTest {
             }));
             return 0;
         }
+        if (a[0] == "gallery" || a[0] == "fetch") {
+            WidgetAddon.Host = a[1];
+            WidgetAddon.Port = int.Parse(a[2]);
+            PortallDisplay.Pairing = Hex(a[3]);
+            try {
+                if (a[0] == "gallery") Console.WriteLine(Json(new Dictionary<string, object> { {"items", WidgetAddon.Gallery()} }));
+                else Console.WriteLine(Json(new Dictionary<string, object> { {"url", WidgetAddon.Fetch(a[4])} }));
+            } catch (Exception e) { Console.WriteLine(Json(new Dictionary<string, object> { {"error", Reason(e)} })); }
+            return 0;
+        }
+        if (a[0] == "link") {
+            try { Console.WriteLine(Json(new Dictionary<string, object> { {"url", WidgetFiles.DownloadPicture(a[1])} })); }
+            catch (Exception e) { Console.WriteLine(Json(new Dictionary<string, object> { {"error", Reason(e)} })); }
+            return 0;
+        }
+        if (a[0] == "files") { Console.WriteLine(WidgetFiles.FilesDir); return 0; }
         return 2;
+    }
+    static byte[] Hex(string s) {
+        var b = new byte[s.Length / 2];
+        for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(s.Substring(2 * i, 2), 16);
+        return b;
+    }
+    // The editor's own wording, through the same door.
+    static string Reason(Exception e) {
+        var m = typeof(WidgetEditorForm).GetMethod("Reason", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        return (string)m.Invoke(null, new object[] { e });
     }
 }
