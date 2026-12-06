@@ -1,6 +1,7 @@
 // Process-loopback capture for the explicitly selected application tree.
 #include <windows.h>
 #include <mmdeviceapi.h>
+#include <propsys.h>
 #include <audioclient.h>
 #include <audioclientactivationparams.h>
 #include <wrl.h>
@@ -31,7 +32,7 @@ public:
     }
 };
 
-static HRESULT stream(DWORD pid, HANDLE target, HANDLE owner) {
+static HRESULT applicationClient(DWORD pid, ComPtr<IAudioClient>& client) {
     auto activation = Make<Activation>();
     if (!activation || !activation->ready) return E_OUTOFMEMORY;
     AUDIOCLIENT_ACTIVATION_PARAMS settings{};
@@ -47,7 +48,42 @@ static HRESULT stream(DWORD pid, HANDLE target, HANDLE owner) {
     if (FAILED(hr)) return hr;
     if (WaitForSingleObject(activation->ready, 5000) != WAIT_OBJECT_0) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     if (FAILED(activation->result)) return activation->result;
-    auto client = activation->client;
+    client = activation->client;
+    return S_OK;
+}
+
+static HRESULT endpointClient(ComPtr<IAudioClient>& client) {
+    HRESULT hr;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
+    if (FAILED(hr)) return hr;
+    const PROPERTYKEY marker = {{0x9b7ea032,0xb4fb,0x48a6,{0x85,0x8a,0xb3,0xb6,0x3e,0x92,0xe1,0x20}},2};
+    for (int attempt = 0; attempt < 50; ++attempt) {
+        ComPtr<IMMDeviceCollection> devices;
+        hr = enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &devices);
+        if (FAILED(hr)) return hr;
+        UINT count = 0;
+        hr = devices->GetCount(&count);
+        if (FAILED(hr)) return hr;
+        for (UINT i=0; i<count; ++i) {
+            ComPtr<IMMDevice> item;
+            ComPtr<IPropertyStore> props;
+            if (FAILED(devices->Item(i, &item)) || FAILED(item->OpenPropertyStore(STGM_READ, &props))) continue;
+            PROPVARIANT value{};
+            bool match = SUCCEEDED(props->GetValue(marker, &value)) && value.vt == VT_UI4 && value.ulVal == 1;
+            PropVariantClear(&value);
+            if (match) return item->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                            reinterpret_cast<void**>(client.GetAddressOf()));
+        }
+        Sleep(100);
+    }
+    return HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_AVAILABLE);
+}
+
+static HRESULT stream(DWORD pid, HANDLE target, HANDLE owner) {
+    ComPtr<IAudioClient> client;
+    HRESULT hr = pid ? applicationClient(pid, client) : endpointClient(client);
+    if (FAILED(hr)) return hr;
     WAVEFORMATEX format{WAVE_FORMAT_PCM, 2, 44100, 176400, 4, 16, 0};
     hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK |
         AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, 0, 0, &format, nullptr);
@@ -95,7 +131,7 @@ static HRESULT stream(DWORD pid, HANDLE target, HANDLE owner) {
 }
 
 int captureAppAudio(DWORD pid, DWORD ownerPid) {
-    HANDLE target = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    HANDLE target = OpenProcess(SYNCHRONIZE, FALSE, pid ? pid : ownerPid);
     HANDLE owner = OpenProcess(SYNCHRONIZE, FALSE, ownerPid);
     HRESULT hr = HRESULT_FROM_WIN32(ERROR_INVALID_PARAMETER);
     if (target && owner) {

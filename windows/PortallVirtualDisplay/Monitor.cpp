@@ -21,8 +21,9 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 4 && wcscmp(argv[1], L"--app-audio") == 0) {
         return captureAppAudio(wcstoul(argv[2], nullptr, 10), wcstoul(argv[3], nullptr, 10));
     }
+    bool audio = argc == 3 && wcscmp(argv[1], L"--audio-parent") == 0;
     HANDLE parent = nullptr;
-    if (argc == 3 && wcscmp(argv[1], L"--parent") == 0) {
+    if (argc == 3 && (audio || wcscmp(argv[1], L"--parent") == 0)) {
         wchar_t* end = nullptr;
         unsigned long pid = wcstoul(argv[2], &end, 10);
         if (!pid || !end || *end) return 2;
@@ -35,15 +36,15 @@ int wmain(int argc, wchar_t** argv) {
     if (!state.event) { if (parent) CloseHandle(parent); return 4; }
     SW_DEVICE_CREATE_INFO info = {};
     info.cbSize = sizeof(info);
-    info.pszInstanceId = L"PortallVirtualDisplay";
-    info.pszzHardwareIds = L"PortallVirtualDisplay\0";
-    info.pszzCompatibleIds = L"PortallVirtualDisplay\0";
-    info.pszDeviceDescription = L"Portall Virtual Display";
+    info.pszInstanceId = audio ? L"PortallAudio" : L"PortallVirtualDisplay";
+    info.pszzHardwareIds = audio ? L"PortallAudio\0" : L"PortallVirtualDisplay\0";
+    info.pszzCompatibleIds = audio ? nullptr : L"PortallVirtualDisplay\0";
+    info.pszDeviceDescription = audio ? L"Portall Audio" : L"Portall Virtual Display";
     info.CapabilityFlags = SWDeviceCapabilitiesRemovable |
                            SWDeviceCapabilitiesSilentInstall |
                            SWDeviceCapabilitiesDriverRequired;
     HSWDEVICE device = nullptr;
-    HRESULT hr = SwDeviceCreate(L"PortallVirtualDisplay", L"HTREE\\ROOT\\0",
+    HRESULT hr = SwDeviceCreate(audio ? L"PortallAudio" : L"PortallVirtualDisplay", L"HTREE\\ROOT\\0",
                                 &info, 0, nullptr, Created, &state, &device);
     if (SUCCEEDED(hr)) {
         DWORD wait = WaitForSingleObject(state.event, 15000);

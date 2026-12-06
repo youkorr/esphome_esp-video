@@ -86,10 +86,25 @@ configuration:
           home_assistant:
             name: Montre Home Assistant
             description: Éteint = cet écran ne reçoit aucun jeton (un site ordinaire, un horaire de train…).
+          kiosk_mode:
+            name: Mode kiosque du tableau de bord
+            description: Verrouille uniquement cet écran sur son tableau de bord HA. Nécessite un jeton non administrateur dédié à cet écran.
+          kiosk_pin:
+            name: Code PIN de sortie du kiosque
+            description: 4 à 8 chiffres facultatifs. Maintenir le coin supérieur gauche cinq secondes pour déverrouiller temporairement. Vide, aucune sortie locale.
+          speedtest_key:
+            name: Clé du test réseau local
+            description: Clé hexadécimale de 64 caractères identique à celle du composant ESPHome portall_speedtest. Vide pour désactiver.
+          speedtest_port:
+            name: Port du test réseau local
+            description: Port TCP du service de test optionnel de l’écran (5201 par défaut).
           esphome_device:
             name: 📶 Nom ESPHome de l'écran (Wi-Fi, Bluetooth)
             description: 'Seulement si le journal dit qu''aucun appareil n''a l''adresse de l''écran :
               le nom de son YAML (esphome: name:). Sinon l''écran est trouvé tout seul.'
+          assistant_home:
+            name: Assistant vocal sur l’accueil
+            description: Ouvre le véritable accueil de Portall lors d’une conversation vocale. Pour un accueil partagé, sélectionnez uniquement l’écran associé au satellite vocal.
           blank_after:
             name: Libérer la page après (secondes)
             description: Quand l'écran dort depuis ce temps, le serveur arrête la page. 300 par défaut.
@@ -109,6 +124,9 @@ configuration:
               le coin en haut à gauche. bottom_edge : glisser vers le haut depuis le bas, comme une tablette.
               left_edge, right_edge, top_edge : glisser depuis ce bord vers le milieu. both : le coin
               ou le bord droit.'
+          audio_port:
+            name: Port TCP audio séparé
+            description: Connexion PCM audio facultative vers l’écran.
           stereo:
             name: 🔊 Son en stéréo
             description: 'Le double de données. Carte à jour obligatoire, et num_channels: 2 sur l''enceinte
@@ -120,31 +138,27 @@ configuration:
               si l''écran ne l''affiche pas.'
           jpeg_optimize:
             name: 🗜️ Images allégées
-            description: 'Activé si vide. Chaque image porte des tables de compression faites pour elle
-              : 8 à 15 % plus légère, jusqu''à 40 % sur un petit changement, même image. Désactivez seulement
-              si l''écran n''affiche plus rien.'
+            description: 'Activé si vide. Chaque image porte des tables de compression faites pour elle : 8 à
+              15 % plus légère, jusqu''à 40 % sur un petit changement, même image. Désactivez seulement si l''écran
+              n''affiche plus rien.'
   secondary_display:
     name: 🖥️ Écran secondaire
-    description: Application optionnelle Portall Display. Bureau Windows étendu, connexion locale chiffrée
-      et mise en veille automatique.
+    description: Application optionnelle Portall Display. Bureau Windows étendu, connexion locale chiffrée et mise en veille automatique.
     fields:
       enabled:
         name: Activer l'écran secondaire
       panel:
         name: Écran associé
-        description: Nom de l'écran choisi dans Mes écrans (par exemple salon). Portall isole automatiquement
-          l'affichage secondaire.
+        description: Nom de l'écran choisi dans Mes écrans (par exemple salon). Portall isole automatiquement l'affichage secondaire.
       name:
         name: Nom de diffusion
         description: Portall par défaut. Nom affiché sur la page de connexion.
       portall_display:
         name: Activer Portall Display (PC)
-        description: Réception vidéo chiffrée depuis le client Portall Display pour Windows. Comparez
-          les six chiffres affichés sur le PC et l’écran, puis autorisez.
+        description: Réception vidéo chiffrée depuis le client Portall Display pour Windows. Comparez les six chiffres affichés sur le PC et l’écran, puis autorisez.
       display_audio:
         name: Transmettre le son du PC
-        description: Son de l’application Windows sélectionnée vers le haut-parleur du panneau ou sa sortie
-          Bluetooth. Nécessite le client Windows compatible.
+        description: Son de l’application Windows sélectionnée vers le haut-parleur du panneau ou sa sortie Bluetooth. Nécessite le client Windows compatible.
       display_fps:
         name: Images par seconde (PC)
         description: Valeur par défaut du client Windows, de 1 à 30.
@@ -212,7 +226,8 @@ configuration:
         name: Présentation
         description: 'classic : la présentation habituelle. dashboard : heure, avatar et météo à gauche,
           applications à droite, icône au-dessus du nom. Pour l''essai Cinéma : thème dark, 3 colonnes,
-          taille medium et avatar activé. light reste possible.'
+          taille medium et avatar activé. light reste possible. prism : grille colorée personnalisable via Studio. Les anciennes valeurs aurora et nexus migrent vers prism.
+          Le fond animé utilise le réglage de mouvement.'
       theme:
         name: Thème
         description: Sombre (dark) ou clair (light).
@@ -446,7 +461,8 @@ configuration:
         name: Présentation
         description: 'classic : la présentation habituelle. dashboard : heure, avatar et météo à gauche,
           applications à droite, icône au-dessus du nom. Pour l''essai Cinéma : thème dark, 3 colonnes,
-          taille medium et avatar activé. light reste possible.'
+          taille medium et avatar activé. light reste possible. prism : grille colorée personnalisable via Studio. Les anciennes valeurs aurora et nexus migrent vers prism.
+          Le fond animé utilise le réglage de mouvement.'
       theme:
         name: Thème
         description: Sombre (dark) ou clair (light).

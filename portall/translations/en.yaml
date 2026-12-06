@@ -84,10 +84,25 @@ configuration:
           home_assistant:
             name: Shows Home Assistant
             description: Off = this screen gets no token (an ordinary site, a train board…).
+          kiosk_mode:
+            name: Dashboard kiosk mode
+            description: Lock only this display to its configured HA dashboard. Requires a dedicated non-admin token for this screen.
+          kiosk_pin:
+            name: Kiosk exit PIN
+            description: Optional 4–8 digits. Hold the top-left corner for five seconds to unlock temporarily. Empty means no local exit.
+          speedtest_key:
+            name: Local network test key
+            description: Optional 64-digit hex key matching the ESPHome portall_speedtest component. Leave empty to disable.
+          speedtest_port:
+            name: Local network test port
+            description: TCP port of the optional panel test service (default 5201).
           esphome_device:
             name: 📶 The screen's ESPHome name (Wi-Fi, Bluetooth)
             description: 'Only if the log says no device has the screen''s address: the name in its YAML
               (esphome: name:). Otherwise the screen is found by itself.'
+          assistant_home:
+            name: Voice assistant on Home
+            description: Open the real Portall Home during a voice conversation. For a shared launcher, select only the panel following its voice satellite.
           blank_after:
             name: Release the page after (seconds)
             description: Once the screen has slept this long, the server stops the page. 300 by default.
@@ -106,6 +121,9 @@ configuration:
             description: 'Also set in Settings on the page of links. corner (when empty): hold the top-left
               corner. bottom_edge: swipe up from the bottom, as on a tablet. left_edge, right_edge, top_edge:
               swipe from that edge towards the middle. both: the corner or the right edge.'
+          audio_port:
+            name: Separate audio TCP port
+            description: Optional PCM audio connection to the display.
           stereo:
             name: 🔊 Stereo sound
             description: 'Twice the data. Needs the board updated, and num_channels: 2 on the Bluetooth
@@ -122,26 +140,22 @@ configuration:
               anything.'
   secondary_display:
     name: 🖥️ Secondary display
-    description: Optional Portall Display application. Extended Windows desktop, encrypted local connection
-      and automatic standby.
+    description: Optional Portall Display application. Extended Windows desktop, encrypted local connection and automatic standby.
     fields:
       enabled:
         name: Enable secondary display
       panel:
         name: Associated screen
-        description: Name of the selected screen in My screens (for example salon). Portall automatically
-          isolates the secondary display.
+        description: Name of the selected screen in My screens (for example salon). Portall automatically isolates the secondary display.
       name:
         name: Display name
         description: Portall by default. Shown on the connection page.
       portall_display:
         name: Enable Portall Display (PC)
-        description: Encrypted video from the Portall Display Windows client. Compare six digits on the
-          PC and associated screen, then approve.
+        description: Encrypted video from the Portall Display Windows client. Compare six digits on the PC and associated screen, then approve.
       display_audio:
         name: Stream PC audio
-        description: Stream the selected Windows application’s sound to the panel speaker or its Bluetooth
-          output. Requires the matching Windows client.
+        description: Stream the selected Windows application’s sound to the panel speaker or its Bluetooth output. Requires the matching Windows client.
       display_fps:
         name: Frames per second (PC)
         description: Windows client default, 1 to 30.
@@ -207,7 +221,8 @@ configuration:
         name: Layout
         description: 'classic: the existing layout. dashboard: time, avatar and weather on the left, apps
           on the right, with icons above names. For the Cinema trial: dark theme, 3 columns, medium tile
-          size and avatar on. light also works.'
+          size and avatar on. light also works. prism: customizable colorful grid via Studio. Retired aurora and nexus values migrate to prism.
+          Background animation follows the motion setting.'
       theme:
         name: Theme
         description: Dark or light.
@@ -433,7 +448,8 @@ configuration:
         name: Layout
         description: 'classic: the existing layout. dashboard: time, avatar and weather on the left, apps
           on the right, with icons above names. For the Cinema trial: dark theme, 3 columns, medium tile
-          size and avatar on. light also works.'
+          size and avatar on. light also works. prism: customizable colorful grid via Studio. Retired aurora and nexus values migrate to prism.
+          Background animation follows the motion setting.'
       theme:
         name: Theme
         description: Dark or light.
