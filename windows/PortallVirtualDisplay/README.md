@@ -75,3 +75,13 @@ before connecting this client. PD02 mirror clients remain compatible.
 The server sends authenticated native logical panel dimensions; Windows
 mode switching targets only PTL0001 and tests the requested mode first.
 Hardware verification of resolution switching is pending.
+
+PD03 runtime test: panel geometry negotiation returned 1280x800, but Windows
+reported a 1024x640 capture rectangle and the client aborted on mode-switch
+confirmation. Capture now uses PerMonitorV2 DPI awareness and prints both
+physical display mode and capture rectangle. It selects a mode actually
+reported by EnumDisplaySettingsEx and retains a stable independent Portall
+monitor if the exact mode cannot be confirmed. No server, driver or firmware
+changes in this client-only fix. The 125% DPI hypothesis requires real PC
+confirmation; the logged native mode and capture rectangle distinguish it
+from a Windows source-mode choice.

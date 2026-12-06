@@ -29,8 +29,20 @@ using System.Threading;
 using System.Windows.Forms;
 
 public static class PortallDisplay {
-    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-    public static void DpiAware() { SetProcessDPIAware(); }
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDpiAwarenessContext();
+    [DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr a,IntPtr b);
+    static readonly IntPtr PerMonitorV2=new IntPtr(-4);
+    public static void DpiAware() {
+        // Process default may already have been fixed by the host or WinForms.
+        // Set the capture thread explicitly before enumerating or reading pixels.
+        SetProcessDpiAwarenessContext(PerMonitorV2);
+        if(!AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),PerMonitorV2))
+            SetThreadDpiAwarenessContext(PerMonitorV2);
+        if(!AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),PerMonitorV2))
+            throw new InvalidOperationException("Impossible d'activer les coordonnees physiques DPI PerMonitorV2.");
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
     struct DisplayDevice {
@@ -199,6 +211,7 @@ public static class PortallDisplay {
         }
     }
     public static void SelfTest() {
+        DpiAware();
         if(!IsPortallMonitorId(@"MONITOR\PTL0001\ABC") || IsPortallMonitorId(@"MONITOR\DEL1234\ABC") || IsPortallMonitorId(null)) throw new Exception("Monitor identity test failed");
         var physical=new LiveMonitor {DeviceName="DISPLAY1",Primary=true,Bounds=new Rectangle(0,0,1920,1080)};
         var virtualMonitor=new LiveMonitor {DeviceName="DISPLAY9",Portall=true,Bounds=new Rectangle(1920,0,1024,640)};
@@ -212,6 +225,8 @@ public static class PortallDisplay {
         if(SelectPortall(layout)!=null)throw new Exception("Physical fallback was accepted");
         LiveMonitors(); // Verify native layout and callback ABI on CI.
         if(Marshal.SizeOf(typeof(DisplayMode))!=220||!ValidNativeSize(1280,800)||!ValidNativeSize(800,1280)||ValidNativeSize(1920,1920))throw new Exception("Native display mode layout or bounds failed");
+        var testMode=NewMode();testMode.Width=1280;testMode.Height=800;
+        if(!ExactMode(testMode,1280,800)||ExactMode(testMode,1024,640))throw new Exception("Exact mode selection failed");
         if(CursorOrigin(new Rectangle(3200,-6,1024,640),3220,14,2,3)!=new Point(18,17))throw new Exception("Cursor hotspot mapping failed");
         if(CursorOrigin(new Rectangle(-1280,0,1280,800),-1270,20,1,2)!=new Point(9,18))throw new Exception("Negative desktop coordinate mapping failed");
         using (var b = new Bitmap(64,32)) {
@@ -250,8 +265,10 @@ public static class PortallDisplay {
         [FieldOffset(68)] public ushort Size;
         [FieldOffset(70)] public ushort Extra;
         [FieldOffset(72)] public uint Fields;
+        [FieldOffset(168)] public uint BitsPerPel;
         [FieldOffset(172)] public uint Width;
         [FieldOffset(176)] public uint Height;
+        [FieldOffset(184)] public uint Frequency;
     }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]
     static extern bool EnumDisplaySettingsEx(string name,int index,ref DisplayMode mode,uint flags);
@@ -259,37 +276,87 @@ public static class PortallDisplay {
     static extern int ChangeDisplaySettingsEx(string name,ref DisplayMode mode,IntPtr hwnd,uint flags,IntPtr param);
     static DisplayMode NewMode(){var m=new DisplayMode();m.Size=220;return m;}
     static bool ValidNativeSize(int w,int h){return w>=320&&h>=320&&w<=1920&&h<=1920&&(long)w*h<=2073600;}
+    static bool ExactMode(DisplayMode mode,int w,int h) {
+        return mode.Width==(uint)w&&mode.Height==(uint)h;
+    }
+    static string ModeText(DisplayMode m) {
+        return m.Width+" x "+m.Height+" @ "+m.Frequency+" Hz";
+    }
+    static LiveMonitor StablePanel(string name) {
+        LiveMonitor previous=null;
+        for(int i=0;i<30;i++) {
+            var active=FindPortall();
+            if(active!=null&&active.DeviceName==name) {
+                if(previous!=null&&previous.Bounds==active.Bounds)return active;
+                previous=active;
+            }else previous=null;
+            Thread.Sleep(150);
+        }
+        throw new InvalidOperationException("Le moniteur Portall n'est plus stable ou independant. Aucun autre ecran ne sera capture.");
+    }
     static LiveMonitor FitPanel(string name,int w,int h) {
-        var current=FindPortall();
-        if(current==null||current.DeviceName!=name)throw new InvalidOperationException("Portall monitor changed before resolution negotiation.");
+        var current=StablePanel(name);
         if(!ValidNativeSize(w,h)){
             Console.WriteLine("Dimensions du panneau indisponibles; resolution Windows conservee.");
             return current;
         }
         Console.WriteLine("Resolution native du panneau : "+w+" x "+h);
-        if(current.Bounds.Width==w&&current.Bounds.Height==h)return current;
-        var mode=NewMode();
-        if(!EnumDisplaySettingsEx(name,-1,ref mode,0))throw new InvalidOperationException("Impossible de lire le mode Portall.");
-        mode.Extra=0;mode.Fields=0x00180000;mode.Width=(uint)w;mode.Height=(uint)h;
-        // Test the requested mode first, then apply only to the independently
-        // identified Portall monitor, without changing persistent registry data.
-        if(ChangeDisplaySettingsEx(name,ref mode,IntPtr.Zero,2,IntPtr.Zero)!=0){
-            Console.WriteLine("Mode natif non propose par le pilote; conservation des proportions, sans etirement.");
+        var actual=NewMode();
+        if(!EnumDisplaySettingsEx(name,-1,ref actual,0)){
+            Console.WriteLine("Lecture du mode Windows impossible; conservation de l'ecran actif.");
             return current;
         }
-        var check=FindPortall();
-        if(check==null||check.DeviceName!=name||check.Bounds!=current.Bounds)throw new InvalidOperationException("Portall topology changed before mode switch.");
-        int result=ChangeDisplaySettingsEx(name,ref mode,IntPtr.Zero,0,IntPtr.Zero);
-        if(result!=0){Console.WriteLine("Windows a refuse la resolution native : "+result);return check;}
-        for(int i=0;i<30;i++){
-            Thread.Sleep(100);
-            var active=FindPortall();
-            if(active!=null&&active.DeviceName==name&&active.Bounds.Width==w&&active.Bounds.Height==h){
-                Console.WriteLine("Resolution Portall adaptee : "+active.Bounds.Width+" x "+active.Bounds.Height);
-                return active;
+        Console.WriteLine("Mode Windows physique : "+ModeText(actual)+" | Zone de capture : "+current.Bounds);
+        if(current.Bounds.Width==w&&current.Bounds.Height==h&&ExactMode(actual,w,h))return current;
+        if(!ExactMode(actual,w,h)) {
+            var modes=new HashSet<string>();
+            DisplayMode? selected=null;
+            for(int index=0;index<512;index++) {
+                var candidate=NewMode();
+                if(!EnumDisplaySettingsEx(name,index,ref candidate,0))break;
+                modes.Add(ModeText(candidate));
+                if(!ExactMode(candidate,w,h)||candidate.BitsPerPel<32)continue;
+                if(!selected.HasValue||candidate.Frequency==actual.Frequency)selected=candidate;
             }
-        }
-        throw new InvalidOperationException("Le mode Portall n'a pas ete confirme par Windows. Reconnectez-vous.");
+            Console.WriteLine("Modes proposes : "+String.Join(", ",modes));
+            if(selected.HasValue) {
+                var mode=selected.Value;
+                mode.Extra=0;
+                // Preserve topology: only select the enumerated size, depth and refresh.
+                mode.Fields=0x005C0000;
+                int test=ChangeDisplaySettingsEx(name,ref mode,IntPtr.Zero,2,IntPtr.Zero);
+                Console.WriteLine("Test du mode "+ModeText(mode)+" : "+test);
+                if(test==0) {
+                    var check=StablePanel(name);
+                    if(check.Bounds!=current.Bounds)throw new InvalidOperationException("Topologie modifiee avant changement de resolution.");
+                    int result=ChangeDisplaySettingsEx(name,ref mode,IntPtr.Zero,0,IntPtr.Zero);
+                    Console.WriteLine("Application du mode Windows : "+result);
+                    if(result==0) {
+                        for(int i=0;i<40;i++) {
+                            Thread.Sleep(100);
+                            var active=FindPortall();
+                            var confirmed=NewMode();
+                            if(active!=null&&active.DeviceName==name&&active.Bounds.Width==w&&active.Bounds.Height==h&&
+                               EnumDisplaySettingsEx(name,-1,ref confirmed,0)&&ExactMode(confirmed,w,h)){
+                                Console.WriteLine("Resolution Portall adaptee : "+w+" x "+h);
+                                return active;
+                            }
+                        }
+                    }
+                }
+            }else Console.WriteLine("Mode natif absent des modes proposes par Windows.");
+        }else Console.WriteLine("Le mode physique est deja natif; verification de la zone de capture DPI.");
+        // A mode change is optional. Do not disconnect a working independent
+        // display just because the OS keeps a different source resolution.
+        var fallback=StablePanel(name);
+        var finalMode=NewMode();
+        if(EnumDisplaySettingsEx(name,-1,ref finalMode,0))
+            Console.WriteLine("Mode Windows final : "+ModeText(finalMode));
+        if(fallback.Bounds.Width==w&&fallback.Bounds.Height==h)
+            Console.WriteLine("Zone de capture native : "+w+" x "+h);
+        else
+            Console.WriteLine("Resolution exacte non confirmee; transmission maintenue en "+fallback.Bounds.Width+" x "+fallback.Bounds.Height+", sans deformation.");
+        return fallback;
     }
     public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();
