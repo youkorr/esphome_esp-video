@@ -122,6 +122,11 @@ jobs:
           path: windows/PortallVirtualDisplay/setup/PortallSetup.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PortallAudio-x64-TEST-SIGNED
+          path: windows/PortallVirtualDisplay/audio-package-test-signed/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: PortallVirtualDisplay-build-log
