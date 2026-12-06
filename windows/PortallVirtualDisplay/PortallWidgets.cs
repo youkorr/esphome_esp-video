@@ -526,13 +526,20 @@ internal sealed class WidgetHub {
 
 internal static class WidgetEnvironment {
     static Task<CoreWebView2Environment> created;
+    static bool prepared;
     internal static string WebDir;
+    // Once, before the first WebView2 control exists: the pages written out,
+    // and the loader looked for beside this program, where the setup puts it.
+    internal static void Prepare() {
+        if (prepared) return;
+        prepared = true;
+        WebDir = WidgetFiles.ExtractWeb();
+        try { CoreWebView2Environment.SetLoaderDllFolderPath(AppDomain.CurrentDomain.BaseDirectory); }
+        catch (InvalidOperationException) {}   // already loaded: it was found anyway
+    }
     internal static Task<CoreWebView2Environment> Get() {
-        if (created == null) {
-            WebDir = WidgetFiles.ExtractWeb();
-            CoreWebView2Environment.SetLoaderDllFolderPath(AppDomain.CurrentDomain.BaseDirectory);
-            created = CoreWebView2Environment.CreateAsync(null, Path.Combine(WidgetFiles.CacheDir, "WebView2"), null);
-        }
+        Prepare();
+        if (created == null) created = CoreWebView2Environment.CreateAsync(null, Path.Combine(WidgetFiles.CacheDir, "WebView2"), null);
         return created;
     }
 }
@@ -549,6 +556,7 @@ internal sealed class WidgetView : IWidgetPage {
     internal WidgetView(Control owner, string page) {
         this.owner = owner;
         this.page = page;
+        WidgetEnvironment.Prepare();
         View = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
         owner.Controls.Add(View);
     }
@@ -666,9 +674,19 @@ internal sealed class WidgetBoard {
         this.icon = icon;
         layout = WidgetFiles.LoadLayout();
         if (layout != null) mode = WidgetFiles.ModeOf(layout);
-        timer.Tick += (s, e) => Check();
+        timer.Tick += (s, e) => Guarded();
         timer.Start();
         Check();
+    }
+    // A board that cannot be made says so once and stays away; it never
+    // takes the program down from a timer.
+    void Guarded() {
+        try { Check(); }
+        catch (Exception e) {
+            timer.Stop();
+            if (form != null) form.Hide();
+            if (Log != null) Log("Widgets : le tableau est arrêté (" + e.Message + ").");
+        }
     }
     internal Rectangle Screen { get { return screen; } }
     internal string Layout { get { return layout; } }
@@ -682,7 +700,8 @@ internal sealed class WidgetBoard {
     internal void LayoutChanged(string text) {
         layout = text;
         mode = WidgetFiles.ModeOf(text);
-        Check();
+        if (!timer.Enabled) timer.Start();
+        Guarded();
         if (view != null) view.Post(LayoutMessage());
     }
     // "Ecran secondaire actif" / "En veille" from the picture's worker: while
