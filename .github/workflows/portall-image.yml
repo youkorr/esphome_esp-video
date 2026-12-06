@@ -44,6 +44,7 @@ on:
       - "tools/checkdashboard.py"
       - "tools/checkwindowsdiscovery.py"
       - "tools/checkportall_display.py"
+      - "tools/checkportall_audio.py"
       - "tools/PortallDisplay.ps1"
   workflow_dispatch:
   # From portall-chrome.yml, with the commit that moves the version for a new
@@ -77,6 +78,7 @@ jobs:
       - run: python tools/checksecondarydisplay.py
       - run: python tools/checkwindowsdiscovery.py
       - run: python tools/checkportall_display.py
+      - run: python tools/checkportall_audio.py
       - run: python tools/checkdashboard.py
       - run: python tools/checkprism_browser.py
         env:
@@ -201,7 +203,7 @@ jobs:
           set -eu
           image="$IMAGE:$VERSION"
           docker pull "$image"
-          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py portall/portall_display.py; do
+          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py portall/portall_display.py portall/portall_audio.py; do
             expected=$(sha256sum "$source" | cut -d ' ' -f 1)
             actual=$(docker run --rm --entrypoint sha256sum "$image" "/app/$(basename "$source")" | cut -d ' ' -f 1)
             if [ "$expected" != "$actual" ]; then

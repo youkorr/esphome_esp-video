@@ -156,6 +156,9 @@ configuration:
       portall_display:
         name: Activer Portall Display (PC)
         description: Réception vidéo chiffrée depuis le client Portall Display pour Windows. Comparez les six chiffres affichés sur le PC et l’écran, puis autorisez.
+      display_audio:
+        name: Activer le test audio Portall (PC)
+        description: Test sonore sécurisé vers le haut-parleur du panneau ou sa sortie Bluetooth. Nécessite le client Windows compatible.
       display_fps:
         name: Images par seconde (PC)
         description: Valeur par défaut du client Windows, de 1 à 30.

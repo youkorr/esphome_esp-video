@@ -153,6 +153,9 @@ configuration:
       portall_display:
         name: Enable Portall Display (PC)
         description: Encrypted video from the Portall Display Windows client. Compare six digits on the PC and associated screen, then approve.
+      display_audio:
+        name: Enable Portall audio test (PC)
+        description: Secure sound test to the panel speaker or its Bluetooth output. Requires the matching Windows client.
       display_fps:
         name: Frames per second (PC)
         description: Windows client default, 1 to 30.

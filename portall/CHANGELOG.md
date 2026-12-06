@@ -1,3 +1,9 @@
+## 4.72.24 — Portall Audio first hardware test
+
+- Optional PA01 TLS audio listener on TCP 7252, authenticated with the existing paired PC credential and gated by an active PD04 video session and selected viewer. Audio failures do not interrupt video.
+- Route bounded 20 ms stereo S16LE/44.1 kHz blocks into the selected panel's existing PulseAudio sink; preserve the normal sender, mixer, volume and internal/Bluetooth routing. No ESP32 firmware changes.
+- Windows GUI adds Tester le son, a quiet two-second test tone. This validates transport only; independent Windows audio endpoint, application sound capture and A/V synchronization are not implemented yet.
+
 ## 4.72.23 — Remove obsolete Windows discovery option
 
 - Remove the old MS-MICE discovery-only switch from defaults, schema, French/English configuration labels and add-on startup. No mDNS diagnostic announcement or TCP 7250 listener is started.

@@ -3255,3 +3255,15 @@ Returning to the tile resumes streaming without a new pairing or UAC prompt.
 The Windows client can minimize into the notification area; use its icon to
 restore or disconnect. Disconnect removes the virtual monitor as before.
 Older PD02/PD03 clients do not implement automatic standby.
+
+### Portall Audio transport test (4.72.24)
+
+Enable `display_audio: true` in `secondary_display` and restart the add-on.
+Use the matching Windows GUI, connect and open Secondary display, then click
+Tester le son. A quiet two-second tone is sent over TLS TCP 7252 using the
+existing pairing, only while the selected display is active. The add-on plays
+into the selected panel's existing PulseAudio sink, not the host's default
+sink. The normal Portall PCM sender and ESPHome speaker/router handle output.
+No firmware modification or new manual token. Do not expose TCP 7252 to the
+Internet. The test stops on standby/disconnect; speaker/Bluetooth selection
+stays with ESPHome. No virtual Windows audio endpoint or PC sound capture yet.

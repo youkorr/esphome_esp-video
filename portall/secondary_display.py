@@ -44,6 +44,7 @@ def normalized_options(value):
             "panel": str(value.get("panel") or "").strip(),
             "name": str(value.get("name") or "Portall").strip()[:64] or "Portall",
             "portall_display": value.get("portall_display") is True,
+            "display_audio": value.get("display_audio") is True,
             "display_fps": bounded(value.get("display_fps"), 15, 1, 30),
             "display_width": bounded(value.get("display_width"), 1280, 320, 1920),
             "display_quality": bounded(value.get("display_quality"), 65, 20, 90)}

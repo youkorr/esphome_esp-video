@@ -225,6 +225,8 @@ public static class PortallDisplay {
         if(SelectPortall(layout)!=null)throw new Exception("Physical fallback was accepted");
         LiveMonitors(); // Verify native layout and callback ABI on CI.
         if(Marshal.SizeOf(typeof(DisplayMode))!=220||!ValidNativeSize(1280,800)||!ValidNativeSize(800,1280)||ValidNativeSize(1920,1920))throw new Exception("Native display mode layout or bounds failed");
+        byte[] tone=ToneBlock(10);
+        if(tone.Length!=3528||tone[0]!=tone[2]||tone[1]!=tone[3]||ToneBlock(0)[0]!=0)throw new Exception("PCM test tone layout failed");
         var testMode=NewMode();testMode.Width=1280;testMode.Height=800;
         if(!ExactMode(testMode,1280,800)||ExactMode(testMode,1024,640))throw new Exception("Exact mode selection failed");
         if(CursorOrigin(new Rectangle(3200,-6,1024,640),3220,14,2,3)!=new Point(18,17))throw new Exception("Cursor hotspot mapping failed");
@@ -357,6 +359,48 @@ public static class PortallDisplay {
         else
             Console.WriteLine("Resolution exacte non confirmee; transmission maintenue en "+fallback.Bounds.Width+" x "+fallback.Bounds.Height+", sans deformation.");
         return fallback;
+    }
+    const int AudioRate=44100, AudioSamples=882, AudioBlocks=100;
+    static byte[] ToneBlock(int block) {
+        byte[] pcm=new byte[AudioSamples*4];
+        for(int i=0;i<AudioSamples;i++){
+            int n=block*AudioSamples+i;
+            double fade=Math.Min(1.0,Math.Min(n,AudioSamples*AudioBlocks-1-n)/882.0);
+            short value=(short)(Math.Sin(2*Math.PI*440*n/AudioRate)*3932*fade);
+            for(int ch=0;ch<2;ch++){
+                int pos=i*4+ch*2;pcm[pos]=(byte)value;pcm[pos+1]=(byte)(value>>8);
+            }
+        }
+        return pcm;
+    }
+    public static void AudioTest(string host) {
+        string file=PairFile(host);
+        if(!File.Exists(file))throw new IOException("Appairez Portall Display avant le test audio.");
+        byte[] saved=ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser);
+        if(saved.Length!=64)throw new IOException("Appairage invalide.");
+        byte[] key=new byte[32];Buffer.BlockCopy(saved,32,key,0,32);
+        using(var tcp=new TcpClient()){
+            if(!tcp.ConnectAsync(host,7252).Wait(4000))throw new TimeoutException("Test audio: serveur indisponible.");
+            tcp.NoDelay=true;tcp.ReceiveTimeout=3000;tcp.SendTimeout=3000;
+            using(var tls=new SslStream(tcp.GetStream(),false,(s,cert,chain,errors)=>{
+                if(cert==null)return false;
+                byte[] pin=Hash(cert.GetRawCertData());
+                int diff=0;for(int i=0;i<32;i++)diff|=pin[i]^saved[i];return diff==0;
+            })){
+                tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
+                Send(tls,Join(Encoding.ASCII.GetBytes("PA01R"),key));
+                if(tls.ReadByte()!=1)throw new IOException("Test audio refuse: ouvrez Ecran secondaire et activez le test audio dans l'add-on.");
+                Console.WriteLine("Audio: test 440 Hz, stereo 44100 Hz / 16 bits, 2 secondes.");
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                for(int block=0;block<AudioBlocks;block++){
+                    Send(tls,ToneBlock(block));
+                    if(tls.ReadByte()!=1)throw new IOException("Audio suspendu ou deconnecte.");
+                    int delay=(block+1)*20-(int)clock.ElapsedMilliseconds;
+                    if(delay>0)Thread.Sleep(delay);
+                }
+                Console.WriteLine("Audio: test transmis. Confirmez le son sur le panneau.");
+            }
+        }
     }
     public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();

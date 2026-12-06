@@ -25,21 +25,22 @@ old = {"panels": [{"name": "salon", "token": "!secret untouched"}],
        "secondary_display": {"enabled": True, "panel": "salon", "token": TOKEN,
                              "windows_discovery_test": True}}
 assert sd.migrate_options(old)
-assert old["secondary_display"] == {"enabled": True, "panel": "salon", "name": "Portall", "portall_display": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}
+assert old["secondary_display"] == {"enabled": True, "panel": "salon", "name": "Portall", "portall_display": False, "display_audio": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}
 assert old["panels"][0]["token"] == "!secret untouched"
 assert not sd.migrate_options(old)
 empty = {}
 assert sd.migrate_options(empty)
-assert empty == {"secondary_display": {"enabled": False, "panel": "", "name": "Portall", "portall_display": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}}
+assert empty == {"secondary_display": {"enabled": False, "panel": "", "name": "Portall", "portall_display": False, "display_audio": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}}
 assert "windows_discovery_test" not in sd.normalized_options({**config, "windows_discovery_test": True})
 legacy = {"secondary_display": {**config, "windows_discovery_test": True,
                                "portall_display": True, "display_fps": 30,
                                "display_width": 1280, "display_quality": 70}}
 assert sd.migrate_options(legacy)
-assert legacy["secondary_display"] == {**config, "portall_display": True,
+assert legacy["secondary_display"] == {**config, "portall_display": True, "display_audio": False,
                                       "display_fps": 30, "display_width": 1280,
                                       "display_quality": 70}
 assert not sd.migrate_options(legacy)
+assert sd.normalized_options({"display_audio": True})["display_audio"]
 # Check both form schemas and both translations, not just runtime defaults.
 import yaml
 addon = pathlib.Path(__file__).resolve().parents[1] / "portall"

@@ -19,6 +19,7 @@ import threading
 import time
 
 from secondary_display import MAX_BYTES
+import portall_audio
 from windows_discovery import lan_ipv4, route_ip
 
 PORT = 7251
@@ -161,7 +162,7 @@ def panel_dimensions(panel):
     return (height, width) if rotate in (90, 270) else (width, height)
 
 
-def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0)):
+def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0), audio_gate=None):
     mode = exact(conn, 5)
     demand = mode in (b"PD04P", b"PD04R")
     native = demand or mode in (b"PD03P", b"PD03R")
@@ -173,6 +174,15 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     conn.sendall(struct.pack("!BHB", *profile))
     if native:
         conn.sendall(struct.pack("!HH", *dimensions))
+    ticket = audio_gate.begin() if demand and audio_gate is not None else None
+    try:
+        return receive_video(conn, bridge, demand, native)
+    finally:
+        if ticket is not None:
+            audio_gate.end(ticket)
+
+
+def receive_video(conn, bridge, demand, native):
     first = True
     while True:
         size = struct.unpack("!I", exact(conn, 4, 20 if first and native else 5))[0]
@@ -188,7 +198,7 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
         conn.sendall(b"\x01" if not demand or bridge.viewer_active() else b"\x00")
 
 
-def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), data_root="/data/portall-display"):
+def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), audio_sink=None, data_root="/data/portall-display"):
     stop = threading.Event()
     atexit.register(stop.set)
 
@@ -208,6 +218,10 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), da
                 server.settimeout(0.5)
                 bridge.pairing = (address, "")
                 bridge.pairing_control = pairing
+                audio_gate = portall_audio.Gate(bridge) if audio_sink else None
+                if audio_gate is not None:
+                    portall_audio.start(address, context, credential_file, audio_gate,
+                                        audio_sink, exact, lan_ipv4, stop, log)
                 log(f"Portall Display v2: TLS receiver at {address}:{PORT}; "
                     f"defaults {profile[0]} fps / {profile[1]} px / JPEG {profile[2]}")
                 while not stop.is_set():
@@ -222,7 +236,7 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), da
                             raw.settimeout(3)
                             with context.wrap_socket(raw, server_side=True) as conn:
                                 log(f"Portall Display: TLS connection from {peer[0]}")
-                                receive(conn, bridge, pairing, pin, credential_file, profile, dimensions)
+                                receive(conn, bridge, pairing, pin, credential_file, profile, dimensions, audio_gate)
                         except (OSError, EOFError, ValueError):
                             pass
                         finally:
@@ -232,6 +246,7 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), da
         except Exception as error:
             log(f"Portall Display unavailable: {type(error).__name__}: {error}")
         finally:
+            stop.set()
             bridge.pairing = None
             bridge.pairing_control = None
 

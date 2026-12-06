@@ -1112,10 +1112,18 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
                 from portall_display import start as start_portall_display, panel_dimensions
                 target_panel = _SCREENS.get(str(screens[0]).lower(), {})
                 opts = launcher.display_bridge.normalized_options(sd)
+                audio_sink = None
+                if opts["display_audio"]:
+                    from portall_audio import unique_sink
+                    audio_sink = unique_sink(str(target_panel.get("host") or ""),
+                                             [str(p.get("host") or "") for p in _SCREENS.values()])
+                    if audio_sink is None:
+                        say("Portall Audio: ambiguous panel sink; disabled")
                 start_portall_display(bridge, str(target_panel.get("host") or ""), say,
                                       panel_name=str(screens[0]), profile=(opts["display_fps"],
                                       opts["display_width"], opts["display_quality"]),
-                                      dimensions=panel_dimensions(target_panel))
+                                      dimensions=panel_dimensions(target_panel),
+                                      audio_sink=audio_sink)
     return where
 
 

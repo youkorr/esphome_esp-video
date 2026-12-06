@@ -10,9 +10,11 @@ internal sealed class PortallApp : Form {
     readonly Button connect=new Button {Text="Connecter",AutoSize=true};
     readonly Button stop=new Button {Text="Deconnecter",AutoSize=true,Enabled=false};
     readonly Button settings=new Button {Text="Parametres d'affichage",AutoSize=true};
+    readonly Button audioButton=new Button {Text="Tester le son",AutoSize=true,Enabled=false};
     readonly CheckBox forget=new CheckBox {Text="Nouvel appairage",AutoSize=true};
     readonly TextBox log=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
-    Process worker;
+    Process worker, audioTest;
+    bool videoActive;
     readonly NotifyIcon tray=new NotifyIcon();
     readonly ToolStripMenuItem trayConnect=new ToolStripMenuItem("Connecter");
     readonly ToolStripMenuItem trayDisconnect=new ToolStripMenuItem("Deconnecter");
@@ -20,9 +22,10 @@ internal sealed class PortallApp : Form {
         Text="Portall Display"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
         var top=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(8)};
         top.Controls.Add(new Label {Text="Serveur Portall",AutoSize=true,Margin=new Padding(3,8,3,3)});
-        top.Controls.Add(host);top.Controls.Add(connect);top.Controls.Add(stop);top.Controls.Add(settings);top.Controls.Add(forget);
+        top.Controls.Add(host);top.Controls.Add(connect);top.Controls.Add(stop);top.Controls.Add(settings);top.Controls.Add(audioButton);top.Controls.Add(forget);
         Controls.Add(log);Controls.Add(top);
         connect.Click+=(s,e)=>StartConnection();stop.Click+=(s,e)=>Disconnect();
+        audioButton.Click+=(s,e)=>StartAudioTest();
         settings.Click+=(s,e)=>Process.Start(new ProcessStartInfo("ms-settings:display"){UseShellExecute=true});
         tray.Icon=Icon;tray.Text="Portall Display - deconnecte";tray.Visible=true;
         var menu=new ContextMenuStrip();
@@ -59,8 +62,8 @@ internal sealed class PortallApp : Form {
         BeginInvoke((Action)(()=>{
             if(worker!=p)return;
             log.AppendText(line+"\r\n");
-            if(line.StartsWith("En veille",StringComparison.Ordinal))tray.Text="Portall Display - en veille";
-            if(line.StartsWith("Ecran secondaire actif",StringComparison.Ordinal))tray.Text="Portall Display - actif";
+            if(line.StartsWith("En veille",StringComparison.Ordinal)){tray.Text="Portall Display - en veille";videoActive=false;StopAudioTest();}
+            if(line.StartsWith("Ecran secondaire actif",StringComparison.Ordinal)){tray.Text="Portall Display - actif";videoActive=true;audioButton.Enabled=audioTest==null;}
             if(line.StartsWith("Code: ",StringComparison.Ordinal)) {
                 RestoreWindow();
                 bool ok=MessageBox.Show("Code : "+line.Substring(6)+"\r\n\r\nComparez avec votre ecran Portall. Les deux codes sont-ils identiques ?","Appairage Portall",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
@@ -68,10 +71,42 @@ internal sealed class PortallApp : Form {
             }
         }));
     }
-    void Reset(){var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";}
+    void StartAudioTest(){
+        if(!videoActive||worker==null||audioTest!=null)return;
+        var p=new Process {StartInfo=new ProcessStartInfo(Application.ExecutablePath,"--audio-test "+host.Text.Trim()){
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
+        },EnableRaisingEvents=true};
+        audioTest=p;audioButton.Enabled=false;
+        p.OutputDataReceived+=(s,e)=>AudioLog(p,e.Data);
+        p.ErrorDataReceived+=(s,e)=>AudioLog(p,e.Data);
+        p.Exited+=(s,e)=>{
+            try{p.WaitForExit();}catch(InvalidOperationException){}
+            if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{
+                if(audioTest==p){audioTest=null;p.Dispose();audioButton.Enabled=videoActive&&worker!=null;}
+            }));
+        };
+        try{p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();}
+        catch(Exception e){log.AppendText("Audio: "+e.Message+"\r\n");StopAudioTest();}
+    }
+    void AudioLog(Process p,string line){
+        if(line==null||IsDisposed||!IsHandleCreated)return;
+        BeginInvoke((Action)(()=>{if(audioTest==p)log.AppendText(line+"\r\n");}));
+    }
+    void StopAudioTest(){
+        var p=audioTest;audioTest=null;
+        if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}finally{p.Dispose();}}
+        audioButton.Enabled=videoActive&&worker!=null;
+    }
+    void Reset(){videoActive=false;StopAudioTest();var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";}
     void Disconnect(){var p=worker;if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}Reset();}}
     [STAThread] static int Main(string[] args){
         if(args.Length==1&&args[0]=="--self-test"){PortallDisplay.SelfTest();return 0;}
+        if(args.Length==2&&args[0]=="--audio-test"){
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput()){AutoFlush=true});
+            Console.SetError(new StreamWriter(Console.OpenStandardError()){AutoFlush=true});
+            try{PortallDisplay.AudioTest(args[1]);return 0;}
+            catch(Exception e){Console.Error.WriteLine("Audio: "+e.Message);return 1;}
+        }
         if(args.Length>=2&&args[0]=="--worker") {
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput()){AutoFlush=true});
             Console.SetError(new StreamWriter(Console.OpenStandardError()){AutoFlush=true});

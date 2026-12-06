@@ -51,7 +51,7 @@ print(f"Image for {machine}, version {open(os.path.join(APP, 'BUNDLE')).read().s
 print("The add-on's own code:")
 for module in ("ha_send", "udisp_send", "run", "launcher", "logos", "files",
                "homekit", "voice", "voicelinks", "alerts", "notices",
-               "morning", "signin", "windows_discovery", "portall_display"):
+               "morning", "signin", "windows_discovery", "portall_display", "portall_audio"):
     try:
         __import__(module)
         need(True, f"{module}.py imports")
@@ -62,6 +62,7 @@ print("What it runs beside the browser:")
 for tool, why in (("pulseaudio", "the page's sound"),
                   ("pactl", "the page's sound"),
                   ("parec", "the page's sound"),
+                  ("pacat", "Portall PC audio"),
                   ("Xvfb", "signing in from a telephone"),
                   ("x11vnc", "signing in from a telephone"),
                   ("websockify", "signing in from a telephone"),
