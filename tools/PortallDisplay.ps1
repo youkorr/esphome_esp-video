@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing,System.Windows.Forms
-Add-Type -ReferencedAssemblies System.Drawing,System.Windows.Forms -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -73,7 +73,7 @@ public static class PortallDisplay {
             })) {
                 tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
                 var auth=System.Text.Encoding.ASCII.GetBytes("PD01"+parts[1]);
-                tls.Write(auth); tls.Flush();
+                tls.Write(auth,0,auth.Length); tls.Flush();
                 if(tls.ReadByte()!=1) throw new Exception("Pairing rejected");
                 Console.WriteLine("Connected. Ctrl+C to stop.");
                 using(var bitmap=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb))
@@ -84,8 +84,9 @@ public static class PortallDisplay {
                         byte[] frame=Encode(bitmap,width,quality);
                         if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
                         int n=frame.Length;
-                        tls.Write(new byte[]{(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n});
-                        tls.Write(frame); tls.Flush();
+                        byte[] header = new byte[]{(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n};
+                        tls.Write(header,0,header.Length);
+                        tls.Write(frame,0,frame.Length); tls.Flush();
                         if(tls.ReadByte()!=1) throw new IOException("Frame rejected or disconnected");
                         int delay=1000/fps-(int)timer.ElapsedMilliseconds;
                         if(delay>0)Thread.Sleep(delay);
