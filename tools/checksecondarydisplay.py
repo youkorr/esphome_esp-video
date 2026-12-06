@@ -13,11 +13,28 @@ import secondary_display as sd
 from playwright.sync_api import sync_playwright
 
 TOKEN = "a" * 40
-config = {"enabled": True, "panel": "salon", "token": TOKEN}
+config = {"enabled": True, "panel": "salon", "name": "Portall test"}
 assert sd.for_screens({}, ("salon",)) is None
 assert sd.for_screens(config, ("salon", "other")) is None
 assert sd.for_screens(config, ("other",)) is None
-assert sd.for_screens({**config, "token": "short"}, ("salon",)) is None
+assert sd.for_screens({**config, "enabled": False}, ("salon",)) is None
+old = {"panels": [{"name": "salon", "token": "!secret untouched"}],
+       "secondary_display": {"enabled": True, "panel": "salon", "token": TOKEN}}
+assert sd.migrate_options(old)
+assert old["secondary_display"] == {"enabled": True, "panel": "salon", "name": "Portall"}
+assert old["panels"][0]["token"] == "!secret untouched"
+assert not sd.migrate_options(old)
+empty = {}
+assert sd.migrate_options(empty)
+assert empty == {"secondary_display": {"enabled": False, "panel": "", "name": "Portall"}}
+auto = sd.for_screens(config, ("salon",))
+assert auto is not None and auto.name == "Portall test"
+assert not auto.authorized("Bearer " + TOKEN)
+key_file = sd.receiver_key_file(auto)
+assert key_file.stat().st_mode & 0o777 == 0o600
+assert key_file.parent.stat().st_mode & 0o777 == 0o700
+assert auto.authorized("Bearer " + key_file.read_text().strip())
+assert not sd.for_screens(config, ("salon",)).authorized("Bearer " + key_file.read_text().strip())
 now = [0.0]
 bridge = sd.Bridge(TOKEN, clock=lambda: now[0])
 assert not bridge.authorized("Bearer wrong")
@@ -44,11 +61,13 @@ links = [{"name": "Secondary display", "url": sd.PATH, "icon": "bureau"}]
 off = launcher.start(links, port=0, clock=False)
 assert off
 request(off.rstrip("/") + sd.PATH, code=404)
-on = launcher.start(links, port=0, clock=False, secondary_display=sd.Bridge(TOKEN))
+on = launcher.start(links, port=0, clock=False, secondary_display=sd.Bridge(TOKEN, name="<Portall>"))
 assert on
 page_url = on.rstrip("/") + sd.PATH
 frame_url = on.rstrip("/") + sd.FRAME
-assert TOKEN.encode() not in request(page_url)
+body = request(page_url)
+assert TOKEN.encode() not in body
+assert b"&lt;Portall&gt;" in body
 assert request(frame_url, code=204) == b""
 headers = {"Content-Type": "image/jpeg", "Authorization": "Bearer " + TOKEN}
 request(frame_url, frame, {"Content-Type": "image/jpeg"}, 403)

@@ -141,6 +141,18 @@ configuration:
             description: 'Activé si vide. Chaque image porte des tables de compression faites pour elle : 8 à
               15 % plus légère, jusqu''à 40 % sur un petit changement, même image. Désactivez seulement si l''écran
               n''affiche plus rien.'
+  secondary_display:
+    name: 🖥️ Écran secondaire
+    description: Application optionnelle, indépendante des thèmes. Pont vidéo expérimental local ; la découverte Windows et AirPlay ne sont pas encore disponibles.
+    fields:
+      enabled:
+        name: Activer l'écran secondaire
+      panel:
+        name: Écran associé
+        description: Nom exact d'un écran actif utilisant un lanceur non partagé.
+      name:
+        name: Nom de diffusion
+        description: Portall par défaut. Nom réservé pour le futur récepteur ; aucune annonce réseau pour le moment.
   links:
     name: 🔗 3 · Liens communs
     description: Les tuiles de la page de liens, pour tous les écrans qui n'ont pas la leur (voir 5).
@@ -573,18 +585,6 @@ configuration:
       slideshow_shade:
         name: 🌗 Voile sur l'écran de veille
         description: 'Assombrit seulement les coins où il y a quelque chose : none, light ou strong.'
-  secondary_display:
-    name: Écran secondaire expérimental
-    description: Pont JPEG local pour un récepteur externe. Miracast et Windows + K ne sont pas encore disponibles.
-    fields:
-      enabled:
-        name: Activer le pont expérimental
-      panel:
-        name: Nom de l'écran dédié
-        description: Le lanceur de cet écran ne doit pas être partagé avec un autre écran actif.
-      token:
-        name: Jeton du récepteur
-        description: 32 à 128 caractères ASCII parmi lettres, chiffres, tiret et souligné.
   security_cameras:
     name: Caméras de sécurité
     description: Caméras de la page Sécurité du thème Prism.

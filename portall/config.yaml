@@ -1,5 +1,5 @@
 name: Portall
-version: "4.72.14"
+version: "4.72.15"
 # Home Assistant identifies an add-on by its slug, so this one moving from
 # usb_display_panel to portall makes the Supervisor see a NEW add-on: options
 # are not carried over and /data starts empty, which means the browser
@@ -178,6 +178,11 @@ options:
         # it such a panel inherits the tokens the links carry and is treated
         # as a dashboard.
         home_assistant: true
+  # Standalone option, not part of a panel or theme. Authentication is internal.
+  secondary_display:
+    enabled: false
+    panel: ""
+    name: Portall
   links:
     - name: Home Assistant
       # From inside an add-on this is the name Home Assistant answers to. Use
@@ -411,10 +416,6 @@ options:
   #     wake: false
   alerts: []
   # Optional camera list for Prism Security (no stream outside that view).
-  secondary_display:
-    enabled: false
-    panel: ""
-    token: ""
   security_cameras: []
   # What every panel inherits unless its own advanced: says otherwise.
   # All off. Turn one on only while something is already wrong: each
@@ -495,6 +496,10 @@ schema:
         audio_port: port?
         sharp: bool?
         jpeg_optimize: bool?
+  secondary_display:
+    enabled: bool
+    panel: str
+    name: str
   links:
     - name: str
       url: str
@@ -631,10 +636,6 @@ schema:
       slideshow_avatar_position: list(top_left|top|top_right|left|center|right|bottom_left|bottom|bottom_right)?
       slideshow_avatar_size: list(small|medium|large|huge)?
       slideshow_shade: list(none|light|strong)?
-  secondary_display:
-    enabled: bool
-    panel: str
-    token: password?
   security_cameras:
     - entity: str
       name: str?

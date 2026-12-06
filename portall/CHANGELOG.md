@@ -1,3 +1,10 @@
+## 4.72.15 — Visible secondary-display settings
+
+- Put Secondary display in a separate configuration section directly after My screens, with an enable switch, associated screen and display name.
+- Migrate saved options automatically, preserve the selected screen and enabled state, remove the old manual token and leave other settings intact.
+- Generate an internal per-process receiver key; store it only in a private temporary file for trusted local test producers. No token in the form, page or logs.
+- Keep the bridge opt-in and dedicated to a single launcher. The name is not advertised yet; Miracast, AirPlay and extended desktop negotiation remain unimplemented.
+
 ## 4.72.14 — Experimental secondary-display bridge
 
 - Add an optional, dedicated-panel Secondary display tile. In Prism it is available in Applications and can be placed on Home as usual.

@@ -3,9 +3,16 @@
 No Miracast listener or advertisement here. One configured panel, one latest
 frame, no network listener beyond the launcher's existing loopback server.
 """
+import atexit
 import hmac
+import html
 import io
+import os
+import pathlib
 import re
+import secrets
+import shutil
+import tempfile
 import threading
 import time
 
@@ -19,22 +26,55 @@ def valid_token(token):
     return isinstance(token, str) and re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token) is not None
 
 
+def normalized_options(value):
+    """The visible form has exactly three fields; obsolete tokens are discarded."""
+    value = value if isinstance(value, dict) else {}
+    return {"enabled": value.get("enabled") is True,
+            "panel": str(value.get("panel") or "").strip(),
+            "name": str(value.get("name") or "Portall").strip()[:64] or "Portall"}
+
+
+def migrate_options(options):
+    """Materialize missing saved fields without enabling or touching other settings."""
+    wanted = normalized_options(options.get("secondary_display"))
+    if options.get("secondary_display") == wanted:
+        return False
+    options["secondary_display"] = wanted
+    return True
+
+
 def for_screens(config, screens):
     """Refuse shared homes: the PC picture must never go to another panel."""
-    if not isinstance(config, dict) or config.get("enabled") is not True:
+    config = normalized_options(config)
+    if not config["enabled"]:
         return None
-    target = str(config.get("panel") or "").strip().casefold()
+    target = config["panel"].casefold()
     if not target or len(screens) != 1 or str(screens[0]).strip().casefold() != target:
         return None
-    token = config.get("token")
-    return Bridge(token) if valid_token(token) else None
+    return Bridge(secrets.token_urlsafe(32), name=config["name"])
+
+
+def receiver_key_file(bridge):
+    """Private, per-process key for a trusted local test producer."""
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="portall-display-"))
+    try:
+        path = folder / "receiver.key"
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(bridge._token + b"\n")
+    except OSError:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    return path
 
 
 class Bridge:
-    def __init__(self, token, clock=time.monotonic):
+    def __init__(self, token, clock=time.monotonic, name="Portall"):
         if not valid_token(token):
             raise ValueError("Invalid secondary-display token")
         self._token = token.encode("ascii")
+        self.name = name
         self._clock = clock
         self._lock = threading.Lock()
         self._frame = None
@@ -95,6 +135,7 @@ padding:10px 18px;border-radius:12px;text-decoration:none}
 small{max-width:38em;color:#cbd5e1}
 </style></head><body>
 <img id="frame" hidden alt=""><section id="status"><h1 id="heading">Écran secondaire</h1>
+<p id="receiver">PORTALL_RECEIVER_NAME</p>
 <p id="waiting">En attente du pont vidéo expérimental</p>
 <small id="detail">Miracast et la découverte Windows + K ne sont pas encore implémentés.
 Un récepteur externe doit fournir les images JPEG.</small></section>
@@ -180,7 +221,7 @@ def handle(handler, bridge, post=False):
                 handler.end_headers()
         return True
     if path.path == PATH:
-        handler._reply(PAGE, "text/html; charset=utf-8",
+        handler._reply(PAGE.replace(b"PORTALL_RECEIVER_NAME", html.escape(bridge.name).encode("utf-8")), "text/html; charset=utf-8",
                        {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
                         "X-Content-Type-Options": "nosniff"})
     else:

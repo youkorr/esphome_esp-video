@@ -971,7 +971,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
         if isinstance(sd, dict) and sd.get("enabled") is True:
             target = str(sd.get("panel") or "").strip().casefold()
             if target in [str(s).strip().casefold() for s in screens] and bridge is None:
-                say("Secondary display: requires a launcher used only by the selected panel and a valid token")
+                say("Secondary display: requires a launcher used only by the selected panel")
         if bridge is not None:
             french = str(config.get("locale") or "").lower().startswith("fr")
             links.append({"name": "Écran secondaire" if french else "Secondary display",
@@ -1102,6 +1102,11 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
         say(f"Launcher{label}: {len(links)} link(s) at {where}")
         if bridge is not None:
             say(f"Secondary display (experimental JPEG bridge only): {where.rstrip('/')}{launcher.display_bridge.FRAME}")
+            try:
+                key_path = launcher.display_bridge.receiver_key_file(bridge)
+                say(f"Secondary display: private local receiver key file: {key_path}")
+            except OSError:
+                say("Secondary display: could not create the local test key file; the bridge remains private")
     return where
 
 
@@ -2327,7 +2332,7 @@ def show_enabled_switch():
 
 
 def _show_enabled_switch():
-    """Write `enabled: true` into every saved screen that has no such key.
+    """Materialize missing screen switches and secondary-display options.
 
     WHY. Reported straight after the switch shipped: "il aurait fallu qu'il
     soit visible dans option de mes ecrans". A screen saved before 4.31.0 has
@@ -2363,15 +2368,18 @@ def _show_enabled_switch():
         panels = options.get("panels") or []
         say_dropped_exceptions(panels)
         missing = [p for p in panels if isinstance(p, dict) and "enabled" not in p]
-        if not missing and not migrated:
+        display_migrated = (launcher.display_bridge.migrate_options(options)
+                            if launcher is not None else False)
+        if not missing and not migrated and not display_migrated:
             return False
         # Right after the name, which is where the form lists it.
-        options["panels"] = [
-            p if not isinstance(p, dict) or "enabled" in p else
-            {**{k: v for k, v in p.items() if k == "name"}, "enabled": True,
-             **{k: v for k, v in p.items() if k != "name"}}
-            for p in panels
-        ]
+        if missing:
+            options["panels"] = [
+                p if not isinstance(p, dict) or "enabled" in p else
+                {**{k: v for k, v in p.items() if k == "name"}, "enabled": True,
+                 **{k: v for k, v in p.items() if k != "name"}}
+                for p in panels
+            ]
         body = json.dumps({"options": options}).encode()
         with urllib.request.urlopen(urllib.request.Request(
                 f"{SUPERVISOR_API}/addons/self/options", data=body,
@@ -2387,6 +2395,8 @@ def _show_enabled_switch():
             "switched on. It shows in the form under My screens from now on.")
     if migrated:
         say(f"Migrated {migrated} retired launcher layout(s) to Prism.")
+    if display_migrated:
+        say("Secondary display: saved the standalone configuration group; no manual token needed.")
     return True
 
 
