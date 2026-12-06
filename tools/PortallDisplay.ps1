@@ -41,7 +41,7 @@ public static class PortallDisplay {
             graphics.DrawImage(source,0,0,w,h);
             ImageCodecInfo codec = Array.Find(ImageCodecInfo.GetImageEncoders(),
                                               c => c.MimeType == "image/jpeg");
-            parameters.Param[0] = new EncoderParameter(Encoder.Quality,(long)quality);
+            parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)quality);
             resized.Save(output,codec,parameters);
             return output.ToArray();
         }
