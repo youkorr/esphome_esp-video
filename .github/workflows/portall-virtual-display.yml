@@ -64,6 +64,8 @@ jobs:
           $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
           cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT Monitor.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build graphical Windows client
+        run: .\Build-Gui.ps1
       - name: Check client and package development artifacts
         run: |
           powershell -NoProfile -File ..\..\tools\PortallDisplay.ps1 -SelfTest
@@ -75,7 +77,7 @@ jobs:
           Copy-Item $dll.FullName package
           Copy-Item $inf.FullName package
           Get-ChildItem -Recurse -Filter PortallVirtualDisplay.cat | Where-Object { $_.FullName -notmatch '\\packages\\|\\package\\' } | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName package }
-          Copy-Item PortallMonitor.exe,LICENSE-MS-PL.txt,README.md package
+          Copy-Item PortallMonitor.exe,PortallDisplay.exe,LICENSE-MS-PL.txt,README.md package
           Copy-Item ..\..\tools\PortallDisplay.ps1 package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -88,6 +90,11 @@ jobs:
         with:
           name: PortallVirtualDisplay-x64-TEST-SIGNED
           path: windows/PortallVirtualDisplay/package-test-signed/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PortallSetup-x64-TEST-SIGNED
+          path: windows/PortallVirtualDisplay/setup/PortallSetup.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

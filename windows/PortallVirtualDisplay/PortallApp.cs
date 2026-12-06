@@ -1,0 +1,74 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+using System.Threading;
+
+internal sealed class PortallApp : Form {
+    readonly TextBox host=new TextBox {Text="192.168.1.30",Width=180};
+    readonly Button connect=new Button {Text="Connecter",AutoSize=true};
+    readonly Button stop=new Button {Text="Deconnecter",AutoSize=true,Enabled=false};
+    readonly Button settings=new Button {Text="Parametres d'affichage",AutoSize=true};
+    readonly CheckBox forget=new CheckBox {Text="Nouvel appairage",AutoSize=true};
+    readonly TextBox log=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
+    Process worker;
+    PortallApp() {
+        Text="Portall Display"; Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
+        var top=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(8)};
+        top.Controls.Add(new Label {Text="Serveur Portall",AutoSize=true,Margin=new Padding(3,8,3,3)});
+        top.Controls.Add(host);top.Controls.Add(connect);top.Controls.Add(stop);top.Controls.Add(settings);top.Controls.Add(forget);
+        Controls.Add(log);Controls.Add(top);
+        connect.Click+=(s,e)=>StartConnection();stop.Click+=(s,e)=>Disconnect();
+        settings.Click+=(s,e)=>Process.Start(new ProcessStartInfo("ms-settings:display"){UseShellExecute=true});
+        FormClosing+=(s,e)=>Disconnect();
+        log.AppendText("Portall - bureau etendu uniquement. Aucun ecran physique ne sera capture.\r\n");
+    }
+    void StartConnection() {
+        string h=host.Text.Trim();
+        if(Uri.CheckHostName(h)==UriHostNameType.Unknown){MessageBox.Show("Adresse IP ou nom de serveur invalide.");return;}
+        try {
+            var p=new Process {StartInfo=new ProcessStartInfo(Application.ExecutablePath,"--worker "+h+(forget.Checked?" --forget":"")) {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
+            },EnableRaisingEvents=true};
+            worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;
+            p.OutputDataReceived+=(s,e)=>Receive(p,e.Data);
+            p.ErrorDataReceived+=(s,e)=>Receive(p,e.Data);
+            p.Exited+=(s,e)=>{if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{if(worker==p){log.AppendText("Connexion terminee.\r\n");Reset();}}));};
+            p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();
+        }catch(Exception e){MessageBox.Show(e.Message);Disconnect();}
+    }
+    void Receive(Process p,string line) {
+        if(line==null||IsDisposed||!IsHandleCreated)return;
+        BeginInvoke((Action)(()=>{
+            if(worker!=p)return;
+            log.AppendText(line+"\r\n");
+            if(line.StartsWith("Code: ",StringComparison.Ordinal)) {
+                bool ok=MessageBox.Show("Code : "+line.Substring(6)+"\r\n\r\nComparez avec votre ecran Portall. Les deux codes sont-ils identiques ?","Appairage Portall",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+                try{if(!p.HasExited){p.StandardInput.WriteLine(ok?"o":"n");p.StandardInput.Flush();}}catch(IOException){}
+            }
+        }));
+    }
+    void Reset(){var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;}
+    void Disconnect(){var p=worker;if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}Reset();}}
+    [STAThread] static int Main(string[] args){
+        if(args.Length==1&&args[0]=="--self-test"){PortallDisplay.SelfTest();return 0;}
+        if(args.Length>=2&&args[0]=="--worker") {
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput()){AutoFlush=true});
+            Console.SetError(new StreamWriter(Console.OpenStandardError()){AutoFlush=true});
+            Console.SetIn(new StreamReader(Console.OpenStandardInput()));
+            Process helper=null;
+            try {
+                PortallDisplay.DpiAware();
+                helper=Process.Start(new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PortallMonitor.exe"),
+                    "--parent "+Process.GetCurrentProcess().Id){UseShellExecute=false,CreateNoWindow=true});
+                int screen=PortallDisplay.WaitForPortall();
+                if(helper.HasExited)throw new Exception("Portall monitor helper exited: "+helper.ExitCode);
+                PortallDisplay.Run(args[1],screen,0,0,0,args.Length==3&&args[2]=="--forget",true);
+                return 0;
+            }catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}
+            finally{if(helper!=null){try{if(!helper.HasExited)helper.Kill();}catch(InvalidOperationException){}helper.Dispose();}}
+        }
+        PortallDisplay.DpiAware();Application.EnableVisualStyles();Application.Run(new PortallApp());return 0;
+    }
+}

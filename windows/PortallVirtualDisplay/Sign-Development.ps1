@@ -13,7 +13,8 @@ $dll = Join-Path $Destination 'PortallVirtualDisplay.dll'
 $client = Join-Path $Destination 'PortallDisplay.ps1'
 $helper = Join-Path $Destination 'PortallMonitor.exe'
 $installer = Join-Path $Destination 'Install-Portall.ps1'
-foreach ($file in @($catalog,$inf,$dll,$client,$helper,$installer)) {
+$app = Join-Path $Destination 'PortallDisplay.exe'
+foreach ($file in @($catalog,$inf,$dll,$client,$helper,$installer,$app)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
 }
 $sdk = Join-Path $PSScriptRoot 'packages\Microsoft.Windows.SDK.CPP.10.0.28000.3231'
@@ -37,7 +38,7 @@ try {
         Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null
     }
     # Preserve the already-generated catalog's INF/DLL hashes: do NOT modify the DLL.
-    foreach ($file in @($catalog,$helper)) {
+    foreach ($file in @($catalog,$helper,$app)) {
         & $signTool.FullName sign /fd SHA256 /s My /sha1 $thumb /v $file
         if ($LASTEXITCODE -ne 0) { throw "SignTool signing failed: $file" }
     }
@@ -45,7 +46,7 @@ try {
         $signature = Set-AuthenticodeSignature -FilePath $file -Certificate $cert -HashAlgorithm SHA256
         if ($signature.Status -ne 'Valid') { throw "Script signature failed: $file $($signature.Status)" }
     }
-    foreach ($file in @($catalog,$client,$helper,$installer)) {
+    foreach ($file in @($catalog,$client,$helper,$installer,$app)) {
         $signature = Get-AuthenticodeSignature -FilePath $file
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumb) {
             throw "Unexpected signature: $file $($signature.Status)"
@@ -55,6 +56,32 @@ try {
         & $signTool.FullName verify /pa /v /c $catalog $file
         if ($LASTEXITCODE -ne 0) { throw "Catalog membership verification failed: $file" }
     }
+    # Build a self-contained GUI installer from the exact signed payload.
+    $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $resources = @()
+    foreach ($name in @('PortallDevelopment.cer','PortallVirtualDisplay.cat','PortallVirtualDisplay.inf','PortallVirtualDisplay.dll','PortallMonitor.exe','PortallDisplay.exe','LICENSE-MS-PL.txt')) {
+        $path = Join-Path $Destination $name
+        $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+        $hashfile = "$path.sha256"
+        [IO.File]::WriteAllText($hashfile,$digest,[Text.Encoding]::ASCII)
+        $resources += "/resource:$path,$name"
+        $resources += "/resource:$hashfile,$name.sha256"
+    }
+    $setupDir = Join-Path $PSScriptRoot 'setup'
+    New-Item -ItemType Directory -Path $setupDir | Out-Null
+    $setup = Join-Path $setupDir 'PortallSetup.exe'
+    & $csc /nologo /target:winexe /platform:x64 /optimize+ "/out:$setup" /win32manifest:Setup.manifest /reference:System.dll /reference:System.Core.dll /reference:System.Security.dll /reference:System.Windows.Forms.dll @resources PortallSetup.cs
+    if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
+    & $signTool.FullName sign /fd SHA256 /s My /sha1 $thumb /v $setup
+    if ($LASTEXITCODE -ne 0) { throw 'Setup signing failed' }
+    $setupSig = Get-AuthenticodeSignature -FilePath $setup
+    if ($setupSig.Status -ne 'Valid' -or $setupSig.SignerCertificate.Thumbprint -ne $thumb) { throw 'Setup signature invalid' }
+    $test = Start-Process $setup -ArgumentList '--self-test' -Wait -PassThru
+    if ($test.ExitCode -ne 0) { throw 'Setup payload self-test failed' }
+    Get-ChildItem -LiteralPath $Destination -Filter '*.sha256' | Remove-Item
+    $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+    Write-Host "PortallSetup.exe SHA256: $setupHash"
+    if ($env:GITHUB_STEP_SUMMARY) { "PortallSetup.exe SHA256: **$setupHash**" | Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
     $hash = (Get-FileHash -LiteralPath $cer -Algorithm SHA256).Hash
     Write-Host "Portall development certificate SHA256: $hash"
     if ($env:GITHUB_STEP_SUMMARY) {
