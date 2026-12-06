@@ -54,5 +54,6 @@ int wmain(int argc, wchar_t** argv) {
     if (device) SwDeviceClose(device);
     CloseHandle(state.event);
     if (parent) CloseHandle(parent);
-    return FAILED(hr) ? 1 : 0;
+    // Preserve the actual HRESULT for the graphical client and diagnostics.
+    return FAILED(hr) ? static_cast<int>(hr) : 0;
 }

@@ -66,9 +66,16 @@ public static class PortallDisplay {
         }
         return found;
     }
-    public static int WaitForPortall() {
+    public static int WaitForPortall() { return WaitForPortall(null); }
+    public static int WaitForPortall(System.Diagnostics.Process helper) {
         Console.WriteLine("Waiting for Portall monitor. If needed, use Win+P > Extend.");
         for(int i=0;i<60;i++) {
+            if(helper!=null && helper.HasExited) {
+                uint code=unchecked((uint)helper.ExitCode);
+                if(code==0x80070005)throw new InvalidOperationException("Portall helper: access denied. Administrator authorization is required.");
+                if(code==0x800700B7)throw new InvalidOperationException("Portall helper: another software-device instance already exists. Close the other Portall session.");
+                throw new InvalidOperationException("Portall helper stopped: 0x"+code.ToString("X8"));
+            }
             var found=FindPortall();
             if(found!=null) {
                 var screens=Screen.AllScreens;

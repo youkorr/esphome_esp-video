@@ -60,14 +60,23 @@ internal sealed class PortallApp : Form {
             Process helper=null;
             try {
                 PortallDisplay.DpiAware();
-                helper=Process.Start(new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PortallMonitor.exe"),
-                    "--parent "+Process.GetCurrentProcess().Id){UseShellExecute=false,CreateNoWindow=true});
-                int screen=PortallDisplay.WaitForPortall();
-                if(helper.HasExited)throw new Exception("Portall monitor helper exited: "+helper.ExitCode);
+                // SwDeviceCreate requires administrator access. Elevate only the
+                // installed helper, never the network/capture worker.
+                string installed=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Portall Display","PortallMonitor.exe");
+                if(!File.Exists(installed))throw new Exception("Assistant Portall absent : reinstallez PortallSetup.");
+                Console.WriteLine("Autorisez la demande Windows (UAC) pour creer le moniteur virtuel.");
+                helper=Process.Start(new ProcessStartInfo(installed,
+                    "--parent "+Process.GetCurrentProcess().Id){UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden});
+                if(helper==null)throw new Exception("Assistant Portall non demarre.");
+                int screen=PortallDisplay.WaitForPortall(helper);
                 PortallDisplay.Run(args[1],screen,0,0,0,args.Length==3&&args[2]=="--forget",true);
                 return 0;
+            }catch(System.ComponentModel.Win32Exception e){
+                Console.Error.WriteLine(e.NativeErrorCode==1223?"Autorisation Windows annulee. Le moniteur ne peut pas etre cree.":e.Message);return 1;
             }catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}
-            finally{if(helper!=null){try{if(!helper.HasExited)helper.Kill();}catch(InvalidOperationException){}helper.Dispose();}}
+            // The elevated helper owns a SYNCHRONIZE handle to this worker.
+            // Worker termination releases the monitor; no cross-privilege Kill.
+            finally{if(helper!=null)helper.Dispose();}
         }
         PortallDisplay.DpiAware();Application.EnableVisualStyles();Application.Run(new PortallApp());return 0;
     }

@@ -19,7 +19,9 @@ Use Settings > Apps > Installed apps > Portall Display (test) to remove
 the driver and its recorded certificate. The running uninstaller EXE remains.
 
 Open Portall Display from the desktop as a normal user. Enter the server
-address, click Connecter, compare the pairing code if requested, and approve
+address and click Connecter. Approve the Windows UAC prompt for the installed
+monitor helper (SwDeviceCreate requires Administrator access). The network
+worker itself remains unelevated. Compare the pairing code if requested, and approve
 on the selected ESP32-P4. The client uses the existing PD02 TLS engine,
 selects only the independently active PTL0001 display, and never falls back
 to capturing a physical display. Disconnect stops the worker and its monitor.
@@ -31,3 +33,9 @@ type and propagates initialization failures. CI verifies build, signature
 and payload integrity; physical monitor activation and GDI capture are not
 yet verified. The IddCx swapchain is consumed but direct GPU frame export
 is not implemented. Add-on and firmware are unchanged.
+
+The first GUI diagnostic identified HRESULT 0x80070005 from SwDeviceCreate.
+The client now elevates only the installed helper through UAC. The helper
+returns its HRESULT to the client and releases the monitor when the worker
+exits. To diagnose actual device activation with the standalone diagnostics
+EXE, run that tool as administrator; it does not change Windows policies.

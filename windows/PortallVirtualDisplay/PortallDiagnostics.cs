@@ -5,6 +5,7 @@ using System.Diagnostics.Eventing.Reader;
 using System.Drawing;
 using System.IO;
 using System.Management;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -105,19 +106,19 @@ internal sealed class PortallDiagnostics : Form {
     static string Collect(){
         var b=new StringBuilder();
         b.AppendLine("PORTALL DISPLAY - diagnostic 1");
-        b.AppendLine("Windows "+Environment.OSVersion.Version+" | "+Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"));
+        b.AppendLine("Architecture: "+Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"));
+        b.AppendLine("Administrator: "+new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
+        Wmi(b,"Windows version","SELECT Caption,Version,BuildNumber FROM Win32_OperatingSystem",new[]{"Caption","Version","BuildNumber"});
         b.AppendLine("UTC "+DateTime.UtcNow.ToString("o"));
         Snapshot(b,"BEFORE");
         string helper=Path.Combine(InstallDir,"PortallMonitor.exe");
-        if(!File.Exists(helper)){
-            string legacy=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"PortallMonitor.exe");
-            if(File.Exists(legacy))helper=legacy;
-        }
+        // Never run a user-writable legacy helper from an elevated diagnostic.
         Process own=null;
         var output=new StringBuilder();
         DateTime since=DateTime.Now.AddMinutes(-10);
         try{
             if(Process.GetProcessesByName("PortallMonitor").Length!=0)b.AppendLine("Existing helper is running; will not stop or replace it.");
+            else if(!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))b.AppendLine("SwDeviceCreate requires administrator access. Close this diagnostic and use Run as administrator.");
             else if(!File.Exists(helper))b.AppendLine("Helper not found: "+helper);
             else{
                 b.AppendLine("Starting helper: "+helper);
