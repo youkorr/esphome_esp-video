@@ -13835,3 +13835,93 @@ page in Chromium at 1280x800 -- 38 cases. **Not run on Windows or on a
 panel.** Unknown until a PC runs it: whether every browser fills the media
 session's timeline, what `FileDescription` names each program, and whether
 the GPU counters exist on every driver (the field is null if not).
+
+## Portall Widgets: the Windows program the PC page was not
+
+**Reported straight after the PC page shipped: *"c'est pas ce que je demander
+mais un logiciel sur PC comme fait corsair ou d'autre que je puisse ajouter
+deplacer plusieur widget qu'il aura scanner dans windows ou mettre le
+monitoring de Unraid, promox etc et afficher comme fait wallpaper engine"*.**
+"Comme Corsair" had been read as "a page like the Xeneon Edge's" and built
+in the add-on; what was meant was the SOFTWARE: an editor on the PC, widgets
+placed by hand, shown on the Portall screen the way Wallpaper Engine shows a
+wallpaper there. The ask named Wallpaper Engine, which only works because the
+Portall screen is a real Windows monitor -- that was the clue to where it
+belongs. A two-picture draft was approved (*"ok fait le"*) before any code.
+The PC page stays; its helper is the widgets' source.
+
+**Where things live** (`windows/PortallVirtualDisplay/`):
+- `widgets/` -- `widgets.js` (types, formats, the Unraid and Proxmox
+  normalisers, the board renderer), `widgets.css`, `board.html/js`,
+  `editor.html/js`. Embedded in PortallDisplay.exe, extracted to
+  `%LOCALAPPDATA%\Portall\Widgets\web`, served by WebView2 at
+  `https://portall.example/`; household pictures at
+  `https://files.portall.example/`. CSP: no inline script, no eval, no
+  connect.
+- `PortallWidgets.cs` -- the host: `WidgetHub` (one PortallMonitor helper and
+  the server polling, only while a page is attached; a late page gets a
+  replay), `WidgetFetch` (Unraid and Proxmox), `WidgetBoard` and its
+  borderless form, `WidgetEditorForm`. `PortallApp.cs` calls into it through
+  `[NoInlining]` methods in try/catch, so missing WebView2 libraries cost the
+  widgets and never the picture.
+- `PcStatus.cpp` -- a `{"t":"scan"}` line once a minute (processor name from
+  the registry, cores, threads, DXGI adapters sorted by VRAM, network
+  adapters), and `disks` (every fixed drive, every 30 s), `temp`, `uptime` in
+  the status. The PC page relay drops scan lines.
+
+**The pages talk to the host only through `window.chrome.webview`.** Host to
+page: `layout`, `screen`, `status`/`scan`/`cover` verbatim from the helper,
+`servers`, `server` (with `raw`, the servers' JSON as it came), `saved`,
+`server-result`, `picked`. Page to host: `ready`, `save`, `cmd` (checked
+against the PC page's own `PcCommand` regex), `server-add`, `server-remove`,
+`pick-image`. Nothing is posted before a page says `ready`. Opening the
+editor with no layout saved saves the starter board: opening it IS opting in,
+and a board never appears on a Portall screen nobody asked to cover.
+
+**The board window** is `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`, answers
+`WM_MOUSEACTIVATE` with `MA_NOACTIVATE`, and in wallpaper mode rewrites every
+`WM_WINDOWPOSCHANGING` to `HWND_BOTTOM`: below every window, above the
+desktop, so desktop icons on that screen are hidden and Win+D hides it.
+Not the WorkerW trick Wallpaper Engine uses -- that changed under Windows 11
+24H2 and could not be tried here. Placed from `PortallDisplay.PortallBounds()`
+every two seconds; fed only while the worker last said "Ecran secondaire
+actif".
+
+**Unraid is asked section by section** (vars, array, parity, metrics,
+docker, vms) so a field an older Unraid lacks costs one section: GraphQL
+fails the whole document on an unknown field. The queries were written from
+`unraid/api`'s `generated-schema.graphql` (fetched from
+raw.githubusercontent.com), which says disk sizes are **KB**. `vms{domains}`
+falls back to `vms{domain}`. Proxmox is one GET of
+`/api2/json/cluster/resources` with `PVEAPIToken=user@realm!id=secret`; an
+empty answer means a token with no rights, and the widget says PVEAuditor.
+
+**Keys**: DPAPI (CurrentUser, with an entropy string) in
+`%APPDATA%\Portall\Widgets\servers.json`, decrypted per request, never sent
+to a page. A self-signed certificate is accepted ONCE, when the server is
+added, and its SHA-256 kept; any other later is "le certificat du serveur a
+changé depuis son ajout". `checkwidgetshost.py` breaks the pin check in a
+copy and four cases fail.
+
+**HWiNFO was written and removed the same hour.** Reading its shared memory
+gave a CPU temperature, and its own forum says open-source programs must not
+read it (and v7 makes it a paid feature). Windows has no standard CPU
+temperature without a kernel driver, so none is shown; an NVIDIA card's comes
+from nvml.dll, which the driver puts in System32.
+
+**Checks, and what they caught:**
+- `tools/checkwidgets.py` -- both pages in Chromium with a webview shim, data
+  shaped like the helper's and the servers'. It found `.w` without
+  `box-sizing: border-box` (a 604-px widget drawn 636 wide, so a tap beside
+  it hit it), a disk at 98% printed "2 / 2 To", and its own rulers twice:
+  `const PW` is not `window.PW`, and `\s` in a JS regex eats U+202F, the
+  narrow space French numbers use. Pages load under their CSP in a separate
+  case; the driven cases bypass it because Playwright's waits use eval.
+- `tools/checkwidgetshost.py` -- the shipped C# compiled with Mono
+  (`-langversion:5`, the old csc's language) against the pinned WebView2 SDK
+  from nuget.org, run against stand-in Unraid (HTTP) and Proxmox (HTTPS,
+  openssl self-signed) servers.
+
+**Not verified**: nothing has run on Windows or reached a panel. WebView2
+SDK 1.0.4314.35 is pinned in `packages.config`; its three files and licence
+ship in the package and in PortallSetup's payload list.

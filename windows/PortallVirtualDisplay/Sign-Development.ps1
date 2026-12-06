@@ -59,7 +59,8 @@ try {
     # Build a self-contained GUI installer from the exact signed payload.
     $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $resources = @()
-    foreach ($name in @('PortallDevelopment.cer','PortallVirtualDisplay.cat','PortallVirtualDisplay.inf','PortallVirtualDisplay.dll','PortallMonitor.exe','PortallDisplay.exe','LICENSE-MS-PL.txt')) {
+    foreach ($name in @('PortallDevelopment.cer','PortallVirtualDisplay.cat','PortallVirtualDisplay.inf','PortallVirtualDisplay.dll','PortallMonitor.exe','PortallDisplay.exe','LICENSE-MS-PL.txt',
+                        'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','LICENSE-WebView2.txt')) {
         $path = Join-Path $Destination $name
         $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
         $hashfile = "$path.sha256"

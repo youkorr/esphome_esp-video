@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT
+     Copyright (c) 2024-2026 youkorr
+     Part of Portall: https://github.com/youkorr/esphome_esp-video
+     The board itself, drawn full screen on the Portall monitor. -->
+<html lang="fr"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://files.portall.example; frame-src http: https:; connect-src 'none'">
+<title>Portall Widgets</title>
+<link rel="stylesheet" href="widgets.css">
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+#stage { position: absolute; inset: 0; }
+</style></head>
+<body><div id="stage"></div>
+<script src="widgets.js"></script>
+<script src="board.js"></script>
+</body></html>

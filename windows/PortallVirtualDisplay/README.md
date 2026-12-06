@@ -92,3 +92,45 @@ page; capture and JPEG transport pause and automatically resume. Control
 heartbeats remain. The notification-area icon supports restore, connect,
 disconnect and quit. Dedicated multi-size ICO is built from original vector
 artwork. Existing driver and firmware sources are unchanged.
+
+## Portall Widgets
+
+A board of widgets laid out on the main screen and shown on the Portall
+screen, the way Wallpaper Engine shows a wallpaper there. Open it with the
+**Widgets** button (or the tray menu). Opening the editor once keeps a first
+board; from then on it appears on the Portall screen whenever that screen
+exists.
+
+- **The editor** (main screen): a catalogue of what Windows reports about
+  this PC (processor, graphics card, memory, every fixed drive, network,
+  what plays, the volume of each program, the busiest programs, a clock),
+  the servers added to it (Unraid, Proxmox), and text, a picture or a web
+  page. Drag one onto the board, move it, resize it from its handles; it
+  snaps to a 10-pixel grid and to the edges of its neighbours (hold Alt to
+  place it freely). Several pages, undo and redo, arrows to nudge, Delete to
+  remove. Every change is saved at once and reaches the panel.
+- **The board** (Portall screen): a borderless window covering that screen.
+  *Fond d'écran* keeps it below every other window, so a window dragged onto
+  the Portall screen goes over it; *Au-dessus de tout* keeps it on top;
+  *Masqué* takes it away. It never takes the keyboard focus. While the panel
+  shows something other than the PC desktop, it stops asking for data.
+- **Servers**: Unraid 7.2 or later (its built-in GraphQL API; before 7.2, the
+  Unraid Connect plugin) with an API key, Proxmox with an API token. The key
+  is kept encrypted by Windows for this user (DPAPI) in
+  `%APPDATA%\Portall\Widgets\servers.json` and never handed to a page. A
+  server's own self-signed certificate is accepted once, when the server is
+  added, and its fingerprint kept: a different certificate later is refused.
+- **Temperatures**: an NVIDIA card's, from its own driver (nvml.dll). Windows
+  has no standard way to read a processor's temperature, and nothing is
+  installed to get one, so none is shown.
+
+The pages are drawn by Microsoft's WebView2 runtime, which Windows 11 carries
+and updates itself; the SDK's two libraries and its loader ship beside
+PortallDisplay.exe (BSD-style licence, `LICENSE-WebView2.txt`). The layout is
+`%APPDATA%\Portall\Widgets\layout.json`, pictures are copied into
+`%APPDATA%\Portall\Widgets\files`.
+
+Checked without Windows: `tools/checkwidgets.py` drives both pages in
+Chromium with a stand-in host; `tools/checkwidgetshost.py` compiles the host
+with Mono and asks stand-in Unraid and Proxmox servers. Not yet seen on a
+Windows PC or a panel.

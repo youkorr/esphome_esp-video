@@ -127,6 +127,13 @@ public static class PortallDisplay {
         return found;
     }
     static LiveMonitor FindPortall() {return SelectPortall(LiveMonitors());}
+    // Where the Portall screen is right now, or an empty rectangle: what
+    // Portall Widgets places its board on. Never throws: a display that is
+    // being changed reads as absent until the next look.
+    public static Rectangle PortallBounds() {
+        try { var m=FindPortall(); return m==null?Rectangle.Empty:m.Bounds; }
+        catch(Exception) { return Rectangle.Empty; }
+    }
     public static int WaitForPortall() { return WaitForPortall(null); }
     public static int WaitForPortall(System.Diagnostics.Process helper) {
         Console.WriteLine("Recherche du moniteur Portall via Win32 (PTL0001). Win+P > Etendre si necessaire.");
@@ -474,6 +481,8 @@ public static class PortallDisplay {
                 try {
                     string line;
                     while((line=helper.StandardOutput.ReadLine())!=null) {
+                        // What the PC is made of is the widgets' business, not the page's.
+                        if(line.StartsWith("{\"t\":\"scan\"",StringComparison.Ordinal))continue;
                         lock(guard) {
                             if(line.StartsWith("{\"t\":\"status\"",StringComparison.Ordinal))
                                 outbox.RemoveAll(m=>m.StartsWith("{\"t\":\"status\"",StringComparison.Ordinal));
