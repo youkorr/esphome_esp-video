@@ -1,3 +1,10 @@
+## 4.72.25-beta.4 — The screen's touch drives Portall Widgets
+
+- With the matching Windows client, the panel's touches reach Portall Widgets on the PC, like an Android home screen: a tap presses the button under it, a drag that starts on a slider moves it, and a sideways swipe turns the page. A swipe to the right on the first page shows the Windows desktop; a swipe to the left there brings the widgets back.
+- The touches travel on the picture's own TLS connection (PD05). An older Windows client is answered exactly as before (PD04), and a tap then still shows **Accueil**.
+- The widget editor's **Image…** offers what was downloaded on the screens (the Files tile) and a picture's link, beside a file of the PC. The paired PC asks the add-on for them on TCP 7253 with the same pairing; only pictures the Files tile lists are given.
+- Update the add-on and the Windows client (PortallSetup) together.
+
 ## 4.72.25-beta.3 — The PC page is removed
 
 - The **Mon PC** tile and its page are gone, and the add-on no longer listens on TCP 7253. Portall Widgets in the Windows client replaces it: a board of widgets laid out on the PC and shown on the Portall screen.

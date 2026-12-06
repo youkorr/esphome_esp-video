@@ -228,9 +228,111 @@ def main():
     result = [x for x in lines if x.get("t") == "server-result"]
     check("a server whose key is refused is not added", result and not result[0]["ok"] and result[0]["error"] == "clé refusée (401)"
           and "Tower" not in (wrong.get("stored") or ""), str(result))
+    files_checks(run, work, home)
     print("\n%d failure(s)" % len(failures) if failures else "\nall passed")
     shutil.rmtree(work, ignore_errors=True)
     return 1 if failures else 0
+
+
+def files_checks(run, work, home):
+    """The screens' downloads offered to the widgets: the add-on's own
+    listener (portall/portall_files.py) as shipped, asked by the shipped
+    WidgetAddon over the same pinned TLS and saved key as the picture."""
+    sys.path.insert(0, str(ROOT / "portall"))
+    import io as _io
+    import portall_display as pd
+    import portall_files
+    from PIL import Image
+
+    root = work / "downloads"
+    (root / "salon").mkdir(parents=True)
+    (root / "cuisine").mkdir()
+    big = _io.BytesIO()
+    Image.new("RGB", (1600, 1000), (200, 80, 30)).save(big, "JPEG", quality=90)
+    (root / "salon" / "cerise.jpg").write_bytes(big.getvalue())
+    png = _io.BytesIO()
+    Image.new("RGB", (64, 64), (10, 120, 200)).save(png, "PNG")
+    (root / "cuisine" / "ciel.png").write_bytes(png.getvalue())
+    (root / "salon" / "notes.txt").write_text("pas une image")
+    (root / "salon" / "film.mp4").write_bytes(b"\x00" * 64)
+    (root / "salon" / "arrive.jpg.part").write_bytes(big.getvalue())
+    names = [e["ref"] for e in portall_files.listing(str(root))]
+    check("the add-on offers the screens' downloaded pictures and nothing else", sorted(names) == ["cuisine/ciel.png", "salon/cerise.jpg"], str(names))
+
+    (work / "addon").mkdir()
+    context, pin = pd.make_context(str(work / "addon"))
+    key = os.urandom(32)
+    credential = work / "addon" / "paired-pc.key"
+    credential.write_bytes(key)
+    import socket as _socket
+    probe = _socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    portall_files.PORT = port
+    stop = threading.Event()
+    portall_files.start("127.0.0.1", context, credential, str(root), pd.exact, lambda ip: True, stop, lambda line: None)
+    import time as _time
+    _time.sleep(0.5)
+    pairing = (pin + key).hex()
+    gallery = run("gallery", "127.0.0.1", str(port), pairing)
+    items = gallery.get("items") if isinstance(gallery, dict) else None
+    check("the PC is shown them, each with a small picture", items and [i["ref"] for i in items] == names
+          and all(i.get("thumb", "").startswith("data:image/jpeg;base64,") for i in items), str(gallery)[:300])
+    if items:
+        import base64
+        thumb = Image.open(_io.BytesIO(base64.b64decode(items[0]["thumb"].split(",", 1)[1])))
+        check("a small picture is small", max(thumb.size) <= 320, str(thumb.size))
+    fetched = run("fetch", "127.0.0.1", str(port), pairing, "salon/cerise.jpg")
+    url = fetched.get("url", "") if isinstance(fetched, dict) else ""
+    files_dir = pathlib.Path(subprocess.run(["mono", str(work / "HostTest.exe"), "files"], capture_output=True, text=True,
+                                            env=dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"))).stdout.strip())
+    kept = files_dir / url.rsplit("/", 1)[-1] if url else None
+    check("one chosen is copied to the PC, the way a picture from the PC is", url.startswith("https://files.portall.example/")
+          and url.endswith(".jpg") and kept is not None and kept.read_bytes() == big.getvalue(), str(fetched))
+    sneaky = run("fetch", "127.0.0.1", str(port), pairing, "salon/../../addon/paired-pc.key")
+    check("a name the listing never gave is not served", sneaky.get("error") == "Cette image n'est plus sur l'add-on.", str(sneaky))
+    wrong = run("gallery", "127.0.0.1", str(port), (pin + os.urandom(32)).hex())
+    check("a PC with another key is told to pair again", "refaites l'appairage" in (wrong.get("error") or ""), str(wrong))
+    other = run("gallery", "127.0.0.1", str(port), (hashlib.sha256(b"another").digest() + key).hex())
+    check("an add-on with another certificate is not believed", "certificat" in (other.get("error") or ""), str(other))
+    gone = run("gallery", "127.0.0.1", "1", pairing)
+    check("an add-on that does not answer on its port says what to update", "mettez-le à jour" in (gone.get("error") or ""), str(gone))
+    stop.set()
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path == "/wall.png":
+                body, kind = png.getvalue(), "image/png"
+            elif self.path == "/moved":
+                self.send_response(302)
+                self.send_header("Location", "/wall.png")
+                self.end_headers()
+                return
+            elif self.path == "/page":
+                body, kind = b"<!doctype html><title>wallpapers</title>", "text/html; charset=utf-8"
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{site.server_address[1]}"
+    linked = run("link", base + "/wall.png")
+    check("a picture by its link is fetched once and kept", (linked.get("url") or "").endswith(".png"), str(linked))
+    check("a link that moves is followed", (run("link", base + "/moved").get("url") or "") == linked.get("url"))
+    page = run("link", base + "/page")
+    check("a link to a page rather than a picture says so", "pas à une image" in (page.get("error") or ""), str(page))
+    check("a missing one says what the site answered", run("link", base + "/missing").get("error") == "Le site a répondu 404.")
+    check("only http and https", "http://" in (run("link", "file:///etc/passwd").get("error") or ""))
+    site.shutdown()
 
 
 if __name__ == "__main__":

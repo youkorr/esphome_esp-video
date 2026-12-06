@@ -4,10 +4,12 @@ No Miracast listener or advertisement here. One configured panel, one latest
 frame, no network listener beyond the launcher's existing loopback server.
 """
 import atexit
+import collections
 import hmac
 import html
 import io
 import json
+import math
 import os
 import pathlib
 import re
@@ -21,7 +23,15 @@ PATH = "/secondary-display"
 FRAME = PATH + "/frame"
 PAIR = PATH + "/pair"
 VIEW = PATH + "/view"
+INPUT = PATH + "/input"
 VIEW_TTL = 2.0
+# Touches on the picture, held for the PC until its next frame is answered.
+# The PC answers about thirty frames a second, so a short queue is plenty;
+# a full one drops the oldest, like the board's own touch queue, because the
+# last event of a gesture is the one that matters.
+INPUT_HELD = 64
+INPUT_BATCH = 2048
+INPUT_PER_POST = 32
 MAX_BYTES = 2 * 1024 * 1024
 MAX_AGE = 2.0
 
@@ -35,6 +45,49 @@ def bounded(value, default, low, high):
         return max(low, min(high, int(value)))
     except (TypeError, ValueError, OverflowError):
         return default
+
+
+def _unit(value, low=0.0, high=1.0):
+    """A finite number in [low, high], or None. Booleans are not numbers."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    if not math.isfinite(value) or not low <= value <= high:
+        return None
+    return value
+
+
+def input_line(event):
+    """One touch from the page as the line the PC reads, or None.
+
+    tap X Y              a finger lifted where it landed
+    move G X Y DX DY     a drag: G names the gesture, X Y where it landed,
+                         DX DY the finger's own movement since the last one
+    swipe G left|right X Y   that drag became a sideways swipe
+
+    Every coordinate is a fraction of the PC's picture, so neither end needs
+    to know the other's size.
+    """
+    if not isinstance(event, dict):
+        return None
+    kind = event.get("k")
+    x, y = _unit(event.get("x")), _unit(event.get("y"))
+    if x is None or y is None:
+        return None
+    if kind == "tap":
+        return f"tap {x:.4f} {y:.4f}"
+    gesture = event.get("g")
+    if isinstance(gesture, bool) or not isinstance(gesture, int) \
+            or not 0 <= gesture < 1_000_000_000:
+        return None
+    if kind == "move":
+        dx, dy = _unit(event.get("dx"), -2.0, 2.0), _unit(event.get("dy"), -2.0, 2.0)
+        if dx is None or dy is None:
+            return None
+        return f"move {gesture} {x:.4f} {y:.4f} {dx:.4f} {dy:.4f}"
+    if kind == "swipe" and event.get("d") in ("left", "right"):
+        return f"swipe {gesture} {event['d']} {x:.4f} {y:.4f}"
+    return None
 
 
 def normalized_options(value):
@@ -100,6 +153,44 @@ class Bridge:
         self._received = 0.0
         self._viewer = None
         self._viewer_until = 0.0
+        self._input = collections.deque(maxlen=INPUT_HELD)
+        self._input_sessions = 0
+
+    def input_session(self, on):
+        """A PC that reads touches has connected (True) or gone (False)."""
+        with self._lock:
+            self._input_sessions = max(0, self._input_sessions + (1 if on else -1))
+            if not self._input_sessions:
+                self._input.clear()
+
+    def takes_input(self):
+        with self._lock:
+            return self._input_sessions > 0
+
+    def queue_input(self, viewer_id, events):
+        """Touches from the page that is watching, for the PC. Returns how
+        many were kept: none unless a PC that reads them is connected and
+        this viewer is the one being shown."""
+        if not isinstance(events, list) or not 0 < len(events) <= INPUT_PER_POST:
+            return 0
+        lines = [line for line in map(input_line, events) if line is not None]
+        with self._lock:
+            if (not self._input_sessions or viewer_id != self._viewer
+                    or self._clock() >= self._viewer_until):
+                return 0
+            self._input.extend(lines)
+        return len(lines)
+
+    def take_input(self):
+        """What the PC is owed with this answer: whole lines, oldest first,
+        at most INPUT_BATCH bytes."""
+        out, size = [], 0
+        with self._lock:
+            while self._input and size + len(self._input[0]) + 1 <= INPUT_BATCH:
+                line = self._input.popleft()
+                out.append(line)
+                size += len(line) + 1
+        return "\n".join(out).encode("ascii")
 
     def viewer(self, viewer_id, active):
         if not isinstance(viewer_id, str) or not re.fullmatch(r"[a-f0-9]{32}", viewer_id):
@@ -112,6 +203,7 @@ class Bridge:
                 self._viewer = None
                 self._viewer_until = 0.0
                 self._frame = None
+                self._input.clear()
             return True
 
     def viewer_active(self):
@@ -120,6 +212,7 @@ class Bridge:
                 return True
             self._viewer = None
             self._frame = None
+            self._input.clear()
             return False
 
     def authorized(self, value):
@@ -214,8 +307,62 @@ async function pairPoll(){
 async function decide(allow){if(!pending)return;const id=pending.id;pending=null;pairbox.hidden=true;try{await fetch('/secondary-display/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,allow})});}catch(e){}}
 document.getElementById('confirm').onclick=()=>decide(true);document.getElementById('reject').onclick=()=>decide(false);
 const img=document.getElementById('frame'), status=document.getElementById('status'), home=document.getElementById('home');
-let homeTimer=null;
-img.onclick=()=>{home.hidden=false;clearTimeout(homeTimer);homeTimer=setTimeout(()=>{if(!img.hidden)home.hidden=true;},3000);};
+let homeTimer=null, takesInput=false;
+// Touches go to the PC's widgets when its client reads them (X-Input: 1):
+// a tap where it lifted, a drag as the finger's own movement, and a drag
+// that goes sideways far enough as a swipe -- pages, then the Windows desktop,
+// like an Android home screen. Coordinates are fractions of the PC's picture.
+// With an older client a tap only shows the way home, as it always did.
+const SWIPE=0.12;
+let gesture=0, moving=null, lastWheel=0, queue=[], flushTimer=null;
+function where(cx,cy){
+ const nw=img.naturalWidth, nh=img.naturalHeight;
+ if(img.hidden||!nw||!nh)return null;
+ const s=Math.min(innerWidth/nw,innerHeight/nh), w=nw*s, h=nh*s;
+ const x=(cx-(innerWidth-w)/2)/w, y=(cy-(innerHeight-h)/2)/h;
+ return x<0||x>1||y<0||y>1?null:{x,y,w,h};
+}
+function send(e){
+ const last=queue[queue.length-1];
+ if(e.k==='move'&&last&&last.k==='move'&&last.g===e.g){last.dx+=e.dx;last.dy+=e.dy;}
+ else queue.push(e);
+ if(!flushTimer)flushTimer=setTimeout(flush,25);
+}
+async function flush(){
+ flushTimer=null;
+ if(!queue.length||!alive)return;
+ const events=queue.splice(0,32).map((e)=>e.k==='move'?Object.assign({},e,{dx:Math.max(-2,Math.min(2,e.dx)),dy:Math.max(-2,Math.min(2,e.dy))}):e);
+ try{await fetch('/secondary-display/input',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:viewer,events})});}catch(e){}
+ if(queue.length&&!flushTimer)flushTimer=setTimeout(flush,25);
+}
+img.addEventListener('click',(e)=>{
+ if(takesInput){const p=where(e.clientX,e.clientY);if(p)send({k:'tap',x:p.x,y:p.y});return;}
+ home.hidden=false;clearTimeout(homeTimer);homeTimer=setTimeout(()=>{if(!img.hidden)home.hidden=true;},3000);
+});
+// The panel moves the pointer to where a finger lands, then turns the drag
+// into wheel steps: a pointer move therefore starts a new gesture.
+addEventListener('pointermove',()=>{moving=null;},{passive:true});
+addEventListener('wheel',(e)=>{
+ if(!takesInput||img.hidden)return;
+ e.preventDefault();
+ const now=performance.now();
+ if(!moving||now-lastWheel>300){
+  const p=where(e.clientX,e.clientY);
+  if(!p){moving=null;return;}
+  gesture=(gesture+1)%1000000000;
+  moving={g:gesture,x:p.x,y:p.y,w:p.w,h:p.h,sx:0,sy:0,swiped:false};
+ }
+ lastWheel=now;
+ const unit=e.deltaMode===1?16:(e.deltaMode===2?innerHeight:1);
+ // A wheel is the page's movement; the finger moved the other way.
+ const dx=-e.deltaX*unit/moving.w, dy=-e.deltaY*unit/moving.h;
+ moving.sx+=dx;moving.sy+=dy;
+ send({k:'move',g:moving.g,x:moving.x,y:moving.y,dx,dy});
+ if(!moving.swiped&&Math.abs(moving.sx)>=SWIPE&&Math.abs(moving.sx)>1.5*Math.abs(moving.sy)){
+  moving.swiped=true;
+  send({k:'swipe',g:moving.g,d:moving.sx<0?'left':'right',x:moving.x,y:moving.y});
+ }
+},{passive:false});
 function clear(){img.hidden=true;status.hidden=false;home.hidden=false;clearTimeout(homeTimer);img.removeAttribute('src');
 if(previous){URL.revokeObjectURL(previous);previous=null;}}
 async function poll(){
@@ -224,6 +371,8 @@ async function poll(){
  try{
   const response=await fetch('/secondary-display/frame?after='+seq+'&viewer='+viewer,{cache:'no-store',signal:AbortSignal.timeout(2000)});
   if(!alive||g!==generation)return;
+  takesInput=response.headers.get('X-Input')==='1';
+  if(takesInput&&!img.hidden){home.hidden=true;clearTimeout(homeTimer);}
   if(response.headers.get('X-Frame-Stale')==='1'){clear();}
   else if(response.status===200){
    const next=URL.createObjectURL(await response.blob());
@@ -250,7 +399,7 @@ def handle(handler, bridge, post=False):
     """Called only for the two reserved paths on the loopback launcher."""
     from urllib.parse import parse_qs, urlsplit
     path = urlsplit(handler.path)
-    if path.path not in (PATH, FRAME, PAIR, VIEW):
+    if path.path not in (PATH, FRAME, PAIR, VIEW, INPUT):
         return False
     if bridge is None:
         handler.send_error(404)
@@ -281,6 +430,28 @@ def handle(handler, bridge, post=False):
             handler.send_error(400)
             return True
         handler.send_response(204)
+        handler.end_headers()
+        return True
+    if path.path == INPUT:
+        if (not post or path.query or handler.headers.get("Origin") != "http://" + expected
+                or handler.headers.get_content_type() != "application/json"
+                or handler.headers.get("Transfer-Encoding")
+                or len(handler.headers.get_all("Content-Length", [])) != 1):
+            handler.send_error(403)
+            return True
+        try:
+            size = int(handler.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096:
+                raise ValueError
+            handler.connection.settimeout(2)
+            payload = json.loads(handler.rfile.read(size))
+            if not isinstance(payload, dict) or not isinstance(payload.get("id"), str):
+                raise ValueError
+            kept = bridge.queue_input(payload["id"], payload.get("events"))
+        except (OSError, ValueError):
+            handler.send_error(400)
+            return True
+        handler.send_response(204 if kept else 409)
         handler.end_headers()
         return True
     if path.path == PAIR:
@@ -360,12 +531,15 @@ def handle(handler, bridge, post=False):
             handler.send_error(400)
             return True
         frame, seq, stale = bridge.latest(after)
+        takes = "1" if bridge.takes_input() else "0"
         if frame is not None:
             handler._reply(frame, "image/jpeg", {"X-Frame-Sequence": str(seq),
+                                                  "X-Input": takes,
                                                   "X-Content-Type-Options": "nosniff"})
         else:
             handler.send_response(204)
             handler.send_header("Cache-Control", "no-store")
             handler.send_header("X-Frame-Stale", "1" if stale else "0")
+            handler.send_header("X-Input", takes)
             handler.end_headers()
     return True

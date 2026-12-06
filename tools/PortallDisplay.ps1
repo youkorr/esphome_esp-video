@@ -266,6 +266,14 @@ public static class PortallDisplay {
         uint n=((uint)d[0]<<24)|((uint)d[1]<<16)|((uint)d[2]<<8)|d[3];
         return (n%1000000).ToString("D6",CultureInfo.InvariantCulture);
     }
+    // The saved pairing with this add-on (certificate fingerprint, then key),
+    // or null: what another connection to the same add-on proves itself with.
+    public static byte[] SavedPairing(string host) {
+        string file=PairFile(host);
+        if(!File.Exists(file))return null;
+        byte[] saved=ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser);
+        return saved.Length==64?saved:null;
+    }
     static string PairFile(string host) {
         string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PortallDisplay");
         Directory.CreateDirectory(folder);
@@ -458,6 +466,26 @@ public static class PortallDisplay {
     static readonly System.Text.RegularExpressions.Regex PcCommand=new System.Text.RegularExpressions.Regex(
         @"^(media (playpause|next|previous)|volume [1-9][0-9]{0,9} [0-9]{1,3}|mute [1-9][0-9]{0,9} [01]|master [0-9]{1,3}|mastermute [01])$");
     public static bool PcCommandAllowed(string line){return line!=null&&PcCommand.IsMatch(line);}
+    // Touches from the panel, which ride on the add-on's answers once the
+    // connection asks for them (PD05). Set by whatever will act on them; with
+    // nothing set the connection asks for PD04 and the add-on keeps none.
+    public static Action<string> InputSink;
+    // What a touch line may look like, again here: the add-on builds them,
+    // and this is the PC's own check before anything acts on one.
+    static readonly System.Text.RegularExpressions.Regex InputLine=new System.Text.RegularExpressions.Regex(
+        @"^(tap [01]\.[0-9]{4} [01]\.[0-9]{4}|move [0-9]{1,9} [01]\.[0-9]{4} [01]\.[0-9]{4} -?[0-2]\.[0-9]{4} -?[0-2]\.[0-9]{4}|swipe [0-9]{1,9} (left|right) [01]\.[0-9]{4} [01]\.[0-9]{4})$");
+    public static bool InputAllowed(string line){return line!=null&&InputLine.IsMatch(line);}
+    static void ReadInput(SslStream tls) {
+        byte[] head=Read(tls,2);
+        int n=(head[0]<<8)|head[1];
+        if(n==0)return;
+        if(n>4096)throw new IOException("Portall input too long");
+        byte[] body=Read(tls,n);
+        var sink=InputSink;
+        if(sink==null)return;
+        foreach(string line in Encoding.ASCII.GetString(body).Split('\n'))
+            if(InputAllowed(line))sink(line);
+    }
     public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();
         Rectangle bounds;
@@ -479,6 +507,11 @@ public static class PortallDisplay {
             saved=ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser);
             if(saved.Length!=64)throw new Exception("Invalid saved pairing; use -ForgetPairing");
         }
+        // Touches first; an add-on from before them closes the connection
+        // without a word, and is asked again the old way.
+        for(int attempt=0;attempt<2;attempt++) {
+        bool events=extend&&InputSink!=null&&attempt==0;
+        string tag=extend?(events?"PD05":"PD04"):"PD02";
         byte[] peerPin=null;
         using (var tcp = new TcpClient()) {
             var task = tcp.ConnectAsync(host,7251);
@@ -495,13 +528,18 @@ public static class PortallDisplay {
                 tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
                 if(saved!=null) {
                     byte[] key=new byte[32];Buffer.BlockCopy(saved,32,key,0,32);
-                    Send(tls,Join(Encoding.ASCII.GetBytes(extend?"PD04R":"PD02R"),key));
-                    if(tls.ReadByte()!=1)throw new Exception("Pairing rejected; use -ForgetPairing");
+                    Send(tls,Join(Encoding.ASCII.GetBytes(tag+"R"),key));
+                    int answer;
+                    try{answer=tls.ReadByte();}catch(IOException){if(!events)throw;answer=-1;}
+                    if(answer==-1&&events){OldAddon();continue;}
+                    if(answer!=1)throw new Exception("Pairing rejected; use -ForgetPairing");
                 } else {
                     byte[] nonce=new byte[32];
                     using(var rng=RandomNumberGenerator.Create())rng.GetBytes(nonce);
-                    Send(tls,Join(Encoding.ASCII.GetBytes(extend?"PD04P":"PD02P"),Hash(nonce)));
-                    byte[] remote=Read(tls,32);Send(tls,nonce);
+                    Send(tls,Join(Encoding.ASCII.GetBytes(tag+"P"),Hash(nonce)));
+                    byte[] remote;
+                    try{remote=Read(tls,32);}catch(IOException){if(!events)throw;OldAddon();continue;}
+                    Send(tls,nonce);
                     Console.WriteLine("Code: "+Sas(peerPin,nonce,remote));
                     Console.Write("Comparez avec l'ESP32-P4. Codes identiques ? (o/N): ");
                     string answer=Console.ReadLine();
@@ -529,6 +567,7 @@ public static class PortallDisplay {
                 }
                 tcp.ReceiveTimeout=6000;
                 Console.WriteLine("Connected. "+fps+" fps / "+width+" px / JPEG "+quality+". Ctrl+C to stop.");
+                if(events)Console.WriteLine("Touchers de l'ecran : ils pilotent les widgets.");
                 var stats=System.Diagnostics.Stopwatch.StartNew();
                 var videoClock=System.Diagnostics.Stopwatch.StartNew();
                 byte[] lastVideo=null;
@@ -548,6 +587,7 @@ public static class PortallDisplay {
                             Send(tls,new byte[4]);
                             int demand=tls.ReadByte();
                             if(demand!=0&&demand!=1)throw new IOException("Portall control disconnected");
+                            if(events)ReadInput(tls);
                             allowed=demand==1;
                             if(!allowed){Thread.Sleep(500);continue;}
                             Console.WriteLine("Ecran secondaire actif : reprise du flux video.");
@@ -583,6 +623,7 @@ public static class PortallDisplay {
                         tls.Write(frame,0,frame.Length); tls.Flush();
                         int ack=tls.ReadByte();
                         if(ack!=1&&!(extend&&ack==0))throw new IOException("Frame rejected or disconnected");
+                        if(events)ReadInput(tls);
                         allowed=ack==1;
                         count++;bytes+=frame.Length;
                         if(stats.ElapsedMilliseconds>=5000) {
@@ -596,6 +637,10 @@ public static class PortallDisplay {
                 }
             }
         }
+        }
+    }
+    static void OldAddon() {
+        Console.WriteLine("L'add-on Portall ne transmet pas encore les touchers de l'ecran : mettez-le a jour. L'image continue sans eux.");
     }
 }
 '@

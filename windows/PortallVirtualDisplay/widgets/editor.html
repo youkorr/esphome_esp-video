@@ -104,6 +104,16 @@ main { display: grid; grid-template-columns: 290px minmax(0, 1fr) 320px; min-hei
 .primary:disabled { opacity: .5; cursor: default; }
 #result { font-size: 13px; margin-top: 10px; min-height: 18px; }
 #result.bad { color: #fb7185; } #result.ok { color: #34d399; }
+.dialog.wide { width: min(760px, calc(100vw - 32px)); }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; max-height: 330px; overflow: auto; margin-top: 6px; }
+.shots button { position: relative; aspect-ratio: 16 / 10; border-radius: 9px; border: 2px solid transparent; padding: 0; overflow: hidden;
+  background: #0b1222 center / cover no-repeat; cursor: pointer; }
+.shots button:hover, .shots button:focus-visible { border-color: var(--sel); outline: none; }
+.shots button span { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 7px; font-size: 11px; color: #fff; text-align: left;
+  background: linear-gradient(transparent, rgba(0,0,0,.75)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.linkrow { display: flex; gap: 8px; } .linkrow input { flex: 1; min-width: 0; }
+#presult { font-size: 13px; margin-top: 10px; min-height: 18px; color: var(--dim); }
+#presult.bad { color: #fb7185; }
 </style></head>
 <body>
 <header class="tool">
@@ -137,6 +147,17 @@ main { display: grid; grid-template-columns: 290px minmax(0, 1fr) 320px; min-hei
     <div id="result" role="status"></div>
     <div class="row"><button type="button" class="ghostbtn" id="cancel">Fermer</button><button type="submit" class="primary" id="ok">Ajouter</button></div>
   </form>
+</div>
+<div class="modal" id="picker" hidden>
+  <div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+    <h2 id="pickTitle">Choisir une image</h2>
+    <div class="f"><div class="l">Téléchargées sur l'écran Portall</div><div class="shots" id="shots"></div></div>
+    <div class="f"><div class="l">Depuis un lien</div>
+      <form class="linkrow" id="linkForm" autocomplete="off" novalidate><input type="url" id="plink" maxlength="2000" placeholder="https://…/fond.jpg" aria-label="Adresse de l'image"><button type="submit" class="ghostbtn" id="plinkgo">Utiliser</button></form>
+      <div class="help">L'adresse de l'image elle-même : elle est copiée une fois sur ce PC.</div></div>
+    <div id="presult" role="status"></div>
+    <div class="row"><button type="button" class="ghostbtn" id="ppc">Depuis ce PC…</button><button type="button" class="ghostbtn" id="pclose">Fermer</button></div>
+  </div>
 </div>
 <script src="widgets.js"></script>
 <script src="editor.js"></script>
