@@ -97,8 +97,8 @@ namespace Microsoft
             IndirectDeviceContext(_In_ WDFDEVICE WdfDevice);
             virtual ~IndirectDeviceContext();
 
-            void InitAdapter();
-            void FinishInit(UINT ConnectorIndex);
+            NTSTATUS InitAdapter();
+            NTSTATUS FinishInit(UINT ConnectorIndex);
 
         protected:
             WDFDEVICE m_WdfDevice;

@@ -54,6 +54,14 @@ pnputil /enum-drivers), then remove ONLY the matching test certificate from
 Cert:\LocalMachine\Root and Cert:\LocalMachine\TrustedPublisher using its
 reported thumbprint. Never remove unrelated trust entries.
 Hardware/runtime validation and production signing are still outstanding.
+
+The first physical PC test confirmed successful PnP staging and a started
+Display-class adapter, but no PTL0001 monitor was present. The next revision
+uses the local-console sample's HDMI connector type, propagates IddCx
+initialization/arrival failures, and cleans up the monitor context. This is
+a candidate fix, not a verified runtime result. The PTL0001 EDID is unchanged.
+If the monitor is still absent, collect IddCx WPP traces using Microsoft's
+indirect-display-debugging instructions; do not change security policies.
 PortallMonitor.exe must be next to PortallDisplay.ps1 (or pass -DriverHelper).
 
 From the interactive desktop run:

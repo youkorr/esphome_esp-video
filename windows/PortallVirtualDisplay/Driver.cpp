@@ -228,6 +228,10 @@ NTSTATUS IddSampleDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT pDeviceInit)
     }
 
     Status = IddCxDeviceInitialize(Device);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
 
     // Create a new device context object and attach it to the WDF device object
     auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(Device);
@@ -244,9 +248,7 @@ NTSTATUS IddSampleDeviceD0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Previou
     // This function is called by WDF to start the device in the fully-on power state.
 
     auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(Device);
-    pContext->pContext->InitAdapter();
-
-    return STATUS_SUCCESS;
+    return pContext->pContext->InitAdapter();
 }
 
 #pragma region Direct3DDevice
@@ -459,8 +461,13 @@ IndirectDeviceContext::~IndirectDeviceContext()
 {
 }
 
-void IndirectDeviceContext::InitAdapter()
+NTSTATUS IndirectDeviceContext::InitAdapter()
 {
+    // The adapter persists across D0 transitions; do not initialize it twice.
+    if (m_Adapter != nullptr)
+    {
+        return STATUS_SUCCESS;
+    }
     // ==============================
     // TODO: Update the below diagnostic information in accordance with the target hardware. The strings and version
     // numbers are used for telemetry and may be displayed to the user in some situations.
@@ -499,7 +506,7 @@ void IndirectDeviceContext::InitAdapter()
     AdapterInit.ObjectAttributes = &Attr;
 
     // Start the initialization of the adapter, which will trigger the AdapterFinishInit callback later
-    IDARG_OUT_ADAPTER_INIT AdapterInitOut;
+    IDARG_OUT_ADAPTER_INIT AdapterInitOut = {};
     NTSTATUS Status = IddCxAdapterInitAsync(&AdapterInit, &AdapterInitOut);
 
     if (NT_SUCCESS(Status))
@@ -511,9 +518,10 @@ void IndirectDeviceContext::InitAdapter()
         auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(AdapterInitOut.AdapterObject);
         pContext->pContext = this;
     }
+    return Status;
 }
 
-void IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
+NTSTATUS IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
 {
     // ==============================
     // TODO: In a real driver, the EDID should be retrieved dynamically from a connected physical monitor. The EDIDs
@@ -525,11 +533,22 @@ void IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
 
     WDF_OBJECT_ATTRIBUTES Attr;
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&Attr, IndirectMonitorContextWrapper);
+    Attr.EvtCleanupCallback = [](WDFOBJECT Object)
+    {
+        auto* pContext = WdfObjectGet_IndirectMonitorContextWrapper(Object);
+        if (pContext)
+        {
+            pContext->Cleanup();
+        }
+    };
 
     // In the sample driver, we report a monitor right away but a real driver would do this when a monitor connection event occurs
     IDDCX_MONITOR_INFO MonitorInfo = {};
     MonitorInfo.Size = sizeof(MonitorInfo);
-    MonitorInfo.MonitorType = DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL;
+    // Use the connector type from Microsoft's local-console IDD sample.
+    // Portall's own EDID and adapter identify this monitor; HDMI here is only
+    // the emulated connector type, not a physical connection requirement.
+    MonitorInfo.MonitorType = DISPLAYCONFIG_OUTPUT_TECHNOLOGY_HDMI;
     MonitorInfo.ConnectorIndex = ConnectorIndex;
 
     MonitorInfo.MonitorDescription.Size = sizeof(MonitorInfo.MonitorDescription);
@@ -562,7 +581,7 @@ void IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
     MonitorCreate.pMonitorInfo = &MonitorInfo;
 
     // Create a monitor object with the specified monitor descriptor
-    IDARG_OUT_MONITORCREATE MonitorCreateOut;
+    IDARG_OUT_MONITORCREATE MonitorCreateOut = {};
     NTSTATUS Status = IddCxMonitorCreate(m_Adapter, &MonitorCreate, &MonitorCreateOut);
     if (NT_SUCCESS(Status))
     {
@@ -571,7 +590,7 @@ void IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
         pMonitorContextWrapper->pContext = new IndirectMonitorContext(MonitorCreateOut.MonitorObject);
 
         // Tell the OS that the monitor has been plugged in
-        IDARG_OUT_MONITORARRIVAL ArrivalOut;
+        IDARG_OUT_MONITORARRIVAL ArrivalOut = {};
         Status = IddCxMonitorArrival(MonitorCreateOut.MonitorObject, &ArrivalOut);
         if (!NT_SUCCESS(Status))
         {
@@ -579,6 +598,7 @@ void IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
             WdfObjectDelete(MonitorCreateOut.MonitorObject);
         }
     }
+    return Status;
 }
 
 IndirectMonitorContext::IndirectMonitorContext(_In_ IDDCX_MONITOR Monitor) :
@@ -625,15 +645,19 @@ NTSTATUS IddSampleAdapterInitFinished(IDDCX_ADAPTER AdapterObject, const IDARG_I
     // This is called when the OS has finished setting up the adapter for use by the IddCx driver. It's now possible
     // to report attached monitors.
 
-    auto* pDeviceContextWrapper = WdfObjectGet_IndirectDeviceContextWrapper(AdapterObject);
-    if (NT_SUCCESS(pInArgs->AdapterInitStatus))
+    if (!NT_SUCCESS(pInArgs->AdapterInitStatus))
     {
-        for (DWORD i = 0; i < IDD_SAMPLE_MONITOR_COUNT; i++)
+        return pInArgs->AdapterInitStatus;
+    }
+    auto* pDeviceContextWrapper = WdfObjectGet_IndirectDeviceContextWrapper(AdapterObject);
+    for (DWORD i = 0; i < IDD_SAMPLE_MONITOR_COUNT; i++)
+    {
+        NTSTATUS status = pDeviceContextWrapper->pContext->FinishInit(i);
+        if (!NT_SUCCESS(status))
         {
-            pDeviceContextWrapper->pContext->FinishInit(i);
+            return status;
         }
     }
-
     return STATUS_SUCCESS;
 }
 
