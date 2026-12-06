@@ -120,6 +120,11 @@ exists.
   `%APPDATA%\Portall\Widgets\servers.json` and never handed to a page. A
   server's own self-signed certificate is accepted once, when the server is
   added, and its fingerprint kept: a different certificate later is refused.
+- **Bureau / Widgets on the panel**: touching the secondary display brings up
+  **Accueil** at the top with **Bureau** beside it, which puts the board away
+  and shows the plain Windows desktop; there it reads **Widgets** and brings
+  the board back. The window tells the add-on what the Portall screen shows
+  (PD06), through the worker's standard input once it is connected.
 - **The panel's touch**, like an Android home screen: a tap presses the
   button under it, a drag that starts on a slider moves it, and a sideways
   swipe turns the page. A swipe to the right on the first page shows the

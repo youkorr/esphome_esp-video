@@ -64,6 +64,8 @@ def input_line(event):
     move G X Y DX DY     a drag: G names the gesture, X Y where it landed,
                          DX DY the finger's own movement since the last one
     swipe G left|right X Y   that drag became a sideways swipe
+    view desktop|widgets     the dock's button: the plain Windows desktop, or
+                             the widgets back
 
     Every coordinate is a fraction of the PC's picture, so neither end needs
     to know the other's size.
@@ -71,6 +73,8 @@ def input_line(event):
     if not isinstance(event, dict):
         return None
     kind = event.get("k")
+    if kind == "view":
+        return f"view {event['v']}" if event.get("v") in ("desktop", "widgets") else None
     x, y = _unit(event.get("x")), _unit(event.get("y"))
     if x is None or y is None:
         return None
@@ -155,6 +159,17 @@ class Bridge:
         self._viewer_until = 0.0
         self._input = collections.deque(maxlen=INPUT_HELD)
         self._input_sessions = 0
+        self._view = None
+
+    def set_view(self, code):
+        """What the PC says it shows on the Portall screen (PD06): 1 its
+        widgets, 2 the plain desktop, 3 no widgets at all."""
+        with self._lock:
+            self._view = {1: "widgets", 2: "desktop", 3: "none"}.get(code)
+
+    def view(self):
+        with self._lock:
+            return self._view if self._input_sessions else None
 
     def input_session(self, on):
         """A PC that reads touches has connected (True) or gone (False)."""
@@ -162,6 +177,7 @@ class Bridge:
             self._input_sessions = max(0, self._input_sessions + (1 if on else -1))
             if not self._input_sessions:
                 self._input.clear()
+                self._view = None
 
     def takes_input(self):
         with self._lock:
@@ -270,6 +286,12 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 #status[hidden],#frame[hidden],#home[hidden]{display:none}
 a{position:fixed;top:12px;left:12px;z-index:2;background:#172033dd;color:white;
 padding:10px 18px;border-radius:12px;text-decoration:none}
+#dock{position:fixed;left:12px;top:12px;z-index:3;display:flex;gap:6px;padding:6px;border-radius:18px;background:#0b1220d0;box-shadow:0 4px 18px #0008}
+#dock[hidden],#dview[hidden]{display:none}
+#dock a,#dock button{position:static;display:flex;align-items:center;gap:9px;height:50px;margin:0;padding:0 18px;border:0;border-radius:13px;
+background:#1e293b;color:#f8fafc;font:600 18px system-ui;text-decoration:none;cursor:pointer}
+#dock button{background:#0369a1}
+#dock svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 small{max-width:38em;color:#cbd5e1}#code{font-size:clamp(36px,8vw,72px);letter-spacing:.16em;margin:8px}button{font:inherit;padding:12px 24px;margin:6px;border-radius:12px;cursor:pointer}#confirm{background:#166534;color:white}#reject{background:#7f1d1d;color:white}#pairbox[hidden]{display:none}
 </style></head><body>
 <img id="frame" hidden alt=""><section id="status"><h1 id="heading">Écran secondaire</h1>
@@ -278,13 +300,15 @@ small{max-width:38em;color:#cbd5e1}#code{font-size:clamp(36px,8vw,72px);letter-s
 <small id="detail">Miracast et Windows + K ne sont pas disponibles. Utilisez le client Portall Display.</small>
 <p id="pairing">PORTALL_PAIRING_TEXT</p><div id="pairbox" hidden><p id="compare">Comparez ce code avec celui du PC</p><p id="code"></p><button id="confirm">Autoriser</button><button id="reject">Refuser</button></div></section>
 <a href="/" id="home">Accueil</a>
+<nav id="dock" hidden><a href="/" id="dhome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span id="dhomet">Accueil</span></a>
+<button type="button" id="dview" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><g id="dicon"></g></svg><span id="dviewt"></span></button></nav>
 <script>
 const fr=(navigator.language||'').toLowerCase().startsWith('fr');
 if(!fr){document.getElementById('heading').textContent='Secondary display';
 document.getElementById('waiting').textContent='Waiting for the experimental video bridge';
 document.getElementById('detail').textContent='Miracast and Windows + K are unavailable. Use the Portall Display client.';
-document.getElementById('home').textContent='Home';document.getElementById('compare').textContent='Compare this code with the PC';document.getElementById('confirm').textContent='Allow';document.getElementById('reject').textContent='Reject';}
-let seq=0, previous=null, alive=true, pending=null;
+document.getElementById('home').textContent='Home';document.getElementById('dhomet').textContent='Home';document.getElementById('compare').textContent='Compare this code with the PC';document.getElementById('confirm').textContent='Allow';document.getElementById('reject').textContent='Reject';}
+let seq=0, previous=null, alive=true, pending=null, shownOnce=false;
 const viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 let generation=0, timer=null;
 function leave(){
@@ -293,7 +317,7 @@ function leave(){
 }
 function enter(){
  if(alive)return;
- alive=true;generation++;seq=0;poll();pairPoll();
+ alive=true;generation++;seq=0;shownOnce=false;poll();pairPoll();
 }
 const pairbox=document.getElementById('pairbox');
 async function pairPoll(){
@@ -307,7 +331,33 @@ async function pairPoll(){
 async function decide(allow){if(!pending)return;const id=pending.id;pending=null;pairbox.hidden=true;try{await fetch('/secondary-display/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,allow})});}catch(e){}}
 document.getElementById('confirm').onclick=()=>decide(true);document.getElementById('reject').onclick=()=>decide(false);
 const img=document.getElementById('frame'), status=document.getElementById('status'), home=document.getElementById('home');
-let homeTimer=null, takesInput=false;
+let homeTimer=null, takesInput=false, view='', asked=null, askedFrom='', askedAt=0, dockUntil=0, dockTimer=null;
+// The dock, where Accueil always was: at the top, for a few seconds after
+// any touch and when the picture arrives. Home, and beside it the plain
+// Windows desktop or the widgets back -- its label follows what the PC says
+// it shows (X-View), so it is the way across in both directions. The touch
+// that brings it up still reaches the PC.
+const dock=document.getElementById('dock'), dview=document.getElementById('dview');
+const ICONS={desktop:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+ widgets:'<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>'};
+const WORDS=fr?{desktop:'Bureau',widgets:'Widgets'}:{desktop:'Desktop',widgets:'Widgets'};
+function reveal(){
+ dockUntil=performance.now()+4000;clearTimeout(dockTimer);dockTimer=setTimeout(drawDock,4050);drawDock();
+}
+function drawDock(){
+ dock.hidden=!takesInput||img.hidden||performance.now()>dockUntil;
+ // What was just pressed shows at once, until the PC says anything new.
+ if(asked&&(view!==askedFrom||performance.now()-askedAt>2000))asked=null;
+ const shown=asked||view;
+ const go=shown==='widgets'?'desktop':shown==='desktop'?'widgets':'';
+ dview.hidden=!go;
+ if(go&&dview.dataset.go!==go){dview.dataset.go=go;document.getElementById('dicon').innerHTML=ICONS[go];document.getElementById('dviewt').textContent=WORDS[go];}
+}
+dview.addEventListener('click',()=>{
+ const go=dview.dataset.go;if(!go)return;
+ asked=go;askedFrom=view;askedAt=performance.now();
+ send({k:'view',v:go});reveal();
+});
 // Touches go to the PC's widgets when its client reads them (X-Input: 1):
 // a tap where it lifted, a drag as the finger's own movement, and a drag
 // that goes sideways far enough as a swipe -- pages, then the Windows desktop,
@@ -336,14 +386,14 @@ async function flush(){
  if(queue.length&&!flushTimer)flushTimer=setTimeout(flush,25);
 }
 img.addEventListener('click',(e)=>{
- if(takesInput){const p=where(e.clientX,e.clientY);if(p)send({k:'tap',x:p.x,y:p.y});return;}
+ if(takesInput){const p=where(e.clientX,e.clientY);if(p)send({k:'tap',x:p.x,y:p.y});reveal();return;}
  home.hidden=false;clearTimeout(homeTimer);homeTimer=setTimeout(()=>{if(!img.hidden)home.hidden=true;},3000);
 });
 // The panel moves the pointer to where a finger lands, then turns the drag
 // into wheel steps: a pointer move therefore starts a new gesture.
 addEventListener('pointermove',()=>{moving=null;},{passive:true});
 addEventListener('wheel',(e)=>{
- if(!takesInput||img.hidden)return;
+ if(!takesInput||img.hidden||e.target.closest('#dock'))return;
  e.preventDefault();
  const now=performance.now();
  if(!moving||now-lastWheel>300){
@@ -351,6 +401,7 @@ addEventListener('wheel',(e)=>{
   if(!p){moving=null;return;}
   gesture=(gesture+1)%1000000000;
   moving={g:gesture,x:p.x,y:p.y,w:p.w,h:p.h,sx:0,sy:0,swiped:false};
+  reveal();
  }
  lastWheel=now;
  const unit=e.deltaMode===1?16:(e.deltaMode===2?innerHeight:1);
@@ -372,6 +423,7 @@ async function poll(){
   const response=await fetch('/secondary-display/frame?after='+seq+'&viewer='+viewer,{cache:'no-store',signal:AbortSignal.timeout(2000)});
   if(!alive||g!==generation)return;
   takesInput=response.headers.get('X-Input')==='1';
+  view=response.headers.get('X-View')||'';
   if(takesInput&&!img.hidden){home.hidden=true;clearTimeout(homeTimer);}
   if(response.headers.get('X-Frame-Stale')==='1'){clear();}
   else if(response.status===200){
@@ -382,10 +434,12 @@ async function poll(){
    if(!alive||g!==generation){URL.revokeObjectURL(next);return;}
    if(img.hidden)home.hidden=true;
    img.src=next;img.hidden=false;status.hidden=true;
+   if(takesInput){home.hidden=true;if(!shownOnce){shownOnce=true;reveal();}}
    if(previous)URL.revokeObjectURL(previous);
    previous=next;seq=Number(response.headers.get('X-Frame-Sequence'))||0;
   }else if(response.status!==204){clear();}
  }catch(e){if(alive&&g===generation)clear();}
+ drawDock();
  if(alive&&g===generation)timer=setTimeout(poll,34);
 }
 addEventListener('pagehide',leave);
@@ -532,14 +586,16 @@ def handle(handler, bridge, post=False):
             return True
         frame, seq, stale = bridge.latest(after)
         takes = "1" if bridge.takes_input() else "0"
+        view = bridge.view() or ""
         if frame is not None:
             handler._reply(frame, "image/jpeg", {"X-Frame-Sequence": str(seq),
-                                                  "X-Input": takes,
+                                                  "X-Input": takes, "X-View": view,
                                                   "X-Content-Type-Options": "nosniff"})
         else:
             handler.send_response(204)
             handler.send_header("Cache-Control", "no-store")
             handler.send_header("X-Frame-Stale", "1" if stale else "0")
             handler.send_header("X-Input", takes)
+            handler.send_header("X-View", view)
             handler.end_headers()
     return True

@@ -834,6 +834,21 @@ internal sealed class WidgetBoard {
     bool watched = true, attached, viewReady;
     internal WidgetEditorForm Editor;
     internal Action<string> Log;
+    // What the Portall screen shows, for the panel's dock: "widgets" (the
+    // board), "desktop" (put away from the panel) or "none" (no board to
+    // show). Told whenever it moves.
+    internal Action<string> ViewChanged;
+    string lastView;
+    internal string View {
+        get { return screen == Rectangle.Empty || layout == null || mode == "off" ? "none" : parked ? "desktop" : "widgets"; }
+    }
+    void SayView() {
+        string now = View;
+        if (now == lastView) return;
+        lastView = now;
+        var handler = ViewChanged;
+        if (handler != null) handler(now);
+    }
 
     internal WidgetBoard(Icon icon) {
         this.icon = icon;
@@ -883,6 +898,9 @@ internal sealed class WidgetBoard {
         if (want) WidgetHub.Instance.Attach(view); else WidgetHub.Instance.Detach(view);
     }
     void Check() {
+        try { CheckNow(); } finally { SayView(); }
+    }
+    void CheckNow() {
         Rectangle now = PortallDisplay.PortallBounds();
         if (now != screen) {
             screen = now;
@@ -930,6 +948,10 @@ internal sealed class WidgetBoard {
         string[] f = line.Split(' ');
         if (layout == null || mode == "off" || screen == Rectangle.Empty) return;
         var inv = CultureInfo.InvariantCulture;
+        if (f[0] == "view" && f.Length == 2) {
+            if (f[1] == "desktop") Park(); else if (f[1] == "widgets" && parked) Unpark();
+            return;
+        }
         if (f[0] == "swipe" && f.Length == 5) {
             double x = double.Parse(f[3], inv), y = double.Parse(f[4], inv);
             if (parked) { if (f[2] == "left") Unpark(); return; }
