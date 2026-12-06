@@ -1108,10 +1108,6 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
                 say(f"Secondary display: private local receiver key file: {key_path}")
             except OSError:
                 say("Secondary display: could not create the local test key file; the bridge remains private")
-            if launcher.display_bridge.normalized_options(sd)["windows_discovery_test"]:
-                from windows_discovery import start as start_windows_discovery
-                target_panel = _SCREENS.get(str(screens[0]).lower(), {})
-                start_windows_discovery(bridge.name, str(target_panel.get("host") or ""), say)
             if launcher.display_bridge.normalized_options(sd)["portall_display"]:
                 from portall_display import start as start_portall_display, panel_dimensions
                 target_panel = _SCREENS.get(str(screens[0]).lower(), {})
@@ -2485,7 +2481,7 @@ def _show_enabled_switch():
     if migrated:
         say(f"Migrated {migrated} retired launcher layout(s) to Prism.")
     if display_migrated:
-        say("Secondary display: saved the standalone configuration group; no manual token needed.")
+        say("Secondary display: saved configuration; obsolete discovery and manual token options removed.")
     return True
 
 

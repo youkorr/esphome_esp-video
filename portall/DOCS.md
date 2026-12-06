@@ -3165,7 +3165,7 @@ For one panel or a dedicated launcher this is automatic when the avatar follows 
 
 
 
-## Experimental secondary display (JPEG bridge)
+## Portall Display (secondary screen)
 
 Open the add-on Configuration. The standalone **Secondary display** section
 is directly after My screens. It is disabled by default, and startup
@@ -3177,7 +3177,6 @@ secondary_display:
   enabled: true
   panel: salon
   name: Portall
-  windows_discovery_test: false
   portall_display: true
   display_fps: 15
   display_width: 1280
@@ -3193,8 +3192,7 @@ Prism composition and avatar position are independent thereafter, while
 shared settings remain in the shared configuration. Restart Portall.
 In Prism, add the tile from Applications to Home if desired. Classic and
 Dashboard show it as a link.
-The display name appears on the waiting page. It is announced on the local
-network only when the optional Windows discovery diagnostic is enabled.
+The display name appears on the connection page.
 
 The add-on log prints the local ingestion URL and the path of a private
 receiver key file inside the container (mode 0600, directory mode 0700).
@@ -3209,46 +3207,33 @@ The JPEG bridge itself adds no LAN listener.
 
 ### Portall Display (Windows client)
 
-Enable `portall_display` and restart the add-on. Disable the old
-`windows_discovery_test` unless diagnosing Miracast. Open Secondary display
-on the selected ESP32-P4 after the TLS receiver startup log. The page shows
-its address. Download the updated Windows client from
-https://github.com/youkorr/esphome_esp-video/blob/main/tools/PortallDisplay.ps1
-and run it in Windows PowerShell: `powershell -NoProfile -File .\PortallDisplay.ps1`.
-Enter the add-on IP. On first connection compare the six digits on the PC and
-the ESP32-P4. Confirm on the PC only if they match, then tap Allow on the
-panel. Never approve a request you did not initiate. A strong credential and
-full certificate fingerprint are stored with Windows DPAPI for reconnects;
-the receiver keeps its certificate and one PC credential in /data. A new
-approved pairing replaces the previous credential. Use `-ForgetPairing`
-to pair again. Use Ctrl+C to stop. `-ListScreens` lists existing monitors;
-`-Screen 1` selects another existing monitor. FPS (1–30), width (320–1920)
-and JPEG quality (20–90) default to the add-on settings; `-Fps 20 -Width 1280 -Quality 70`
-overrides them for a connection. The client prints measured FPS and JPEG
-Mbit/s every five seconds. TCP 7251 is bound only to the private IPv4
-interface used for the panel. Do not forward the port to the Internet.
-Update both the add-on and Windows client: protocol v1 is incompatible.
-By default this mirrors an existing desktop. Portall 4.72.20 adds an independent
-monitor integration for Windows 11 x64 using our IddCx driver source and the
-`-Extend` client option. The separate WDK CI builds an unsigned development
-artifact; a trusted signed package and real Windows validation are required
-before installation. See `windows/PortallVirtualDisplay/README.md`. No Win+K
-or firmware changes.
+Enable `portall_display` and restart the add-on. Open Secondary display
+on the selected ESP32-P4. Download the matching graphical Windows installer
+from the Portall Virtual Display GitHub Actions workflow:
+https://github.com/youkorr/esphome_esp-video/actions/workflows/portall-virtual-display.yml
 
-For a Windows network diagnostic, enable `windows_discovery_test` and restart
-Portall. The add-on advertises the MS-MICE DNS-SD service `_display._tcp.local`
-and listens on TCP 7250 on the private IPv4 interface used to reach the
-selected panel. The logs show the advertised name, local IP, and whether a
-Linux radio is visible. From PowerShell, use `Test-NetConnection <HA_IP> -Port 7250`
-to verify basic network reachability. This is a diagnostic only: it closes
-connections without initiating RTSP or accepting media. No Wi-Fi Direct
-advertisement is implemented, so Win+K may not list the receiver. Turn the
-option off after testing. No manual token, port forwarding or new privileges
-are required. Use only on a trusted local network.
+The current TEST-SIGNED build is for a dedicated test PC/VM only, not a
+Microsoft-certified public release. See `windows/PortallVirtualDisplay/README.md`.
+Do not bypass Windows security protections.
 
-This is still the experimental JPEG bridge, not a Miracast or AirPlay
-receiver. Windows + K discovery, extended desktop negotiation, audio and
-touch forwarding remain unimplemented. No firmware changes are needed.
+Open Portall Display, enter the add-on IP and connect. Approve Windows'
+authorization request for the virtual monitor helper. On first connection,
+compare the six digits on the PC and ESP32-P4, confirm only if they match,
+then tap Allow on the panel. Never approve an unsolicited request.
+A persistent certificate pin and credential are protected with Windows DPAPI.
+The server retains one paired PC per panel. The client reports JPEG FPS and
+bandwidth. TCP 7251 is bound to the private IPv4 interface used for the panel;
+do not expose it to the Internet.
+
+The Windows 11 x64 client creates a separate IddCx virtual monitor, supports
+automatic native resolution and can minimize to the notification area.
+The PD04 client pauses video while the secondary-display page is closed.
+Native Miracast/Win+K, AirPlay, audio and touch forwarding are not implemented.
+No ESP32 firmware changes are needed.
+
+The obsolete Windows discovery-only test was removed in 4.72.23. Saved
+options are migrated without changing the selected panel or video settings.
+No MS-MICE announcement or TCP 7250 listener is started by the add-on.
 
 ### Native resolution for Portall Display (4.72.21)
 

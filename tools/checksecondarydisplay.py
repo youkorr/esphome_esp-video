@@ -22,16 +22,33 @@ assert sd.for_screens(config, ("salon", "other")) is None
 assert sd.for_screens(config, ("other",)) is None
 assert sd.for_screens({**config, "enabled": False}, ("salon",)) is None
 old = {"panels": [{"name": "salon", "token": "!secret untouched"}],
-       "secondary_display": {"enabled": True, "panel": "salon", "token": TOKEN}}
+       "secondary_display": {"enabled": True, "panel": "salon", "token": TOKEN,
+                             "windows_discovery_test": True}}
 assert sd.migrate_options(old)
-assert old["secondary_display"] == {"enabled": True, "panel": "salon", "name": "Portall", "windows_discovery_test": False, "portall_display": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}
+assert old["secondary_display"] == {"enabled": True, "panel": "salon", "name": "Portall", "portall_display": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}
 assert old["panels"][0]["token"] == "!secret untouched"
 assert not sd.migrate_options(old)
 empty = {}
 assert sd.migrate_options(empty)
-assert empty == {"secondary_display": {"enabled": False, "panel": "", "name": "Portall", "windows_discovery_test": False, "portall_display": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}}
-assert sd.normalized_options({**config, "windows_discovery_test": True})["windows_discovery_test"]
-assert not sd.normalized_options({**config, "windows_discovery_test": "false"})["windows_discovery_test"]
+assert empty == {"secondary_display": {"enabled": False, "panel": "", "name": "Portall", "portall_display": False, "display_fps": 15, "display_width": 1280, "display_quality": 65}}
+assert "windows_discovery_test" not in sd.normalized_options({**config, "windows_discovery_test": True})
+legacy = {"secondary_display": {**config, "windows_discovery_test": True,
+                               "portall_display": True, "display_fps": 30,
+                               "display_width": 1280, "display_quality": 70}}
+assert sd.migrate_options(legacy)
+assert legacy["secondary_display"] == {**config, "portall_display": True,
+                                      "display_fps": 30, "display_width": 1280,
+                                      "display_quality": 70}
+assert not sd.migrate_options(legacy)
+# Check both form schemas and both translations, not just runtime defaults.
+import yaml
+addon = pathlib.Path(__file__).resolve().parents[1] / "portall"
+manifest = yaml.safe_load((addon / "config.yaml").read_text())
+for section in ("options", "schema"):
+    assert "windows_discovery_test" not in manifest[section]["secondary_display"]
+for lang in ("fr", "en"):
+    translation = yaml.safe_load((addon / "translations" / (lang + ".yaml")).read_text())
+    assert "windows_discovery_test" not in translation["configuration"]["secondary_display"]["fields"]
 assert sd.normalized_options({"display_fps": 999, "display_width": 2, "display_quality": "bad"})["display_fps"] == 30
 assert sd.normalized_options({"display_width": 2})["display_width"] == 320
 assert sd.normalized_options({"display_quality": "bad"})["display_quality"] == 65

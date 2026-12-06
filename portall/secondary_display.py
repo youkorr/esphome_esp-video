@@ -38,12 +38,11 @@ def bounded(value, default, low, high):
 
 
 def normalized_options(value):
-    """Normalize saved options; obsolete manual tokens are discarded."""
+    """Normalize saved options; discard obsolete manual tokens and discovery tests."""
     value = value if isinstance(value, dict) else {}
     return {"enabled": value.get("enabled") is True,
             "panel": str(value.get("panel") or "").strip(),
             "name": str(value.get("name") or "Portall").strip()[:64] or "Portall",
-            "windows_discovery_test": value.get("windows_discovery_test") is True,
             "portall_display": value.get("portall_display") is True,
             "display_fps": bounded(value.get("display_fps"), 15, 1, 30),
             "display_width": bounded(value.get("display_width"), 1280, 320, 1920),

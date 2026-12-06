@@ -1,3 +1,9 @@
+## 4.72.23 — Remove obsolete Windows discovery option
+
+- Remove the old MS-MICE discovery-only switch from defaults, schema, French/English configuration labels and add-on startup. No mDNS diagnostic announcement or TCP 7250 listener is started.
+- Migrate saved settings to discard the retired option while preserving the selected screen, Portall Display settings and existing pairing. Correct outdated mirroring-only descriptions and document the graphical client.
+- PD04 Windows client, virtual driver and ESP32 firmware are unchanged.
+
 ## 4.72.22 — Portall Display standby and identity
 
 - Add PD04 viewer demand control: suspend capture and JPEG transmission when the selected secondary-display page is left or hidden; resume on return. A two-second viewer lease also handles lost page-close notifications. Keep the authenticated control link and virtual Windows monitor alive.

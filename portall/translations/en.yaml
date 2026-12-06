@@ -140,7 +140,7 @@ configuration:
               anything.'
   secondary_display:
     name: 🖥️ Secondary display
-    description: Optional application. Local JPEG bridge and MS-MICE network diagnostic; native Windows connection and AirPlay are not available yet.
+    description: Optional Portall Display application. Extended Windows desktop, encrypted local connection and automatic standby.
     fields:
       enabled:
         name: Enable secondary display
@@ -149,10 +149,10 @@ configuration:
         description: Name of the selected screen in My screens (for example salon). Portall automatically isolates the secondary display.
       name:
         name: Display name
-        description: Portall by default. Shown on the waiting page and used by the network diagnostic.
+        description: Portall by default. Shown on the connection page.
       portall_display:
         name: Enable Portall Display (PC)
-        description: Encrypted video from the Windows client. Compare six digits on the PC and associated screen, then approve. Existing-display mirroring only for now.
+        description: Encrypted video from the Portall Display Windows client. Compare six digits on the PC and associated screen, then approve.
       display_fps:
         name: Frames per second (PC)
         description: Windows client default, 1 to 30.
@@ -162,9 +162,6 @@ configuration:
       display_quality:
         name: JPEG quality (PC)
         description: 20 to 90. Higher values increase bandwidth.
-      windows_discovery_test:
-        name: Windows discovery test (no video)
-        description: Off by default. Local-network mDNS announcement and TCP 7250 diagnostic only. Win + K connection is not implemented yet.
   links:
     name: 🔗 3 · Shared links
     description: The tiles of the page of links, for every screen without its own (see 5).
