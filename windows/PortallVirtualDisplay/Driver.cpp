@@ -573,6 +573,11 @@ void IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
         // Tell the OS that the monitor has been plugged in
         IDARG_OUT_MONITORARRIVAL ArrivalOut;
         Status = IddCxMonitorArrival(MonitorCreateOut.MonitorObject, &ArrivalOut);
+        if (!NT_SUCCESS(Status))
+        {
+            // Arrival failed: release the monitor and its WDF-owned context.
+            WdfObjectDelete(MonitorCreateOut.MonitorObject);
+        }
     }
 }
 
