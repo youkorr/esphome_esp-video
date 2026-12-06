@@ -1,0 +1,23 @@
+name: Portall Studio preview (Windows)
+on:
+  push:
+    branches: [codex/portall-studio-preview]
+    paths:
+      - 'windows/PortallStudio/**'
+      - '.github/workflows/portall-studio-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run self-test
+        shell: powershell
+        run: ./windows/PortallStudio/Build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PortallStudio-0.1-preview-x64
+          path: windows/PortallStudio/dist/
+          if-no-files-found: error
