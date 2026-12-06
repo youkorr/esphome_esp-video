@@ -963,7 +963,19 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
     an empty page it cannot get out of. `house_links` are consulted for the
     weather's address when this launcher's own links carry none.
     """
-    links = config.get("links") or []
+    links = list(config.get("links") or [])
+    bridge = None
+    if launcher is not None:
+        bridge = launcher.display_bridge.for_screens(config.get("secondary_display"), screens)
+        sd = config.get("secondary_display")
+        if isinstance(sd, dict) and sd.get("enabled") is True:
+            target = str(sd.get("panel") or "").strip().casefold()
+            if target in [str(s).strip().casefold() for s in screens] and bridge is None:
+                say("Secondary display: requires a launcher used only by the selected panel and a valid token")
+        if bridge is not None:
+            french = str(config.get("locale") or "").lower().startswith("fr")
+            links.append({"name": "Écran secondaire" if french else "Secondary display",
+                          "url": launcher.display_bridge.PATH, "icon": "bureau"})
     if not links:
         return None
     if launcher is None:
@@ -1010,6 +1022,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
                      else "http://homeassistant:8123" if camera_access.own else None)
     where = launcher.start(
         links,
+        secondary_display=bridge,
         security_cameras=config.get("security_cameras") or [],
         camera_route=(camera_access.url, camera_access.token),
         camera_origin=camera_origin,
@@ -1087,6 +1100,8 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
     )
     if where is not None:
         say(f"Launcher{label}: {len(links)} link(s) at {where}")
+        if bridge is not None:
+            say(f"Secondary display (experimental JPEG bridge only): {where.rstrip('/')}{launcher.display_bridge.FRAME}")
     return where
 
 

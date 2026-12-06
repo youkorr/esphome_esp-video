@@ -71,6 +71,7 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python tools/checkavatar.py
       - run: python tools/checkassistant.py
+      - run: python tools/checksecondarydisplay.py
       - run: python tools/checkdashboard.py
       - run: python tools/checkprism_browser.py
         env:

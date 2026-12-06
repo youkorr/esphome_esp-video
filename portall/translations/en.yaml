@@ -555,6 +555,18 @@ configuration:
       slideshow_shade:
         name: 🌗 Veil on the screen saver
         description: 'Darkens only the corners something sits in: none, light or strong.'
+  secondary_display:
+    name: Experimental secondary display
+    description: Local JPEG bridge for an external receiver. Miracast and Windows + K are not available yet.
+    fields:
+      enabled:
+        name: Enable the experimental bridge
+      panel:
+        name: Dedicated screen name
+        description: This launcher must not be shared with another active screen.
+      token:
+        name: Receiver token
+        description: 32 to 128 ASCII letters, digits, hyphens or underscores.
   security_cameras:
     name: Security cameras
     description: Cameras for the Prism Security view.

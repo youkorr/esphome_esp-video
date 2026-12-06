@@ -1,0 +1,201 @@
+"""Experimental, local JPEG bridge for a future wireless-display receiver.
+
+No Miracast listener or advertisement here. One configured panel, one latest
+frame, no network listener beyond the launcher's existing loopback server.
+"""
+import hmac
+import io
+import re
+import threading
+import time
+
+PATH = "/secondary-display"
+FRAME = PATH + "/frame"
+MAX_BYTES = 2 * 1024 * 1024
+MAX_AGE = 2.0
+
+
+def valid_token(token):
+    return isinstance(token, str) and re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token) is not None
+
+
+def for_screens(config, screens):
+    """Refuse shared homes: the PC picture must never go to another panel."""
+    if not isinstance(config, dict) or config.get("enabled") is not True:
+        return None
+    target = str(config.get("panel") or "").strip().casefold()
+    if not target or len(screens) != 1 or str(screens[0]).strip().casefold() != target:
+        return None
+    token = config.get("token")
+    return Bridge(token) if valid_token(token) else None
+
+
+class Bridge:
+    def __init__(self, token, clock=time.monotonic):
+        if not valid_token(token):
+            raise ValueError("Invalid secondary-display token")
+        self._token = token.encode("ascii")
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._frame = None
+        self._sequence = 0
+        self._received = 0.0
+
+    def authorized(self, value):
+        try:
+            return hmac.compare_digest(value.encode("ascii"), b"Bearer " + self._token)
+        except (AttributeError, UnicodeError):
+            return False
+
+    def publish(self, frame):
+        if not isinstance(frame, bytes) or not 4 <= len(frame) <= MAX_BYTES:
+            return False
+        if not frame.startswith(b"\xff\xd8") or not frame.endswith(b"\xff\xd9"):
+            return False
+        # The sender is authenticated, but still constrain dimensions and type
+        # before letting the browser decode the picture.
+        try:
+            from PIL import Image
+        except ImportError:
+            return False
+        try:
+            with Image.open(io.BytesIO(frame)) as image:
+                if image.format != "JPEG" or not (1 <= image.width <= 1920
+                        and 1 <= image.height <= 1920
+                        and image.width * image.height <= 1920 * 1080):
+                    return False
+                image.verify()
+        except (OSError, ValueError, Image.DecompressionBombError):
+            return False
+        with self._lock:
+            self._sequence += 1
+            self._frame = frame
+            self._received = self._clock()
+        return True
+
+    def latest(self, after=0):
+        with self._lock:
+            if self._frame is None or self._clock() - self._received > MAX_AGE:
+                self._frame = None
+                return None, self._sequence, True
+            return (self._frame if self._sequence != after else None,
+                    self._sequence, False)
+
+
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portall Secondary Display (experimental)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111827;color:#f8fafc;font:18px system-ui}
+#frame{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#status{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px}
+#status[hidden],#frame[hidden]{display:none}
+a{position:fixed;top:12px;left:12px;z-index:2;background:#172033dd;color:white;
+padding:10px 18px;border-radius:12px;text-decoration:none}
+small{max-width:38em;color:#cbd5e1}
+</style></head><body>
+<img id="frame" hidden alt=""><section id="status"><h1 id="heading">Écran secondaire</h1>
+<p id="waiting">En attente du pont vidéo expérimental</p>
+<small id="detail">Miracast et la découverte Windows + K ne sont pas encore implémentés.
+Un récepteur externe doit fournir les images JPEG.</small></section>
+<a href="/" id="home">Accueil</a>
+<script>
+const fr=(navigator.language||'').toLowerCase().startsWith('fr');
+if(!fr){document.getElementById('heading').textContent='Secondary display';
+document.getElementById('waiting').textContent='Waiting for the experimental video bridge';
+document.getElementById('detail').textContent='Miracast and Windows + K discovery are not implemented yet. An external receiver must supply JPEG frames.';
+document.getElementById('home').textContent='Home';}
+let seq=0, previous=null, alive=true;
+const img=document.getElementById('frame'), status=document.getElementById('status');
+function clear(){img.hidden=true;status.hidden=false;img.removeAttribute('src');
+if(previous){URL.revokeObjectURL(previous);previous=null;}}
+async function poll(){
+ if(!alive)return;
+ try{
+  const response=await fetch('/secondary-display/frame?after='+seq,{cache:'no-store',signal:AbortSignal.timeout(2000)});
+  if(!alive)return;
+  if(response.headers.get('X-Frame-Stale')==='1'){clear();}
+  else if(response.status===200){
+   const next=URL.createObjectURL(await response.blob());
+   if(!alive){URL.revokeObjectURL(next);return;}
+   const decoded=new Image();decoded.src=next;
+   try{await decoded.decode();}catch(e){URL.revokeObjectURL(next);throw e;}
+   if(!alive){URL.revokeObjectURL(next);return;}
+   img.src=next;img.hidden=false;status.hidden=true;
+   if(previous)URL.revokeObjectURL(previous);
+   previous=next;seq=Number(response.headers.get('X-Frame-Sequence'))||0;
+  }else if(response.status!==204){clear();}
+ }catch(e){clear();}
+ if(alive)setTimeout(poll,34);
+}
+addEventListener('pagehide',()=>{alive=false;clear();});
+addEventListener('pageshow',e=>{if(e.persisted&&!alive){alive=true;seq=0;poll();}});
+poll();
+</script></body></html>""".encode("utf-8")
+
+
+def handle(handler, bridge, post=False):
+    """Called only for the two reserved paths on the loopback launcher."""
+    from urllib.parse import parse_qs, urlsplit
+    path = urlsplit(handler.path)
+    if path.path not in (PATH, FRAME):
+        return False
+    if bridge is None:
+        handler.send_error(404)
+        return True
+    expected = f"127.0.0.1:{handler.server.server_address[1]}"
+    if (handler.headers.get("Host") != expected
+            or handler.headers.get("Origin") not in (None, "http://" + expected)
+            or handler.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
+        handler.send_error(403)
+        return True
+    if post:
+        if path.path != FRAME or path.query:
+            handler.send_error(404)
+        elif (handler.headers.get("Origin") is not None
+              or handler.headers.get("Sec-Fetch-Site") is not None
+              or not bridge.authorized(handler.headers.get("Authorization", ""))):
+            handler.send_error(403)
+        elif handler.headers.get_content_type() != "image/jpeg":
+            handler.send_error(415)
+        else:
+            try:
+                size = int(handler.headers.get("Content-Length", "0"))
+            except ValueError:
+                size = 0
+            if (not 0 < size <= MAX_BYTES or handler.headers.get("Transfer-Encoding")
+                    or len(handler.headers.get_all("Content-Length", [])) != 1):
+                handler.send_error(413)
+                return True
+            try:
+                handler.connection.settimeout(2)
+                frame = handler.rfile.read(size)
+            except OSError:
+                handler.close_connection = True
+                return True
+            if len(frame) != size or not bridge.publish(frame):
+                handler.send_error(400)
+            else:
+                handler.send_response(204)
+                handler.end_headers()
+        return True
+    if path.path == PATH:
+        handler._reply(PAGE, "text/html; charset=utf-8",
+                       {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                        "X-Content-Type-Options": "nosniff"})
+    else:
+        try:
+            after = int((parse_qs(path.query).get("after") or ["0"])[0])
+        except ValueError:
+            handler.send_error(400)
+            return True
+        frame, seq, stale = bridge.latest(after)
+        if frame is not None:
+            handler._reply(frame, "image/jpeg", {"X-Frame-Sequence": str(seq),
+                                                  "X-Content-Type-Options": "nosniff"})
+        else:
+            handler.send_response(204)
+            handler.send_header("Cache-Control", "no-store")
+            handler.send_header("X-Frame-Stale", "1" if stale else "0")
+            handler.end_headers()
+    return True

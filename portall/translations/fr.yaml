@@ -573,6 +573,18 @@ configuration:
       slideshow_shade:
         name: 🌗 Voile sur l'écran de veille
         description: 'Assombrit seulement les coins où il y a quelque chose : none, light ou strong.'
+  secondary_display:
+    name: Écran secondaire expérimental
+    description: Pont JPEG local pour un récepteur externe. Miracast et Windows + K ne sont pas encore disponibles.
+    fields:
+      enabled:
+        name: Activer le pont expérimental
+      panel:
+        name: Nom de l'écran dédié
+        description: Le lanceur de cet écran ne doit pas être partagé avec un autre écran actif.
+      token:
+        name: Jeton du récepteur
+        description: 32 à 128 caractères ASCII parmi lettres, chiffres, tiret et souligné.
   security_cameras:
     name: Caméras de sécurité
     description: Caméras de la page Sécurité du thème Prism.

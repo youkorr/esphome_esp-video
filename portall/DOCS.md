@@ -3163,3 +3163,21 @@ Enable the launcher avatar and set `avatar_voice` to the corresponding Home Assi
 
 For one panel or a dedicated launcher this is automatic when the avatar follows a satellite. For several panels sharing a launcher, set `advanced.assistant_home: true` on exactly the panel corresponding to its `avatar_voice`, or configure individual launchers. Set `assistant_home: false` to opt out of automatic Home navigation. The old `assistant_overlay` option has been removed. Keep the existing ESPHome physical wake and audio settings; the add-on does not control physical wake-up by itself. Kiosk mode is unchanged.
 
+
+
+## Experimental secondary display (JPEG bridge)
+
+This option prepares the display side of a future Miracast receiver; it does **not** make Portall appear in Windows + K yet. It does not negotiate a Windows extended desktop, send audio or return touch input.
+
+```yaml
+secondary_display:
+  enabled: true
+  panel: salon
+  token: "REPLACE_WITH_A_RANDOM_32_OR_MORE_CHARACTER_TOKEN"
+```
+
+Generate your own token (for example `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`). Select one enabled panel with a launcher used by that panel alone; if several panels share the house launcher, configure an individual launcher with its own links for the selected panel. Restart Portall. The tile is available in Applications in Prism and can be added to Home; Classic and Dashboard show it as a link. Its status page is explicit about the missing Miracast receiver.
+
+The add-on log prints the local ingestion URL, e.g. `http://127.0.0.1:8099/secondary-display/frame`. From a trusted process on the **same host/network namespace** (not from Windows or another LAN machine), POST a complete JPEG to this URL using `Content-Type: image/jpeg` and `Authorization: Bearer <your token>`. The token is not included in the launcher HTML or URL. Frames over 2 MiB or 1920×1080 pixels (including portrait equivalents) are rejected. Only the latest accepted frame is retained in memory, and it expires after two seconds. A single POST is visible briefly; a receiver must continuously supply frames. The browser captures the displayed image through Portall's existing transport, so this is not yet a zero-copy forwarding path.
+
+For the next phase a receiver must implement Miracast/MS-MICE, including Wi-Fi Direct discovery (which requires a compatible radio and host access), and convert decoded video to JPEG. This release adds no network privileges or additional receiver dependencies. Do not expose the loopback endpoint to the LAN. Keep the option disabled unless testing the bridge.

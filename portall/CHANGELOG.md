@@ -1,3 +1,10 @@
+## 4.72.14 — Experimental secondary-display bridge
+
+- Add an optional, dedicated-panel Secondary display tile. In Prism it is available in Applications and can be placed on Home as usual.
+- Provide a loopback-only, authenticated JPEG ingestion endpoint and a bounded latest-frame viewer. No new firmware, listener, codec package or Windows driver.
+- This is a receiver integration milestone, not a Miracast implementation. Windows discovery, extended desktop negotiation, audio and input forwarding are not implemented.
+- Disabled by default; refuses shared launchers. No changes to the ordinary launcher, assistant, or weather when disabled.
+
 ## 4.72.13 — Voice assistant on the real Portall home
 
 - Remove the separate assistant canvas, overlay compositing and extra browser page. Start an Assist conversation by opening the configured Portall home, using the original movable avatar with its existing voice expressions.

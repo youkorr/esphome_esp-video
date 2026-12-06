@@ -29,6 +29,7 @@ is allowed to be fetched at all.
 """
 import html
 import prism_ui
+import secondary_display as display_bridge
 import http.server
 import json
 import math
@@ -3071,7 +3072,8 @@ def start(links, title="", subtitle="", theme="dark",
           layout="classic", appearance_file=None, voice_factory=None,
           appearance_commit=None, weather_visible=True, background_clear=False,
           background_override=False, home_gesture="corner",
-          entity_states=None, speedtest_panels=(), security_cameras=(), camera_route=None, camera_origin=None):
+          entity_states=None, speedtest_panels=(), security_cameras=(), camera_route=None, camera_origin=None,
+          secondary_display=None):
     """Serve the page for as long as the add-on runs. Returns its address.
 
     One call is one launcher: its links, its look, its weather, its
@@ -3640,6 +3642,8 @@ def start(links, title="", subtitle="", theme="dark",
                 camera_slots.release()
 
         def do_GET(self):
+            if display_bridge.handle(self, secondary_display):
+                return
             if self.path.split("?")[0] == prism_ui.CAMERA_PATH:
                 self._camera_get()
                 return
@@ -3850,6 +3854,8 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(404)
 
         def do_POST(self):
+            if display_bridge.handle(self, secondary_display, post=True):
+                return
             if self.path == prism_ui.PATH:
                 expected = f"127.0.0.1:{self.server.server_address[1]}"
                 if (self.headers.get("Host") != expected or

@@ -358,7 +358,7 @@ def check_reaches_sender(folder):
         # alerts: are run.py's as well: it follows their sensors and hands a
         # sender an `alert` line, never a flag -- tools/checkalerts.py drives
         # that from the form's own shape to the camera on a fake panel.
-        if path[0] in ("launcher", "links", "launchers", "alerts", "security_cameras") \
+        if path[0] in ("launcher", "links", "launchers", "alerts", "security_cameras", "secondary_display") \
                 or path[-1] in ITS_OWN:
             continue
         flag = "--" + flat_name(path).replace("_", "-")
