@@ -3249,3 +3249,13 @@ are required. Use only on a trusted local network.
 This is still the experimental JPEG bridge, not a Miracast or AirPlay
 receiver. Windows + K discovery, extended desktop negotiation, audio and
 touch forwarding remain unimplemented. No firmware changes are needed.
+
+### Native resolution for Portall Display (4.72.21)
+
+Update both the add-on and Windows client for automatic native resolution in
+extended mode. The server sends the selected panel's configured width and
+height, swapped for 90/270 degree rotation, over authenticated TLS (PD03).
+The client tests the requested Windows mode and applies it only to PTL0001;
+if not supported it keeps the existing resolution and aspect ratio. The
+secondary display occupies the whole panel without the browser navigation
+strip. Tap the image to temporarily reveal Home. PD02 clients still work.

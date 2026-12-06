@@ -10686,6 +10686,9 @@ def main():
                                 and open_page.is_home_assistant is not True
                                 and here.startswith(("http:", "https:"))
                                 and not _same_page(here, args.url)
+                                and not (origin_of(here) == origin_of(args.url)
+                                         and urllib.parse.urlsplit(here).hostname == "127.0.0.1"
+                                         and urllib.parse.urlsplit(here).path == "/secondary-display")
                                 and origin_of(here) not in ha_origins)
                         if want and origin_of(here) not in not_ha_origins:
                             # A Home Assistant this panel has no token for --
@@ -10871,7 +10874,10 @@ def main():
                             # up first, so the page is laid out once.
                             if was_tapped and open_page.is_home_assistant \
                                     is not True \
-                                    and origin_of(link) not in ha_origins:
+                                    and origin_of(link) not in ha_origins \
+                                    and not (origin_of(link) == origin_of(args.url)
+                                             and urllib.parse.urlsplit(link).hostname == "127.0.0.1"
+                                             and urllib.parse.urlsplit(link).path == "/secondary-display"):
                                 set_strip(True, restart=False)
                             done = (go_to(page, link) if was_tapped
                                     else open_link(page, link))

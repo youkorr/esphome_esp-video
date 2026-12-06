@@ -69,3 +69,9 @@ resources on each frame. Physical validation is required. To isolate desktop
 placement from pointer rendering, select a test window and use Win+Shift+Right
 until it reaches the Portall display. Windows display settings can arrange
 the displays. No input injection or driver change is introduced.
+
+4.72.21 introduces PD03 for extended desktop geometry. Update the add-on
+before connecting this client. PD02 mirror clients remain compatible.
+The server sends authenticated native logical panel dimensions; Windows
+mode switching targets only PTL0001 and tests the requested mode first.
+Hardware verification of resolution switching is pending.

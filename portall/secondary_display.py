@@ -145,7 +145,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 *{box-sizing:border-box}body{margin:0;background:#111827;color:#f8fafc;font:18px system-ui}
 #frame{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #status{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px}
-#status[hidden],#frame[hidden]{display:none}
+#status[hidden],#frame[hidden],#home[hidden]{display:none}
 a{position:fixed;top:12px;left:12px;z-index:2;background:#172033dd;color:white;
 padding:10px 18px;border-radius:12px;text-decoration:none}
 small{max-width:38em;color:#cbd5e1}#code{font-size:clamp(36px,8vw,72px);letter-spacing:.16em;margin:8px}button{font:inherit;padding:12px 24px;margin:6px;border-radius:12px;cursor:pointer}#confirm{background:#166534;color:white}#reject{background:#7f1d1d;color:white}#pairbox[hidden]{display:none}
@@ -173,8 +173,10 @@ async function pairPoll(){
 }
 async function decide(allow){if(!pending)return;const id=pending.id;pending=null;pairbox.hidden=true;try{await fetch('/secondary-display/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,allow})});}catch(e){}}
 document.getElementById('confirm').onclick=()=>decide(true);document.getElementById('reject').onclick=()=>decide(false);
-const img=document.getElementById('frame'), status=document.getElementById('status');
-function clear(){img.hidden=true;status.hidden=false;img.removeAttribute('src');
+const img=document.getElementById('frame'), status=document.getElementById('status'), home=document.getElementById('home');
+let homeTimer=null;
+img.onclick=()=>{home.hidden=false;clearTimeout(homeTimer);homeTimer=setTimeout(()=>{if(!img.hidden)home.hidden=true;},3000);};
+function clear(){img.hidden=true;status.hidden=false;home.hidden=false;clearTimeout(homeTimer);img.removeAttribute('src');
 if(previous){URL.revokeObjectURL(previous);previous=null;}}
 async function poll(){
  if(!alive)return;
@@ -188,6 +190,7 @@ async function poll(){
    const decoded=new Image();decoded.src=next;
    try{await decoded.decode();}catch(e){URL.revokeObjectURL(next);throw e;}
    if(!alive){URL.revokeObjectURL(next);return;}
+   if(img.hidden)home.hidden=true;
    img.src=next;img.hidden=false;status.hidden=true;
    if(previous)URL.revokeObjectURL(previous);
    previous=next;seq=Number(response.headers.get('X-Frame-Sequence'))||0;

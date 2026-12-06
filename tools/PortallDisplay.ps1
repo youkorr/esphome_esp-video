@@ -211,6 +211,7 @@ public static class PortallDisplay {
         layout.Remove(virtualMonitor);
         if(SelectPortall(layout)!=null)throw new Exception("Physical fallback was accepted");
         LiveMonitors(); // Verify native layout and callback ABI on CI.
+        if(Marshal.SizeOf(typeof(DisplayMode))!=220||!ValidNativeSize(1280,800)||!ValidNativeSize(800,1280)||ValidNativeSize(1920,1920))throw new Exception("Native display mode layout or bounds failed");
         if(CursorOrigin(new Rectangle(3200,-6,1024,640),3220,14,2,3)!=new Point(18,17))throw new Exception("Cursor hotspot mapping failed");
         if(CursorOrigin(new Rectangle(-1280,0,1280,800),-1270,20,1,2)!=new Point(9,18))throw new Exception("Negative desktop coordinate mapping failed");
         using (var b = new Bitmap(64,32)) {
@@ -241,6 +242,54 @@ public static class PortallDisplay {
         string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PortallDisplay");
         Directory.CreateDirectory(folder);
         return Path.Combine(folder,BitConverter.ToString(Hash(Encoding.UTF8.GetBytes(host.ToLowerInvariant()))).Replace("-","")+".pair");
+    }
+    // DEVMODEW is 220 bytes. Only the display fields are used; leave driver
+    // extra data and unrelated settings untouched. Explicit offsets match wingdi.h.
+    [StructLayout(LayoutKind.Explicit,Size=220)]
+    struct DisplayMode {
+        [FieldOffset(68)] public ushort Size;
+        [FieldOffset(70)] public ushort Extra;
+        [FieldOffset(72)] public uint Fields;
+        [FieldOffset(172)] public uint Width;
+        [FieldOffset(176)] public uint Height;
+    }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern bool EnumDisplaySettingsEx(string name,int index,ref DisplayMode mode,uint flags);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern int ChangeDisplaySettingsEx(string name,ref DisplayMode mode,IntPtr hwnd,uint flags,IntPtr param);
+    static DisplayMode NewMode(){var m=new DisplayMode();m.Size=220;return m;}
+    static bool ValidNativeSize(int w,int h){return w>=320&&h>=320&&w<=1920&&h<=1920&&(long)w*h<=2073600;}
+    static LiveMonitor FitPanel(string name,int w,int h) {
+        var current=FindPortall();
+        if(current==null||current.DeviceName!=name)throw new InvalidOperationException("Portall monitor changed before resolution negotiation.");
+        if(!ValidNativeSize(w,h)){
+            Console.WriteLine("Dimensions du panneau indisponibles; resolution Windows conservee.");
+            return current;
+        }
+        Console.WriteLine("Resolution native du panneau : "+w+" x "+h);
+        if(current.Bounds.Width==w&&current.Bounds.Height==h)return current;
+        var mode=NewMode();
+        if(!EnumDisplaySettingsEx(name,-1,ref mode,0))throw new InvalidOperationException("Impossible de lire le mode Portall.");
+        mode.Extra=0;mode.Fields=0x00180000;mode.Width=(uint)w;mode.Height=(uint)h;
+        // Test the requested mode first, then apply only to the independently
+        // identified Portall monitor, without changing persistent registry data.
+        if(ChangeDisplaySettingsEx(name,ref mode,IntPtr.Zero,2,IntPtr.Zero)!=0){
+            Console.WriteLine("Mode natif non propose par le pilote; conservation des proportions, sans etirement.");
+            return current;
+        }
+        var check=FindPortall();
+        if(check==null||check.DeviceName!=name||check.Bounds!=current.Bounds)throw new InvalidOperationException("Portall topology changed before mode switch.");
+        int result=ChangeDisplaySettingsEx(name,ref mode,IntPtr.Zero,0,IntPtr.Zero);
+        if(result!=0){Console.WriteLine("Windows a refuse la resolution native : "+result);return check;}
+        for(int i=0;i<30;i++){
+            Thread.Sleep(100);
+            var active=FindPortall();
+            if(active!=null&&active.DeviceName==name&&active.Bounds.Width==w&&active.Bounds.Height==h){
+                Console.WriteLine("Resolution Portall adaptee : "+active.Bounds.Width+" x "+active.Bounds.Height);
+                return active;
+            }
+        }
+        throw new InvalidOperationException("Le mode Portall n'a pas ete confirme par Windows. Reconnectez-vous.");
     }
     public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();
@@ -279,12 +328,12 @@ public static class PortallDisplay {
                 tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
                 if(saved!=null) {
                     byte[] key=new byte[32];Buffer.BlockCopy(saved,32,key,0,32);
-                    Send(tls,Join(Encoding.ASCII.GetBytes("PD02R"),key));
+                    Send(tls,Join(Encoding.ASCII.GetBytes(extend?"PD03R":"PD02R"),key));
                     if(tls.ReadByte()!=1)throw new Exception("Pairing rejected; use -ForgetPairing");
                 } else {
                     byte[] nonce=new byte[32];
                     using(var rng=RandomNumberGenerator.Create())rng.GetBytes(nonce);
-                    Send(tls,Join(Encoding.ASCII.GetBytes("PD02P"),Hash(nonce)));
+                    Send(tls,Join(Encoding.ASCII.GetBytes(extend?"PD03P":"PD02P"),Hash(nonce)));
                     byte[] remote=Read(tls,32);Send(tls,nonce);
                     Console.WriteLine("Code: "+Sas(peerPin,nonce,remote));
                     Console.Write("Comparez avec l'ESP32-P4. Codes identiques ? (o/N): ");
@@ -304,6 +353,13 @@ public static class PortallDisplay {
                 quality=quality==0?profile[3]:quality;
                 if(fps<1||fps>30||width<320||width>1920||quality<20||quality>90)
                     throw new ArgumentException("Invalid display settings");
+                if(extend) {
+                    byte[] geometry=Read(tls,4);
+                    int nativeW=((int)geometry[0]<<8)|geometry[1],nativeH=((int)geometry[2]<<8)|geometry[3];
+                    var fitted=FitPanel(selectedName,nativeW,nativeH);
+                    bounds=fitted.Bounds;
+                    if(ValidNativeSize(nativeW,nativeH))width=Math.Min(width,nativeW);
+                }
                 tcp.ReceiveTimeout=6000;
                 Console.WriteLine("Connected. "+fps+" fps / "+width+" px / JPEG "+quality+". Ctrl+C to stop.");
                 var stats=System.Diagnostics.Stopwatch.StartNew();

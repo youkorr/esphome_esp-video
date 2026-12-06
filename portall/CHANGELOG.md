@@ -1,3 +1,9 @@
+## 4.72.21 — Portall native panel geometry
+
+- PD03 extended-desktop clients receive authenticated panel width and height, accounting for rotation. Existing PD02 clients remain supported; update the new Windows extended client together with the add-on.
+- Ask Windows for the matching native mode on PTL0001 only; preserve proportions if that mode is unavailable. The current driver advertises 1280×800, 800×1280 and 1024×600; other modes are not guaranteed.
+- Remove browser navigation strip on the selected local secondary-display page and hide its Home link during video (tap the image to reveal it). No firmware change.
+
 ## 4.72.20 — Portall independent Windows display integration
 
 - Add a dedicated Windows 11 x64 IddCx virtual monitor source, software-device lifetime helper, and separate WDK CI artifact (unsigned development build). Native landscape/portrait modes, one monitor, unique Portall identity.

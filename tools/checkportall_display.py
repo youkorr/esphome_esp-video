@@ -15,6 +15,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "portall"))
 import portall_display as pd
 from secondary_display import Bridge
 
+assert pd.panel_dimensions({"width": 800, "height": 1280, "rotate": "90"}) == (1280, 800)
+assert pd.panel_dimensions({"width": 800, "height": 1280, "rotate": "0"}) == (800, 1280)
+assert pd.panel_dimensions({"width": 1024, "height": 600, "rotate": "180"}) == (1024, 600)
+assert pd.panel_dimensions({"width": 800, "height": 1280, "rotate": 270}) == (1280, 800)
+assert pd.panel_dimensions({}) == (0, 0)
+assert pd.panel_dimensions({"width": 9999, "height": 600}) == (0, 0)
 with tempfile.TemporaryDirectory() as folder:
     context, pin = pd.make_context(folder)
     assert pd.make_context(folder)[1] == pin
@@ -25,13 +31,13 @@ with tempfile.TemporaryDirectory() as folder:
     Image.new("RGB", (64, 32), "red").save(out, "JPEG")
     jpeg = out.getvalue()
     saved = None
-    for mode in ("reject", "pair", "reconnect", "badkey"):
+    for mode in ("reject", "pair", "reconnect", "native_reconnect", "native_pair", "badkey"):
         raw_a, raw_b = socket.socketpair()
         errors = []
         def server():
             try:
                 with context.wrap_socket(raw_a, server_side=True) as conn:
-                    pd.receive(conn, bridge, pairing, pin, credential, (15, 1280, 65))
+                    pd.receive(conn, bridge, pairing, pin, credential, (15, 1280, 65), (1280, 800))
             except EOFError:
                 pass
             except Exception as error:
@@ -43,9 +49,9 @@ with tempfile.TemporaryDirectory() as folder:
         client.verify_mode = ssl.CERT_NONE
         with client.wrap_socket(raw_b, server_hostname="Portall") as conn:
             assert hashlib.sha256(conn.getpeercert(binary_form=True)).digest() == pin
-            if mode in ("reject", "pair"):
+            if mode in ("reject", "pair", "native_pair"):
                 nonce = b"x" * 32
-                conn.sendall(b"PD02P" + hashlib.sha256(nonce).digest())
+                conn.sendall((b"PD03P" if mode == "native_pair" else b"PD02P") + hashlib.sha256(nonce).digest())
                 remote = pd.exact(conn, 32)
                 conn.sendall(nonce)
                 for _ in range(100):
@@ -56,16 +62,18 @@ with tempfile.TemporaryDirectory() as folder:
                 assert pending["code"] == pd.sas(pin, nonce, remote)
                 assert not pairing.decide("wrong", True)
                 conn.sendall(b"\x01")
-                assert pairing.decide(pending["id"], mode == "pair")
-                assert pd.exact(conn, 1) == (b"\x01" if mode == "pair" else b"\x00")
-                if mode == "pair":
+                assert pairing.decide(pending["id"], mode in ("pair", "native_pair"))
+                assert pd.exact(conn, 1) == (b"\x01" if mode in ("pair", "native_pair") else b"\x00")
+                if mode in ("pair", "native_pair"):
                     saved = pd.exact(conn, 32)
                     assert credential.read_bytes() == saved
             else:
-                conn.sendall(b"PD02R" + (saved if mode == "reconnect" else bytes(32)))
-                assert pd.exact(conn, 1) == (b"\x01" if mode == "reconnect" else b"\x00")
-            if mode in ("pair", "reconnect"):
+                conn.sendall((b"PD03R" if mode == "native_reconnect" else b"PD02R") + (saved if mode in ("reconnect", "native_reconnect") else bytes(32)))
+                assert pd.exact(conn, 1) == (b"\x01" if mode in ("reconnect", "native_reconnect") else b"\x00")
+            if mode in ("pair", "reconnect", "native_reconnect", "native_pair"):
                 assert pd.exact(conn, 4) == struct.pack("!BHB", 15, 1280, 65)
+                if mode.startswith("native_"):
+                    assert pd.exact(conn, 4) == struct.pack("!HH", 1280, 800)
                 conn.sendall(struct.pack("!I", len(jpeg)) + jpeg)
                 assert pd.exact(conn, 1) == b"\x01"
                 assert bridge.latest()[0] == jpeg

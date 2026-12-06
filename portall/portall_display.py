@@ -114,8 +114,8 @@ class Pairing:
             self.event.set()
 
 
-def authenticate(conn, pairing, pin, credential_file):
-    mode = exact(conn, 5)
+def authenticate(conn, pairing, pin, credential_file, mode=None):
+    mode = exact(conn, 5) if mode is None else mode
     if mode == MAGIC + b"R":
         supplied = exact(conn, 32)
         try:
@@ -148,12 +148,34 @@ def authenticate(conn, pairing, pin, credential_file):
         pairing.finish()
 
 
-def receive(conn, bridge, pairing, pin, credential_file, profile):
-    if not authenticate(conn, pairing, pin, credential_file):
+def panel_dimensions(panel):
+    """Native logical desktop size, accounting for the sender's rotation."""
+    try:
+        width, height = int(panel["width"]), int(panel["height"])
+        rotate = int(panel.get("rotate") or 0)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return 0, 0
+    if not (320 <= width <= 1920 and 320 <= height <= 1920
+            and width * height <= 1920 * 1080 and rotate in (0, 90, 180, 270)):
+        return 0, 0
+    return (height, width) if rotate in (90, 270) else (width, height)
+
+
+def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0)):
+    mode = exact(conn, 5)
+    native = mode in (b"PD03P", b"PD03R")
+    # Keep PD02 authentication, SAS, certificate and saved credentials intact.
+    if native:
+        mode = MAGIC + mode[-1:]
+    if not authenticate(conn, pairing, pin, credential_file, mode):
         return False
     conn.sendall(struct.pack("!BHB", *profile))
+    if native:
+        conn.sendall(struct.pack("!HH", *dimensions))
+    first = True
     while True:
-        size = struct.unpack("!I", exact(conn, 4))[0]
+        size = struct.unpack("!I", exact(conn, 4, 20 if first and native else 5))[0]
+        first = False
         if not 4 <= size <= MAX_BYTES:
             raise ValueError("invalid frame size")
         frame = exact(conn, size)
@@ -162,7 +184,7 @@ def receive(conn, bridge, pairing, pin, credential_file, profile):
         conn.sendall(b"\x01")
 
 
-def start(bridge, panel_host, log, *, panel_name, profile, data_root="/data/portall-display"):
+def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), data_root="/data/portall-display"):
     stop = threading.Event()
     atexit.register(stop.set)
 
@@ -196,7 +218,7 @@ def start(bridge, panel_host, log, *, panel_name, profile, data_root="/data/port
                             raw.settimeout(3)
                             with context.wrap_socket(raw, server_side=True) as conn:
                                 log(f"Portall Display: TLS connection from {peer[0]}")
-                                receive(conn, bridge, pairing, pin, credential_file, profile)
+                                receive(conn, bridge, pairing, pin, credential_file, profile, dimensions)
                         except (OSError, EOFError, ValueError):
                             pass
                         finally:
