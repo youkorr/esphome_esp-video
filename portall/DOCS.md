@@ -3228,8 +3228,12 @@ overrides them for a connection. The client prints measured FPS and JPEG
 Mbit/s every five seconds. TCP 7251 is bound only to the private IPv4
 interface used for the panel. Do not forward the port to the Internet.
 Update both the add-on and Windows client: protocol v1 is incompatible.
-This mirrors an existing desktop; a signed Windows virtual-display driver
-is still needed to create an additional desktop. No Win+K or firmware changes.
+By default this mirrors an existing desktop. Portall 4.72.20 adds an independent
+monitor integration for Windows 11 x64 using our IddCx driver source and the
+`-Extend` client option. The separate WDK CI builds an unsigned development
+artifact; a trusted signed package and real Windows validation are required
+before installation. See `windows/PortallVirtualDisplay/README.md`. No Win+K
+or firmware changes.
 
 For a Windows network diagnostic, enable `windows_discovery_test` and restart
 Portall. The add-on advertises the MS-MICE DNS-SD service `_display._tcp.local`

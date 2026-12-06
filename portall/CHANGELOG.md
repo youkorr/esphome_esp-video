@@ -1,3 +1,9 @@
+## 4.72.20 — Portall independent Windows display integration
+
+- Add a dedicated Windows 11 x64 IddCx virtual monitor source, software-device lifetime helper, and separate WDK CI artifact (unsigned development build). Native landscape/portrait modes, one monitor, unique Portall identity.
+- Client `-Extend` starts the helper and waits for an independent Portall monitor; refuses fallback to a physical or primary display. Existing mirror mode and PD02 TLS pairing unchanged.
+- Driver signing and real Windows runtime/capture validation are outstanding. Monitor 60 Hz mode is distinct from JPEG streaming FPS. No firmware changes.
+
 ## 4.72.19 — Portall Display pairing and connection settings
 
 - Replace the long code with a six-digit comparison and explicit approval on the selected panel. TLS certificate-bound nonce commitment, persistent certificate and random PC credential; Windows stores it using DPAPI. One paired PC per panel, replaced only on approval.

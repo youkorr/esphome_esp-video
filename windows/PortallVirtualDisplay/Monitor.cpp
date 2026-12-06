@@ -1,0 +1,58 @@
+// Portall software device lifetime helper. No automatic driver installation.
+#include <windows.h>
+#include <swdevice.h>
+#include <conio.h>
+#include <cstdio>
+#include <cwchar>
+#pragma comment(lib, "swdevice.lib")
+
+struct Creation {
+    HANDLE event;
+    HRESULT result;
+};
+static VOID WINAPI Created(HSWDEVICE, HRESULT hr, PVOID context, PCWSTR) {
+    auto state = static_cast<Creation*>(context);
+    state->result = hr;
+    SetEvent(state->event);
+}
+int wmain(int argc, wchar_t** argv) {
+    HANDLE parent = nullptr;
+    if (argc == 3 && wcscmp(argv[1], L"--parent") == 0) {
+        wchar_t* end = nullptr;
+        unsigned long pid = wcstoul(argv[2], &end, 10);
+        if (!pid || !end || *end) return 2;
+        parent = OpenProcess(SYNCHRONIZE, FALSE, pid);
+        if (!parent) return 3;
+    } else if (argc != 1) {
+        return 2;
+    }
+    Creation state = {CreateEventW(nullptr, TRUE, FALSE, nullptr), E_FAIL};
+    if (!state.event) { if (parent) CloseHandle(parent); return 4; }
+    SW_DEVICE_CREATE_INFO info = {};
+    info.cbSize = sizeof(info);
+    info.pszInstanceId = L"PortallVirtualDisplay";
+    info.pszzHardwareIds = L"PortallVirtualDisplay\0";
+    info.pszzCompatibleIds = L"PortallVirtualDisplay\0";
+    info.pszDeviceDescription = L"Portall Virtual Display";
+    info.CapabilityFlags = SWDeviceCapabilitiesRemovable |
+                           SWDeviceCapabilitiesSilentInstall |
+                           SWDeviceCapabilitiesDriverRequired;
+    HSWDEVICE device = nullptr;
+    HRESULT hr = SwDeviceCreate(L"PortallVirtualDisplay", L"HTREE\\ROOT\\0",
+                                &info, 0, nullptr, Created, &state, &device);
+    if (SUCCEEDED(hr)) {
+        DWORD wait = WaitForSingleObject(state.event, 15000);
+        hr = wait == WAIT_OBJECT_0 ? state.result : HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    }
+    if (SUCCEEDED(hr)) {
+        puts("Portall device created. Waiting for Windows display activation.");
+        if (parent) WaitForSingleObject(parent, INFINITE);
+        else { puts("Press X to disconnect."); int key; do { key = _getch(); } while (key != 'x' && key != 'X'); }
+    } else {
+        printf("Portall software device failed: 0x%08lx\n", static_cast<unsigned long>(hr));
+    }
+    if (device) SwDeviceClose(device);
+    CloseHandle(state.event);
+    if (parent) CloseHandle(parent);
+    return FAILED(hr) ? 1 : 0;
+}

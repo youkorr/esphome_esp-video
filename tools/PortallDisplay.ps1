@@ -5,6 +5,8 @@ param(
     [ValidateRange(0,1920)][int]$Width = 0,
     [ValidateRange(0,90)][int]$Quality = 0,
     [switch]$ForgetPairing,
+    [switch]$Extend,
+    [string]$DriverHelper = (Join-Path $PSScriptRoot 'PortallMonitor.exe'),
     [switch]$SelfTest,
     [switch]$ListScreens
 )
@@ -28,6 +30,57 @@ using System.Windows.Forms;
 public static class PortallDisplay {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     public static void DpiAware() { SetProcessDPIAware(); }
+
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    struct DisplayDevice {
+        public int cb;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string DeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] public string DeviceString;
+        public int StateFlags;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] public string DeviceID;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] public string DeviceKey;
+    }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern bool EnumDisplayDevices(string device,uint index,ref DisplayDevice data,uint flags);
+    public static bool IsPortallMonitorId(string id) {
+        if(String.IsNullOrEmpty(id)) return false;
+        return id.StartsWith(@"MONITOR\PTL0001\",StringComparison.OrdinalIgnoreCase) ||
+               id.StartsWith(@"\\?\DISPLAY#PTL0001#",StringComparison.OrdinalIgnoreCase);
+    }
+    static bool IsPortallOnly(Screen screen) {
+        if(screen.Primary) return false;
+        int portall=0,other=0;
+        for(uint i=0;;i++) {
+            var d=new DisplayDevice();d.cb=Marshal.SizeOf(typeof(DisplayDevice));
+            if(!EnumDisplayDevices(screen.DeviceName,i,ref d,0))break;
+            if((d.StateFlags&1)==0)continue; // active attached monitor
+            if(IsPortallMonitorId(d.DeviceID))portall++;else other++;
+        }
+        return portall==1&&other==0;
+    }
+    static Screen FindPortall() {
+        Screen found=null;
+        foreach(var s in Screen.AllScreens) if(IsPortallOnly(s)) {
+            if(found!=null)throw new InvalidOperationException("Multiple Portall screens; refusing ambiguous capture");
+            found=s;
+        }
+        return found;
+    }
+    public static int WaitForPortall() {
+        Console.WriteLine("Waiting for Portall monitor. If needed, use Win+P > Extend.");
+        for(int i=0;i<60;i++) {
+            var found=FindPortall();
+            if(found!=null) {
+                var screens=Screen.AllScreens;
+                for(int j=0;j<screens.Length;j++)if(screens[j].DeviceName==found.DeviceName) {
+                    Console.WriteLine("Portall extended screen: "+found.DeviceName+" "+found.Bounds);
+                    return j;
+                }
+            }
+            Thread.Sleep(1000);
+        }
+        throw new InvalidOperationException("No independent Portall monitor. Check signed driver and Windows Extend mode. No desktop sent.");
+    }
     public static byte[] Encode(Bitmap source, int width, int quality) {
         double scale = Math.Min(1.0, Math.Min((double)width/source.Width,
                        Math.Min(1920.0/source.Height,
@@ -47,6 +100,7 @@ public static class PortallDisplay {
         }
     }
     public static void SelfTest() {
+        if(!IsPortallMonitorId(@"MONITOR\PTL0001\ABC") || IsPortallMonitorId(@"MONITOR\DEL1234\ABC") || IsPortallMonitorId(null)) throw new Exception("Monitor identity test failed");
         using (var b = new Bitmap(64,32)) {
             byte[] data = Encode(b,320,65);
             if(data[0]!=255 || data[1]!=216 || data[data.Length-1]!=217)
@@ -76,11 +130,14 @@ public static class PortallDisplay {
         Directory.CreateDirectory(folder);
         return Path.Combine(folder,BitConverter.ToString(Hash(Encoding.UTF8.GetBytes(host.ToLowerInvariant()))).Replace("-","")+".pair");
     }
-    public static void Run(string host,int screen,int fps,int width,int quality,bool forget) {
+    public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();
         var screens = Screen.AllScreens;
         if(screen<0 || screen>=screens.Length) throw new ArgumentException("Invalid screen index");
-        Rectangle bounds = screens[screen].Bounds;
+        var selected = extend ? FindPortall() : screens[screen];
+        if(selected==null)throw new InvalidOperationException("Portall monitor is not independently active");
+        Rectangle bounds = selected.Bounds;
+        string selectedName=selected.DeviceName;
         string file=PairFile(host);
         if(forget && File.Exists(file)) File.Delete(file);
         byte[] saved=null;
@@ -137,6 +194,11 @@ public static class PortallDisplay {
                 using(var graphics=Graphics.FromImage(bitmap)) {
                     while(true) {
                         var timer=System.Diagnostics.Stopwatch.StartNew();
+                        if(extend) {
+                            var current=FindPortall();
+                            if(current==null || current.DeviceName!=selectedName || current.Bounds!=bounds)
+                                throw new InvalidOperationException("Portall monitor changed or disconnected; reconnect. No other screen will be captured.");
+                        }
                         graphics.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
                         byte[] frame=Encode(bitmap,width,quality);
                         if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
@@ -168,4 +230,20 @@ if ($ListScreens) {
     exit
 }
 if (-not $Server) { $Server = Read-Host "Adresse IP Portall" }
-[PortallDisplay]::Run($Server,$Screen,$Fps,$Width,$Quality,[bool]$ForgetPairing)
+$helper = $null
+try {
+    if ($Extend) {
+        if (-not (Test-Path -LiteralPath $DriverHelper -PathType Leaf)) {
+            throw "PortallMonitor.exe introuvable. Installer d'abord le pilote Portall signe et placer l'assistant a cote du script."
+        }
+        $helper = Start-Process -FilePath $DriverHelper -ArgumentList @('--parent',"$PID") -PassThru -NoNewWindow
+        $Screen = [PortallDisplay]::WaitForPortall()
+        if ($helper.HasExited) { throw "Le peripherique virtuel Portall n'a pas pu demarrer." }
+    }
+    [PortallDisplay]::Run($Server,$Screen,$Fps,$Width,$Quality,[bool]$ForgetPairing,[bool]$Extend)
+} finally {
+    if ($helper) {
+        if (-not $helper.HasExited) { Stop-Process -Id $helper.Id -ErrorAction SilentlyContinue }
+        $helper.Dispose()
+    }
+}

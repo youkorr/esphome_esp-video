@@ -1,0 +1,63 @@
+name: Portall Virtual Display (Windows WDK)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/PortallVirtualDisplay/**'
+      - 'tools/PortallDisplay.ps1'
+      - '.github/workflows/portall-virtual-display.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  driver-x64:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+        working-directory: windows/PortallVirtualDisplay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Restore pinned Microsoft SDK and WDK
+        run: |
+          nuget restore .\packages.config -PackagesDirectory .\packages
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build unsigned UMDF driver
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild not found' }
+          & $msbuild .\PortallVirtualDisplay.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /p:RunCodeAnalysis=false /bl:driver.binlog
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build software-device lifetime helper
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT Monitor.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check client and package development artifacts
+        run: |
+          powershell -NoProfile -File ..\..\tools\PortallDisplay.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force package | Out-Null
+          $dll = Get-ChildItem -Recurse -Filter PortallVirtualDisplay.dll | Where-Object { $_.FullName -notmatch '\\packages\\' } | Select-Object -First 1
+          $inf = Get-ChildItem -Recurse -Filter PortallVirtualDisplay.inf | Where-Object { $_.FullName -ne (Join-Path (Get-Location) 'PortallVirtualDisplay.inf') -and $_.FullName -notmatch '\\packages\\' -and (Get-Content $_.FullName -Raw) -match 'DriverVer\s*=\s*\d' } | Select-Object -First 1
+          if (-not $dll -or -not $inf) { throw 'Missing built driver or stamped INF' }
+          Copy-Item $dll.FullName package
+          Copy-Item $inf.FullName package
+          Get-ChildItem -Recurse -Filter PortallVirtualDisplay.cat | Where-Object { $_.FullName -notmatch '\\packages\\|\\package\\' } | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName package }
+          Copy-Item PortallMonitor.exe,LICENSE-MS-PL.txt,README.md package
+          Copy-Item ..\..\tools\PortallDisplay.ps1 package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PortallVirtualDisplay-x64-UNSIGNED
+          path: windows/PortallVirtualDisplay/package/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: PortallVirtualDisplay-build-log
+          path: windows/PortallVirtualDisplay/driver.binlog
+          if-no-files-found: warn
