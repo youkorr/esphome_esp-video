@@ -1,3 +1,7 @@
+## 4.72.25-beta.1 — Windows application audio (experimental)
+
+- Stream the selected application and its children to the active secondary display. Use the existing pairing and panel speaker/Bluetooth routing. Sharing stops on standby or disconnect. The two-second test remains available.
+
 ## 4.72.24 — Portall Audio first hardware test
 
 - Optional PA01 TLS audio listener on TCP 7252, authenticated with the existing paired PC credential and gated by an active PD04 video session and selected viewer. Audio failures do not interrupt video.
@@ -2580,4 +2584,3 @@ The panels' firmware is untouched -- nothing to reflash.
 ## 1.54.0
 
 - A blank token field no longer stops a panel starting.
-

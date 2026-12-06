@@ -1,7 +1,7 @@
 name: Portall Virtual Display (Windows WDK)
 on:
   push:
-    branches: [main]
+    branches: [main, experimental-portall-app-audio]
     paths:
       - 'windows/PortallVirtualDisplay/**'
       - 'tools/PortallDisplay.ps1'
@@ -19,6 +19,13 @@ jobs:
         working-directory: windows/PortallVirtualDisplay
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: microsoft/Windows-driver-samples
+          ref: bc620750290b6bd463a8168ade5e54255ab9cac7
+          path: windows/PortallVirtualDisplay/audio-base
+          sparse-checkout: audio/simpleaudiosample
+          persist-credentials: false
       - name: Restore pinned Microsoft SDK and WDK
         run: |
           nuget restore .\packages.config -PackagesDirectory .\packages
@@ -57,12 +64,30 @@ jobs:
           }
           & $msbuild .\PortallVirtualDisplay.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 /p:PreferredToolArchitecture=x64 /p:SignMode=Off /p:RunCodeAnalysis=false /bl:driver.binlog
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sample = '.\audio-base\audio\simpleaudiosample'
+          python .\Prepare-AudioDriver.py $sample
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $props = (Resolve-Path .\Directory.Build.props).Path
+          & $msbuild "$sample\SimpleAudioSample.sln" /m /t:Build /p:Configuration=Release /p:Platform=x64 "/p:DirectoryBuildPropsPath=$props" /p:PreferredToolArchitecture=x64 /p:SignMode=Off /p:RunCodeAnalysis=false /bl:audio-driver.binlog
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force audio-package | Out-Null
+          foreach ($file in @('PortallAudio.sys','PortallAudio.inf','PortallAudio.cat')) {
+            $built = Get-ChildItem $sample -Recurse -Filter $file | Select-Object -First 1
+            if (-not $built) { throw "Audio driver package missing $file" }
+            Copy-Item $built.FullName audio-package
+          }
+          Copy-Item .\audio-base\LICENSE audio-package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PortallAudio-x64-FOR-SIGNING
+          path: windows/PortallVirtualDisplay/audio-package/
+          if-no-files-found: error
       - name: Build software-device lifetime helper
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-          cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT Monitor.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
+          cmd /c ('call "' + $vcvars + '" && cl /nologo /W4 /EHsc /O2 /MT Monitor.cpp AppAudio.cpp /Fe:PortallMonitor.exe /link swdevice.lib')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build graphical Windows client
         run: .\Build-Gui.ps1

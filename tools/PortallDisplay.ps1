@@ -373,7 +373,13 @@ public static class PortallDisplay {
         }
         return pcm;
     }
-    public static void AudioTest(string host) {
+    static int SyncOffset() {
+        int value;
+        return int.TryParse(Environment.GetEnvironmentVariable("PORTALL_AV_OFFSET_MS"), out value)
+            ? Math.Max(-500, Math.Min(500, value)) : 0;
+    }
+    public static void AudioTest(string host) { SendAudio(host, 0); }
+    public static void SendAudio(string host, int pid) {
         string file=PairFile(host);
         if(!File.Exists(file))throw new IOException("Appairez Portall Display avant le test audio.");
         byte[] saved=ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser);
@@ -388,8 +394,42 @@ public static class PortallDisplay {
                 int diff=0;for(int i=0;i<32;i++)diff|=pin[i]^saved[i];return diff==0;
             })){
                 tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
-                Send(tls,Join(Encoding.ASCII.GetBytes("PA01R"),key));
+                Send(tls,Join(Encoding.ASCII.GetBytes(pid == 0 ? "PA01R" : "PA02R"),key));
                 if(tls.ReadByte()!=1)throw new IOException("Test audio refuse: ouvrez Ecran secondaire et activez le test audio dans l'add-on.");
+                if (pid != 0) {
+                    var helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PortallMonitor.exe");
+                    using (var self = System.Diagnostics.Process.GetCurrentProcess())
+                    using (var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                            helper, "--app-audio " + Math.Max(0,pid) + " " + self.Id) {
+                        UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true
+                    })) {
+                        try {
+                            var input = source.StandardOutput.BaseStream;
+                            int delayBlocks = Math.Max(0, SyncOffset()) / 20;
+                            var slots = new byte[delayBlocks + 1][];
+                            for(int i=0;i<slots.Length;i++) slots[i]=new byte[AudioSamples * 4];
+                            int next=0;
+                            Console.WriteLine(pid < 0 ? "Audio: choisissez Portall Audio dans le melangeur Windows." : "Audio: transmission de l'application selectionnee.");
+                            while (true) {
+                                byte[] packet=slots[next];
+                                int offset = 0;
+                                while (offset < packet.Length) {
+                                    int read = input.Read(packet, offset, packet.Length - offset);
+                                    if (read == 0) {
+                                        source.WaitForExit();
+                                        if (source.ExitCode != 0) throw new IOException("Capture indisponible pour cette application ou cette version de Windows.");
+                                        return;
+                                    }
+                                    offset += read;
+                                }
+                                next=(next+1)%slots.Length;
+                                Send(tls, slots[next]);
+                            }
+                        } finally {
+                            if (!source.HasExited) source.Kill();
+                        }
+                    }
+                }
                 Console.WriteLine("Audio: test 440 Hz, stereo 44100 Hz / 16 bits, 2 secondes.");
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 for(int block=0;block<AudioBlocks;block++){
@@ -474,12 +514,17 @@ public static class PortallDisplay {
                 tcp.ReceiveTimeout=6000;
                 Console.WriteLine("Connected. "+fps+" fps / "+width+" px / JPEG "+quality+". Ctrl+C to stop.");
                 var stats=System.Diagnostics.Stopwatch.StartNew();
+                var videoClock=System.Diagnostics.Stopwatch.StartNew();
+                byte[] lastVideo=null;
+                int videoDelay=extend ? Math.Max(0,-SyncOffset()) : 0;
+                var history=new Queue<KeyValuePair<long,byte[]>>();
                 bool allowed=!extend, paused=false;
                 int count=0; long bytes=0;
                 using(var bitmap=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb))
                 using(var graphics=Graphics.FromImage(bitmap)) {
                     while(true) {
                         if(extend&&!allowed) {
+                            history.Clear();lastVideo=null;
                             if(!paused){Console.WriteLine("En veille : ecran secondaire ferme, capture suspendue.");paused=true;}
                             var current=FindPortall();
                             if(current==null||current.DeviceName!=selectedName||current.Bounds!=bounds)
@@ -498,6 +543,7 @@ public static class PortallDisplay {
                             if(current==null || current.DeviceName!=selectedName || current.Bounds!=bounds)
                                 throw new InvalidOperationException("Portall monitor changed or disconnected; reconnect. No other screen will be captured.");
                         }
+                        long captured=videoClock.ElapsedMilliseconds;
                         graphics.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
                         if(extend) {
                             var current=FindPortall();
@@ -507,6 +553,14 @@ public static class PortallDisplay {
                         DrawCursor(graphics,bounds);
                         byte[] frame=Encode(bitmap,width,quality);
                         if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
+                        if(videoDelay>0) {
+                            history.Enqueue(new KeyValuePair<long,byte[]>(captured,frame));
+                            long due=videoClock.ElapsedMilliseconds-videoDelay;
+                            if(lastVideo==null) lastVideo=frame;
+                            while(history.Count>0 && history.Peek().Key<=due)
+                                lastVideo=history.Dequeue().Value;
+                            frame=lastVideo;
+                        }
                         int n=frame.Length;
                         byte[] header = new byte[]{(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n};
                         tls.Write(header,0,header.Length);

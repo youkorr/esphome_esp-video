@@ -14,6 +14,7 @@ BLOCK_MS = 20
 BLOCK_BYTES = RATE * BLOCK_MS // 1000 * CHANNELS * 2
 TEST_BLOCKS = 100
 MAGIC = b"PA01R"
+STREAM_MAGIC = b"PA02R"
 
 
 def sink_name(host):
@@ -121,7 +122,8 @@ def receive(conn, credential_file, gate, sink, exact, playback=Playback):
     except OSError:
         stored = b""
     ticket = gate.current()
-    if (request[:len(MAGIC)] != MAGIC or len(stored) != 32
+    streaming = request.startswith(STREAM_MAGIC)
+    if (request[:len(MAGIC)] not in (MAGIC, STREAM_MAGIC) or len(stored) != 32
             or not hmac.compare_digest(stored, request[len(MAGIC):])
             or ticket is None):
         conn.sendall(b"\x00")
@@ -132,10 +134,11 @@ def receive(conn, credential_file, gate, sink, exact, playback=Playback):
             return False
         conn.sendall(b"\x01")
         next_block = time.monotonic()
-        for _ in range(TEST_BLOCKS):
+        count = 0
+        while streaming or count < TEST_BLOCKS:
             if not gate.allowed(ticket):
                 return False
-            block = exact(conn, BLOCK_BYTES, 0.75)
+            block = exact(conn, BLOCK_BYTES, 6 if streaming and count == 0 else 0.75)
             if not gate.allowed(ticket):
                 conn.sendall(b"\x00")
                 return False
@@ -148,7 +151,9 @@ def receive(conn, credential_file, gate, sink, exact, playback=Playback):
                 return False
             output.write(block)
             next_block = max(next_block + BLOCK_MS / 1000, time.monotonic())
-            conn.sendall(b"\x01")
+            count += 1
+            if not streaming:
+                conn.sendall(b"\x01")
         # Allow only the short final buffer, while the selected viewer remains.
         for _ in range(10):
             if not gate.allowed(ticket):

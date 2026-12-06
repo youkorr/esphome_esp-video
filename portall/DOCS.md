@@ -3266,4 +3266,11 @@ into the selected panel's existing PulseAudio sink, not the host's default
 sink. The normal Portall PCM sender and ESPHome speaker/router handle output.
 No firmware modification or new manual token. Do not expose TCP 7252 to the
 Internet. The test stops on standby/disconnect; speaker/Bluetooth selection
-stays with ESPHome. No virtual Windows audio endpoint or PC sound capture yet.
+stays with ESPHome. 
+### Windows application audio (4.72.25-beta.1 experimental)
+
+Enable the same audio option and install the matching Windows client. On Windows 11 or build 20348 and later, open the secondary display, select **Son d’une application**, then choose the application window. Portall captures the selected process and its children. The application keeps its existing Windows audio output. Audio uses its own TLS connection and the panel’s existing speaker or Bluetooth route. Select **Arreter le son** to stop sharing. Standby and disconnect also stop sharing. Select the application again after resuming. Applications that play through an unrelated process may produce silence.
+
+For a dedicated Windows output, the optional Portall Audio kernel driver must first be signed for the target Windows installation and staged by an administrator. The CI artifact `PortallAudio-x64-FOR-SIGNING` contains the driver package for submission, separately from the display installer. The development installer alone supports application capture. With a trusted PortallAudio.inf staged, choose **Sortie Portall Audio**, approve device creation, and assign the application to Portall Audio in the Windows volume mixer. Closing sharing removes the software audio device. The client captures only the marked Portall render endpoint.
+
+To adjust lip sync for the internal speaker or Bluetooth, set **Decalage A/V (ms)** before connecting. A positive value delays audio in 20 ms blocks, a negative value delays video, and zero streams both immediately. Use a clip with a visible clap to calibrate the actual panel and speaker. The client clears buffered video on standby.
