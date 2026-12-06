@@ -93,6 +93,7 @@ class Bridge:
         self.name = name
         self.pairing = None
         self.pairing_control = None
+        self.pc = None             # portall_pc.State while Portall Display runs
         self._clock = clock
         self._lock = threading.Lock()
         self._frame = None

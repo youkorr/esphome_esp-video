@@ -30,6 +30,7 @@ is allowed to be fetched at all.
 import html
 import prism_ui
 import secondary_display as display_bridge
+import portall_pc
 import http.server
 import json
 import math
@@ -3653,6 +3654,8 @@ def start(links, title="", subtitle="", theme="dark",
         def do_GET(self):
             if display_bridge.handle(self, secondary_display):
                 return
+            if portall_pc.handle(self, getattr(secondary_display, "pc", None)):
+                return
             if self.path.split("?")[0] == prism_ui.CAMERA_PATH:
                 self._camera_get()
                 return
@@ -3864,6 +3867,8 @@ def start(links, title="", subtitle="", theme="dark",
 
         def do_POST(self):
             if display_bridge.handle(self, secondary_display, post=True):
+                return
+            if portall_pc.handle(self, getattr(secondary_display, "pc", None), post=True):
                 return
             if self.path == prism_ui.PATH:
                 expected = f"127.0.0.1:{self.server.server_address[1]}"

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -16,7 +17,8 @@ internal sealed class PortallApp : Form {
     readonly NumericUpDown avOffset=new NumericUpDown {Minimum=-500,Maximum=500,Increment=20,Width=65};
     readonly CheckBox forget=new CheckBox {Text="Nouvel appairage",AutoSize=true};
     readonly TextBox log=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
-    Process worker, audioTest;
+    Process worker, audioTest, pcLink;
+    readonly System.Windows.Forms.Timer pcRetry=new System.Windows.Forms.Timer {Interval=10000};
     bool videoActive;
     readonly NotifyIcon tray=new NotifyIcon();
     readonly ToolStripMenuItem trayConnect=new ToolStripMenuItem("Connecter");
@@ -30,6 +32,7 @@ internal sealed class PortallApp : Form {
         top.Controls.Add(avOffset);
         Controls.Add(log);Controls.Add(top);
         connect.Click+=(s,e)=>StartConnection();stop.Click+=(s,e)=>Disconnect();
+        pcRetry.Tick+=(s,e)=>{pcRetry.Stop();StartPc();};
         audioButton.Click+=(s,e)=>StartAudio(0);
         endpoint.Click+=(s,e)=>StartAudio(-1);
         appAudio.Click+=(s,e)=>{
@@ -37,16 +40,11 @@ internal sealed class PortallApp : Form {
             using(var dialog=new Form {Text="Choisir une application",Width=420,Height=320,StartPosition=FormStartPosition.CenterParent})
             using(var list=new ListBox {Dock=DockStyle.Fill})
             using(var ok=new Button {Text="Transmettre le son",Dock=DockStyle.Bottom,DialogResult=DialogResult.OK}) {
-                int selfId; using(var self=Process.GetCurrentProcess()) selfId=self.Id;
-                foreach(var process in Process.GetProcesses()){
-                    using(process){
-                        try {
-                            if(process.MainWindowHandle!=IntPtr.Zero && process.Id!=selfId)
-                                list.Items.Add(new AppChoice(process));
-                        } catch(InvalidOperationException){} catch(System.ComponentModel.Win32Exception){}
-                    }
-                }
-                list.Sorted=true;dialog.Controls.Add(list);dialog.Controls.Add(ok);dialog.AcceptButton=ok;
+                foreach(var choice in AppChoices())list.Items.Add(choice);
+                // What is playing now is the likely answer: offer it ready.
+                if(list.Items.Count>0&&((AppChoice)list.Items[0]).Playing)list.SelectedIndex=0;
+                list.DoubleClick+=(s2,e2)=>{if(list.SelectedItem!=null)dialog.DialogResult=DialogResult.OK;};
+                dialog.Controls.Add(list);dialog.Controls.Add(ok);dialog.AcceptButton=ok;
                 if(dialog.ShowDialog(this)==DialogResult.OK && list.SelectedItem!=null)
                     StartAudio(((AppChoice)list.SelectedItem).Pid);
             }
@@ -90,6 +88,7 @@ internal sealed class PortallApp : Form {
             log.AppendText(line+"\r\n");
             if(line.StartsWith("En veille",StringComparison.Ordinal)){tray.Text="Portall Display - en veille";videoActive=false;StopAudioTest();}
             if(line.StartsWith("Ecran secondaire actif",StringComparison.Ordinal)){tray.Text="Portall Display - actif";videoActive=true;RefreshAudio();}
+            if(line.StartsWith("Connected.",StringComparison.Ordinal))StartPc();
             if(line.StartsWith("Code: ",StringComparison.Ordinal)) {
                 RestoreWindow();
                 bool ok=MessageBox.Show("Code : "+line.Substring(6)+"\r\n\r\nComparez avec votre ecran Portall. Les deux codes sont-ils identiques ?","Appairage Portall",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
@@ -99,9 +98,94 @@ internal sealed class PortallApp : Form {
     }
     sealed class AppChoice {
         public readonly int Pid;
+        public readonly bool Playing;
         readonly string title;
-        public AppChoice(Process p){Pid=p.Id;title=p.ProcessName+" ("+Pid+") - "+p.MainWindowTitle;}
+        public AppChoice(Process p,string detail,string state,bool playing){
+            Pid=p.Id;Playing=playing;
+            title=(state==null?"":state+" : ")+p.ProcessName+" ("+Pid+")"+(string.IsNullOrEmpty(detail)?"":" - "+detail);
+        }
         public override string ToString(){return title;}
+    }
+    // The programs Windows says have a sound open come first, the ones playing
+    // now at the top: the process that plays is often not the one with the
+    // window (Wallpaper Engine plays from wallpaper64.exe, its window is
+    // wallpaperui.exe's), and capturing the window's process records silence.
+    // Every other program with a window follows, as before.
+    List<AppChoice> AppChoices(){
+        int selfId; using(var self=Process.GetCurrentProcess()) selfId=self.Id;
+        string failure;
+        var sessions=AudioSessions(out failure);
+        if(failure!=null)log.AppendText("Audio: "+failure+"\r\n");
+        var sounding=new List<AppChoice>();
+        var windows=new List<AppChoice>();
+        foreach(var pair in sessions){
+            if(pair.Key==selfId)continue;
+            try{
+                using(var p=Process.GetProcessById(pair.Key))
+                    sounding.Add(new AppChoice(p,Describe(p),pair.Value?"Joue du son":"Son ouvert",pair.Value));
+            }catch(ArgumentException){}catch(InvalidOperationException){}
+        }
+        foreach(var process in Process.GetProcesses()){
+            using(process){
+                try {
+                    if(process.MainWindowHandle!=IntPtr.Zero && process.Id!=selfId && !sessions.ContainsKey(process.Id))
+                        windows.Add(new AppChoice(process,process.MainWindowTitle,null,false));
+                } catch(InvalidOperationException){} catch(System.ComponentModel.Win32Exception){}
+            }
+        }
+        sounding.Sort((a,b)=>a.Playing!=b.Playing?(a.Playing?-1:1):string.Compare(a.ToString(),b.ToString(),StringComparison.CurrentCultureIgnoreCase));
+        windows.Sort((a,b)=>string.Compare(a.ToString(),b.ToString(),StringComparison.CurrentCultureIgnoreCase));
+        sounding.AddRange(windows);
+        return sounding;
+    }
+    // A sound process rarely has a window title: its file description
+    // ("Wallpaper Engine", "Microsoft Edge") says what it is. A process this
+    // one may not open (one running as administrator) keeps its name alone.
+    static string Describe(Process p){
+        try{if(!string.IsNullOrEmpty(p.MainWindowTitle))return p.MainWindowTitle;}catch(InvalidOperationException){}
+        try{return p.MainModule.FileVersionInfo.FileDescription;}
+        catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}catch(NotSupportedException){}
+        return null;
+    }
+    static Dictionary<int,bool> AudioSessions(out string failure){
+        failure=null;
+        var found=new Dictionary<int,bool>();
+        string helper=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PortallMonitor.exe");
+        if(!File.Exists(helper)){failure="PortallMonitor.exe absent : seules les applications avec une fenetre sont proposees.";return found;}
+        try{
+            using(var p=Process.Start(new ProcessStartInfo(helper,"--audio-apps"){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true})){
+                var output=p.StandardOutput.ReadToEndAsync();
+                var error=p.StandardError.ReadToEndAsync();
+                if(!p.WaitForExit(4000)){
+                    try{p.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+                    failure="Windows ne repond pas sur les sons ouverts : seules les applications avec une fenetre sont proposees.";
+                    return found;
+                }
+                p.WaitForExit();
+                ParseSessions(output.Result,found);
+                if(p.ExitCode!=0)failure="liste des sons Windows indisponible ("+error.Result.Trim()+").";
+            }
+        }catch(Exception e){failure="liste des sons Windows indisponible ("+e.Message+").";}
+        return found;
+    }
+    // "<pid>\tplaying" or "<pid>\topen" per line, from PortallMonitor.exe
+    // --audio-apps. A process with sessions on several outputs is playing if
+    // any of them is.
+    internal static void ParseSessions(string output,Dictionary<int,bool> found){
+        foreach(var raw in output.Split('\n')){
+            var parts=raw.Trim().Split('\t');
+            int id;bool before;
+            if(parts.Length!=2||!int.TryParse(parts[0],out id)||id<=0)continue;
+            if(parts[1]!="playing"&&parts[1]!="open")continue;
+            found[id]=parts[1]=="playing"||(found.TryGetValue(id,out before)&&before);
+        }
+    }
+    static bool SessionsSelfTest(){
+        var found=new Dictionary<int,bool>();
+        ParseSessions("1234\topen\r\n5678\topen\n1234\tplaying\n42\tplaying\n42\topen\n0\tplaying\nabc\tplaying\n77\tloud\n\n",found);
+        bool a,b,c;
+        return found.Count==3&&found.TryGetValue(1234,out a)&&a&&found.TryGetValue(5678,out b)&&!b&&found.TryGetValue(42,out c)&&c;
     }
     void RefreshAudio(){
         audioButton.Enabled=videoActive && audioTest==null;
@@ -136,10 +220,41 @@ internal sealed class PortallApp : Form {
         if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}finally{p.Dispose();}}
         RefreshAudio();
     }
-    void Reset(){avOffset.Enabled=true;videoActive=false;StopAudioTest();var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";}
+    // The PC page's link: its own process, so a failure there never costs the
+    // picture, started once the picture is connected and tried again every ten
+    // seconds while it is (the add-on may still be starting).
+    void StartPc(){
+        if(worker==null||pcLink!=null)return;
+        var p=new Process {StartInfo=new ProcessStartInfo(Application.ExecutablePath,"--pc "+host.Text.Trim()){
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
+        },EnableRaisingEvents=true};
+        pcLink=p;
+        p.OutputDataReceived+=(s,e)=>PcLog(p,e.Data);
+        p.ErrorDataReceived+=(s,e)=>PcLog(p,e.Data);
+        p.Exited+=(s,e)=>{
+            try{p.WaitForExit();}catch(InvalidOperationException){}
+            if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{
+                if(pcLink==p){pcLink=null;p.Dispose();if(worker!=null)pcRetry.Start();}
+            }));
+        };
+        try{p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();}
+        catch(Exception e){log.AppendText("PC: "+e.Message+"\r\n");pcLink=null;}
+    }
+    string lastPcLine;
+    void PcLog(Process p,string line){
+        if(line==null||IsDisposed||!IsHandleCreated)return;
+        // Retried every ten seconds: the same failure is said once, not each time.
+        BeginInvoke((Action)(()=>{if(pcLink==p&&line!=lastPcLine){lastPcLine=line;log.AppendText(line+"\r\n");}}));
+    }
+    void StopPc(){
+        pcRetry.Stop();
+        var p=pcLink;pcLink=null;lastPcLine=null;
+        if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}finally{p.Dispose();}}
+    }
+    void Reset(){avOffset.Enabled=true;videoActive=false;StopAudioTest();StopPc();var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";}
     void Disconnect(){var p=worker;if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}Reset();}}
     [STAThread] static int Main(string[] args){
-        if(args.Length==1&&args[0]=="--self-test"){PortallDisplay.SelfTest();return 0;}
+        if(args.Length==1&&args[0]=="--self-test"){PortallDisplay.SelfTest();return SessionsSelfTest()?0:1;}
         int pid=0;
         if((args.Length==2&&args[0]=="--audio-test") ||
            (args.Length==3&&args[0]=="--app-audio"&&int.TryParse(args[1],out pid)&&(pid>0||pid==-1))){
@@ -160,6 +275,12 @@ internal sealed class PortallApp : Form {
             }
             catch(Exception e){Console.Error.WriteLine("Audio: "+e.Message);return 1;}
             finally{if(device!=null)device.Dispose();}
+        }
+        if(args.Length==2&&args[0]=="--pc") {
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput()){AutoFlush=true});
+            Console.SetError(new StreamWriter(Console.OpenStandardError()){AutoFlush=true});
+            try{PortallDisplay.RunPc(args[1]);return 0;}
+            catch(Exception e){Console.Error.WriteLine("PC: "+e.Message);return 1;}
         }
         if(args.Length>=2&&args[0]=="--worker") {
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput()){AutoFlush=true});

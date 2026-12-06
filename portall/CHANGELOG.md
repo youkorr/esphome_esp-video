@@ -1,3 +1,10 @@
+## 4.72.25-beta.2 — The PC page (experimental)
+
+- A **Mon PC** tile beside **Écran secondaire** opens a page of the paired PC, drawn by the add-on so the panel's touch works on it: what plays (picture, title, application, previous / play-pause / next), a volume slider per application and for the whole PC (tap to set, drag to move, tap the icon to mute), and the PC's processor, graphics, memory, disk and network load with the two busiest programs. Tabs lead to Home and to the Windows desktop.
+- The Windows client sends it over its own TLS connection on port **7253**, with the existing pairing key, while the secondary display is connected (shown or not). Commands are a fixed list checked on both sides. Processor temperature is not shown: Windows does not give it out without a third-party tool.
+- The application list for **Son d’une application** starts with the programs Windows says play sound (Wallpaper Engine plays from `wallpaper64`, not from its settings window).
+- Update the Windows client (PortallSetup) with this version.
+
 ## 4.72.25-beta.1 — Windows application audio (experimental)
 
 - Stream the selected application and its children to the active secondary display. Use the existing pairing and panel speaker/Bluetooth routing. Sharing stops on standby or disconnect. The two-second test remains available.

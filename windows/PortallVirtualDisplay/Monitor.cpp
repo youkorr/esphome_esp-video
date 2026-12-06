@@ -16,8 +16,18 @@ static VOID WINAPI Created(HSWDEVICE, HRESULT hr, PVOID context, PCWSTR) {
     SetEvent(state->event);
 }
 int captureAppAudio(DWORD pid, DWORD ownerPid);
+int listAudioApps();
+int pcStatus(DWORD ownerPid, bool once);
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 2 && wcscmp(argv[1], L"--audio-apps") == 0) return listAudioApps();
+    if (argc == 2 && wcscmp(argv[1], L"--pc-status-once") == 0) return pcStatus(0, true);
+    if (argc == 3 && wcscmp(argv[1], L"--pc-status") == 0) {
+        wchar_t* end = nullptr;
+        unsigned long owner = wcstoul(argv[2], &end, 10);
+        if (!owner || !end || *end) return 2;
+        return pcStatus(owner, false);
+    }
     if (argc == 4 && wcscmp(argv[1], L"--app-audio") == 0) {
         return captureAppAudio(wcstoul(argv[2], nullptr, 10), wcstoul(argv[3], nullptr, 10));
     }

@@ -96,6 +96,46 @@ try {
             'Download the TEST-SIGNED artifact from this run only. Never disable Secure Boot, HVCI or driver signature enforcement.'
         ) | Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
     }
+    # The optional kernel-mode audio driver, signed with the same certificate so
+    # the trust PortallSetup.exe installs covers it. Unlike the user-mode display
+    # driver, Windows loads it only on a PC started in test mode.
+    $audioSource = Join-Path $PSScriptRoot 'audio-package'
+    if (Test-Path -LiteralPath $audioSource) {
+        $audioDestination = Join-Path $PSScriptRoot 'audio-package-test-signed'
+        New-Item -ItemType Directory -Path $audioDestination | Out-Null
+        Copy-Item -Path (Join-Path $audioSource '*') -Destination $audioDestination
+        Copy-Item -LiteralPath $cer -Destination $audioDestination
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-PortallAudio.ps1') -Destination $audioDestination
+        $sys = Join-Path $audioDestination 'PortallAudio.sys'
+        $audioCatalog = Join-Path $audioDestination 'PortallAudio.cat'
+        $audioInf = Join-Path $audioDestination 'PortallAudio.inf'
+        $audioScript = Join-Path $audioDestination 'Install-PortallAudio.ps1'
+        foreach ($file in @($sys,$audioCatalog,$audioInf,$audioScript)) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
+        }
+        # The install script only ever runs on the user's PC: parse it here so a
+        # syntax error fails this build instead of reaching them.
+        $parseErrors = $null
+        [void][System.Management.Automation.Language.Parser]::ParseFile($audioScript, [ref]$null, [ref]$parseErrors)
+        if ($parseErrors) { throw "Install-PortallAudio.ps1 does not parse: $($parseErrors[0])" }
+        # An embedded signature leaves the PE image hash the catalog holds unchanged.
+        foreach ($file in @($sys,$audioCatalog)) {
+            & $signTool.FullName sign /fd SHA256 /s My /sha1 $thumb /v $file
+            if ($LASTEXITCODE -ne 0) { throw "SignTool signing failed: $file" }
+        }
+        $signature = Set-AuthenticodeSignature -FilePath $audioScript -Certificate $cert -HashAlgorithm SHA256
+        if ($signature.Status -ne 'Valid') { throw "Script signature failed: $audioScript $($signature.Status)" }
+        foreach ($file in @($audioInf,$sys)) {
+            & $signTool.FullName verify /pa /v /c $audioCatalog $file
+            if ($LASTEXITCODE -ne 0) { throw "Catalog membership verification failed: $file" }
+        }
+        & $signTool.FullName verify /pa /v $sys
+        if ($LASTEXITCODE -ne 0) { throw "Embedded signature verification failed: $sys" }
+        if ($env:GITHUB_STEP_SUMMARY) {
+            'Portall Audio (kernel driver) signed with the same certificate: loads only on a PC in Windows test mode. See Install-PortallAudio.ps1.' |
+                Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+        }
+    }
     Write-Host 'Development signatures verified. No private key exported.'
 } finally {
     foreach ($store in @('Root','TrustedPublisher')) {
