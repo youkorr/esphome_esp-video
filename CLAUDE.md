@@ -13826,7 +13826,8 @@ PC only sends data and receives commands.
 volume, PDH for the GPU, DXGI for its memory, GetIfTable2 for the network,
 Toolhelp + GetProcessTimes for the busiest programs), relayed by
 `PortallDisplay.exe --pc <host>`, a child the window starts on "Connected."
-and retries every 10 s. Built with `/std:c++17 /permissive- /bigobj`.
+and retries every 10 s. Built with `/std:c++20 /permissive- /bigobj`: in C++17 C++/WinRT reaches for
+<experimental/coroutine>, which MSVC 14.52 refuses outright (STL1011).
 `--pc-status-once` is what the Windows build runs and parses as JSON.
 
 `tools/checkpcpage.py`: a stand-in PC on the real listener and launcher, the
