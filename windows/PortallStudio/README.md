@@ -1,4 +1,4 @@
-# Portall Studio 0.1 — Windows preview
+# Portall Studio 0.2 — Design Lab
 
 Independent portable Windows 11 x64 GUI. No driver installation, changes to
 the existing Portall client, firmware, add-on, transport or main branch.
@@ -15,7 +15,7 @@ the existing Portall client, firmware, add-on, transport or main branch.
    desktop mode (not duplicate). Choose Afficher sur Portall in Studio.
    Studio targets only a unique independent active PTL0001 monitor. Escape,
    double-click the dashboard header or close it from Studio.
-4. Choose widgets, order them with Monter/Descendre, select profiles.
+4. Studio opens in the live widget editor. Check widgets in the library, drag a widget onto another in the preview to reorder, choose a profile. Choose Prism, Ocean, Sunset or Clair; customize the background, text and selected widget color. Select gauges, bars, curves or values. Curves contain up to 60 real measurements. The local and Portall dashboards use the same renderer.
    Studio does not automatically connect or change audio routing. Use the
    existing Portall client for its independent audio functionality.
 5. Servers: enter HTTPS origin and a least-privilege read-only API token.
@@ -37,7 +37,7 @@ the CI workflow and obtain the portable executable. No administrator needed.
 
 This is a first test version. Actual Windows hardware testing is pending.
 No native Windows notification listener, native Windows widget import,
-temperature/fan/FPS monitoring, drag-and-drop layout, saved profiles, or
+temperature/fan/FPS monitoring, freeform resizing, saved profiles, or
 automatic game profiles yet. Native notification access requires separate
 Windows package/capability work and explicit user consent.
 No claims of compatibility with every version of remote APIs are made.
