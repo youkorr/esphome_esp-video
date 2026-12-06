@@ -473,8 +473,16 @@ public static class PortallDisplay {
     // What a touch line may look like, again here: the add-on builds them,
     // and this is the PC's own check before anything acts on one.
     static readonly System.Text.RegularExpressions.Regex InputLine=new System.Text.RegularExpressions.Regex(
-        @"^(tap [01]\.[0-9]{4} [01]\.[0-9]{4}|move [0-9]{1,9} [01]\.[0-9]{4} [01]\.[0-9]{4} -?[0-2]\.[0-9]{4} -?[0-2]\.[0-9]{4}|swipe [0-9]{1,9} (left|right) [01]\.[0-9]{4} [01]\.[0-9]{4})$");
+        @"^(tap [01]\.[0-9]{4} [01]\.[0-9]{4}|move [0-9]{1,9} [01]\.[0-9]{4} [01]\.[0-9]{4} -?[0-2]\.[0-9]{4} -?[0-2]\.[0-9]{4}|swipe [0-9]{1,9} (left|right) [01]\.[0-9]{4} [01]\.[0-9]{4}|view (desktop|widgets))$");
     public static bool InputAllowed(string line){return line!=null&&InputLine.IsMatch(line);}
+    // What the Portall screen shows, told to the add-on (PD06) so the panel's
+    // dock can offer the way across: "widgets", "desktop" or "none". Set by
+    // whatever knows; read by the picture loop, which sends it when it moves.
+    public static volatile string BoardView;
+    // Called once the connection is up, after any pairing question: from
+    // then on standard input is free for the window to talk on.
+    public static Action OnConnected;
+    static int ViewCode(string view){return view=="widgets"?1:view=="desktop"?2:view=="none"?3:0;}
     static void ReadInput(SslStream tls) {
         byte[] head=Read(tls,2);
         int n=(head[0]<<8)|head[1];
@@ -507,11 +515,13 @@ public static class PortallDisplay {
             saved=ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser);
             if(saved.Length!=64)throw new Exception("Invalid saved pairing; use -ForgetPairing");
         }
-        // Touches first; an add-on from before them closes the connection
-        // without a word, and is asked again the old way.
-        for(int attempt=0;attempt<2;attempt++) {
-        bool events=extend&&InputSink!=null&&attempt==0;
-        string tag=extend?(events?"PD05":"PD04"):"PD02";
+        // Touches and the screen's view first; an add-on from before them
+        // closes the connection without a word, and is asked again the next
+        // older way: PD06, then PD05 (touches only), then PD04.
+        string[] tags=!extend?new[]{"PD02"}:InputSink!=null?new[]{"PD06","PD05","PD04"}:new[]{"PD04"};
+        for(int attempt=0;attempt<tags.Length;attempt++) {
+        string tag=tags[attempt];
+        bool events=tag=="PD06"||tag=="PD05", views=tag=="PD06";
         byte[] peerPin=null;
         using (var tcp = new TcpClient()) {
             var task = tcp.ConnectAsync(host,7251);
@@ -568,6 +578,9 @@ public static class PortallDisplay {
                 tcp.ReceiveTimeout=6000;
                 Console.WriteLine("Connected. "+fps+" fps / "+width+" px / JPEG "+quality+". Ctrl+C to stop.");
                 if(events)Console.WriteLine("Touchers de l'ecran : ils pilotent les widgets.");
+                int sentView=0;
+                var connected=OnConnected;
+                if(connected!=null)connected();
                 var stats=System.Diagnostics.Stopwatch.StartNew();
                 var videoClock=System.Diagnostics.Stopwatch.StartNew();
                 byte[] lastVideo=null;
@@ -592,6 +605,16 @@ public static class PortallDisplay {
                             if(!allowed){Thread.Sleep(500);continue;}
                             Console.WriteLine("Ecran secondaire actif : reprise du flux video.");
                             paused=false;stats.Restart();count=0;bytes=0;
+                        }
+                        if(views&&ViewCode(BoardView)!=0&&ViewCode(BoardView)!=sentView) {
+                            int code=ViewCode(BoardView);
+                            Send(tls,new byte[]{0,0,0,(byte)code});
+                            int said=tls.ReadByte();
+                            if(said!=0&&said!=1)throw new IOException("Portall control disconnected");
+                            ReadInput(tls);
+                            sentView=code;
+                            allowed=said==1;
+                            if(!allowed)continue;
                         }
                         var timer=System.Diagnostics.Stopwatch.StartNew();
                         if(extend) {
@@ -640,7 +663,7 @@ public static class PortallDisplay {
         }
     }
     static void OldAddon() {
-        Console.WriteLine("L'add-on Portall ne transmet pas encore les touchers de l'ecran : mettez-le a jour. L'image continue sans eux.");
+        Console.WriteLine("L'add-on Portall est plus ancien que ce client : mettez-le a jour. L'image continue, sans les touchers de l'ecran ou sans son bouton Bureau.");
     }
 }
 '@

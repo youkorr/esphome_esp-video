@@ -1,3 +1,9 @@
+## 4.72.25-beta.5 — Accueil and Bureau / Widgets at the top of the secondary display
+
+- Touching the secondary display brings up, at the top as **Accueil** always did, **Accueil** and beside it **Bureau** (the plain Windows desktop, to work on it) or **Widgets** (the widgets back). The label follows what the PC really shows. They go away again after four seconds; the touch that brought them up still reaches the PC.
+- The Windows client tells the add-on what it shows (PD06). With an older add-on it falls back to PD05 (touches, no Bureau button), then PD04.
+- Update the add-on and the Windows client (PortallSetup) together.
+
 ## 4.72.25-beta.4 — The screen's touch drives Portall Widgets
 
 - With the matching Windows client, the panel's touches reach Portall Widgets on the PC, like an Android home screen: a tap presses the button under it, a drag that starts on a slider moves it, and a sideways swipe turns the page. A swipe to the right on the first page shows the Windows desktop; a swipe to the left there brings the widgets back.

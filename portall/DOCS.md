@@ -3277,6 +3277,8 @@ The **Mon PC** tile of 4.72.25-beta.2 is removed. What the PC plays, its volumes
 
 ### The panel's touch on Portall Widgets (4.72.25-beta.4)
 
+Touch the secondary display and **Accueil** appears at the top, as before, with **Bureau** beside it: the plain Windows desktop, to put your work windows and web pages on it. On the desktop the same button reads **Widgets** and brings the widgets back. Both go away after four seconds. (4.72.25-beta.5, PD06.)
+
 With the matching Windows client, the screen's touch drives the widgets the way an Android home screen does: a tap presses the button under it, a drag that starts on a slider moves it, and a sideways swipe turns the page. On the first page a swipe to the right shows the Windows desktop; a swipe to the left there brings the widgets back. The screen's own way home (`home_gesture`, the corner by default) still leads back to the launcher. The touches travel on the picture's own TLS connection (PD05); an older Windows client keeps working without them, and a tap then shows **Accueil** as before. The desktop takes no touch: nothing moves the PC's own mouse.
 
 The widget editor can also take a page's background from what was downloaded on the screens (the Files tile): the paired PC asks the add-on for them on TCP **7253**, with the same certificate and saved key as the picture, and only pictures the Files tile lists are given. Do not expose 7253 to the Internet.

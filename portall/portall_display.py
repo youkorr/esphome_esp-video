@@ -169,7 +169,12 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     # one-byte answer, two bytes of length and that many bytes of lines (see
     # secondary_display.input_line). A PC that never asks for it is answered
     # exactly as before.
-    events = mode in (b"PD05P", b"PD05R")
+    # PD06 adds what the PC shows on the Portall screen: a "frame" whose
+    # length is 1, 2 or 3 -- never a frame's in any version, so an older
+    # add-on could not mistake it -- carries the widgets, the plain desktop
+    # or no widgets at all, and is answered like a heartbeat.
+    views = mode in (b"PD06P", b"PD06R")
+    events = views or mode in (b"PD05P", b"PD05R")
     demand = events or mode in (b"PD04P", b"PD04R")
     native = demand or mode in (b"PD03P", b"PD03R")
     # Keep PD02 authentication, SAS, certificate and saved credentials intact.
@@ -184,7 +189,7 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     if events:
         bridge.input_session(True)
     try:
-        return receive_video(conn, bridge, demand, native, events)
+        return receive_video(conn, bridge, demand, native, events, views)
     finally:
         if events:
             bridge.input_session(False)
@@ -202,11 +207,15 @@ def answer(bridge, ok, events):
     return head + struct.pack("!H", len(lines)) + lines
 
 
-def receive_video(conn, bridge, demand, native, events=False):
+def receive_video(conn, bridge, demand, native, events=False, views=False):
     first = True
     while True:
         size = struct.unpack("!I", exact(conn, 4, 20 if first and native else 5))[0]
         first = False
+        if views and 1 <= size <= 3:
+            bridge.set_view(size)
+            conn.sendall(answer(bridge, bridge.viewer_active(), events))
+            continue
         if demand and size == 0:
             conn.sendall(answer(bridge, bridge.viewer_active(), events))
             continue

@@ -80,6 +80,7 @@ internal sealed class PortallApp : Form {
     [MethodImpl(MethodImplOptions.NoInlining)] void StartWidgetsNow(){
         widgets=new WidgetBoard(Icon);
         widgets.Log=line=>log.AppendText(line+"\r\n");
+        widgets.ViewChanged=SayView;
         WidgetBoard.Instance=widgets;
         // The add-on the widgets ask for the screens' downloaded pictures is
         // the one this window connects to.
@@ -117,20 +118,33 @@ internal sealed class PortallApp : Form {
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
             },EnableRaisingEvents=true};
             p.StartInfo.EnvironmentVariables["PORTALL_AV_OFFSET_MS"]=avOffset.Value.ToString();
-            avOffset.Enabled=false;worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;trayConnect.Enabled=false;trayDisconnect.Enabled=true;tray.Text="Portall Display - connexion";
+            avOffset.Enabled=false;workerConnected=false;worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;trayConnect.Enabled=false;trayDisconnect.Enabled=true;tray.Text="Portall Display - connexion";
             p.OutputDataReceived+=(s,e)=>Receive(p,e.Data);
             p.ErrorDataReceived+=(s,e)=>Receive(p,e.Data);
             p.Exited+=(s,e)=>{try{p.WaitForExit();}catch(InvalidOperationException){}if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{if(worker==p){log.AppendText("Connexion terminee.\r\n");Reset();}}));};
             p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();
         }catch(Exception e){MessageBox.Show(e.Message);Disconnect();}
     }
-    const string InputPrefix="PORTALL-INPUT ";
+    const string InputPrefix="PORTALL-INPUT ", ViewPrefix="VIEW ";
+    // The board's view, for the worker to pass on to the add-on.
+    // Only once the worker is connected: before that its standard input is
+    // where the pairing's yes or no is read, and a VIEW line there would be
+    // taken for the answer.
+    bool workerConnected;
+    void SayView(string view){
+        var p=worker;
+        if(p==null||view==null||!workerConnected)return;
+        try{if(!p.HasExited){p.StandardInput.WriteLine(ViewPrefix+view);p.StandardInput.Flush();}}catch(Exception){}
+    }
+    string CurrentView(){try{return CurrentViewNow();}catch(Exception){return null;}}
+    [MethodImpl(MethodImplOptions.NoInlining)] string CurrentViewNow(){return widgets!=null?widgets.View:null;}
     void Receive(Process p,string line) {
         if(line==null||IsDisposed||!IsHandleCreated)return;
         BeginInvoke((Action)(()=>{
             if(worker!=p)return;
             if(line.StartsWith(InputPrefix,StringComparison.Ordinal)){WidgetsInput(line.Substring(InputPrefix.Length));return;}
             log.AppendText(line+"\r\n");
+            if(line.StartsWith("Connected.",StringComparison.Ordinal)){workerConnected=true;SayView(CurrentView());}
             if(line.StartsWith("En veille",StringComparison.Ordinal)){tray.Text="Portall Display - en veille";videoActive=false;StopAudioTest();WidgetsWatched(false);}
             if(line.StartsWith("Ecran secondaire actif",StringComparison.Ordinal)){tray.Text="Portall Display - actif";videoActive=true;RefreshAudio();WidgetsWatched(true);}
             if(line.StartsWith("Code: ",StringComparison.Ordinal)) {
@@ -308,6 +322,16 @@ internal sealed class PortallApp : Form {
                 // Touches from the panel go up to the window, which hands
                 // them to the widget board; this process only carries them.
                 PortallDisplay.InputSink=line=>Console.WriteLine(InputPrefix+line);
+                // Once connected, the window tells this process what the
+                // Portall screen shows ("VIEW widgets|desktop|none") on its
+                // standard input, for the panel's Bureau / Widgets button.
+                PortallDisplay.OnConnected=()=>new Thread(()=>{
+                    try{
+                        string said;
+                        while((said=Console.In.ReadLine())!=null)
+                            if(said.StartsWith(ViewPrefix,StringComparison.Ordinal))PortallDisplay.BoardView=said.Substring(ViewPrefix.Length);
+                    }catch(IOException){}
+                }){IsBackground=true}.Start();
                 PortallDisplay.Run(args[1],screen,0,0,0,args.Length==3&&args[2]=="--forget",true);
                 return 0;
             }catch(System.ComponentModel.Win32Exception e){

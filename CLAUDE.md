@@ -1802,7 +1802,7 @@ the dashboard, where it is invisible while the keys go on working.
 ahead of the `pip install` as well as the `ADD`s, so a bump refetched
 everything — at the cost of the browser download on each update.
 `present_browser()` prints the Chromium version at startup and warns below 114,
-so this is never diagnosed by guesswork again. Currently **4.72.25-beta.4**.
+so this is never diagnosed by guesswork again. Currently **4.72.25-beta.5**.
 
 **CORRECTED in 4.29.5: the cost was every update, and a pin removes it.**
 Asked as *"verifie addon ... si il ya pas des elements qui freine la
@@ -13991,3 +13991,29 @@ the server waiting; `input type=url` blocked the submit before the editor
 could say anything in French (`novalidate`). **Not run on Windows or a
 panel**: `WindowFromPoint` on the WebView2 child, the slide animation's cost
 in the stream, and a swipe's feel with `glide:` on are what a panel says.
+
+**And a gesture alone was not a way back -- 4.72.25-beta.5.** Tested on the
+panel straight away: *"il y a aucun bouton et pourtant je l'ai déjà dit"*,
+then *"il y avait avant Accueil, pour revenir au lanceur en haut dès que vous
+touchez l'écran"*. "Comme un android" had been read as gestures only; what
+was asked was a visible way across, in the place the household already
+looks. So the dock sits where Accueil always did, top left, for four
+seconds after any touch: **Accueil**, and **Bureau** or **Widgets** by what
+the PC says it shows.
+
+- **PD06** = PD05 plus the view: the PC sends a "frame" of length 1, 2 or 3
+  (widgets, desktop, none) -- invalid in every earlier version -- answered
+  like a heartbeat. `X-View` carries it to the page. The client tries PD06,
+  PD05, PD04 in turn; an add-on that does not know a mode closes without a
+  word, which is what moves it to the next.
+- **The window tells the worker on its standard input**, `VIEW ...`, and
+  only after the worker printed `Connected.`: before that, standard input is
+  where the pairing's yes or no is read, and a VIEW line would have been
+  taken as the answer.
+- **The button shows what was pressed at once**, until the PC says anything
+  new or two seconds pass; keyed on the view at the press, not on reaching
+  the asked state, or a PC that went to "none" meanwhile left a dead button.
+
+Three faults in the ruler on the way, none in the code: a viewer left active
+by the previous socket case, `navigator.language` en-US in headless
+Chromium, and a heartbeat expected to say yes with nobody watching.
