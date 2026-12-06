@@ -1,0 +1,33 @@
+name: Portall Windows diagnostics
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/PortallVirtualDisplay/PortallDiagnostics.cs'
+      - '.github/workflows/portall-windows-diagnostics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build standalone read-only diagnostic GUI
+        shell: powershell
+        working-directory: windows/PortallVirtualDisplay
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /out:PortallDiagnostics.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Management.dll PortallDiagnostics.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic build failed' }
+          $test = Start-Process .\PortallDiagnostics.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw 'Diagnostic self-test failed' }
+          $hash = (Get-FileHash .\PortallDiagnostics.exe -Algorithm SHA256).Hash
+          "PortallDiagnostics.exe SHA256: $hash" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PortallDiagnostics-x64
+          path: windows/PortallVirtualDisplay/PortallDiagnostics.exe
+          if-no-files-found: error
