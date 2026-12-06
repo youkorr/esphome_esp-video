@@ -42,6 +42,7 @@ on:
       - "tools/checkprism*.py"
       - "tools/checkavatar.py"
       - "tools/checkdashboard.py"
+      - "tools/checkwindowsdiscovery.py"
   workflow_dispatch:
   # From portall-chrome.yml, with the commit that moves the version for a new
   # Chrome: a push made by a workflow's own token starts no workflow, so that
@@ -67,11 +68,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: pip install playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 pyyaml
+      - run: pip install playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 pyyaml zeroconf==0.148.0
       - run: python -m playwright install --with-deps chromium
       - run: python tools/checkavatar.py
       - run: python tools/checkassistant.py
       - run: python tools/checksecondarydisplay.py
+      - run: python tools/checkwindowsdiscovery.py
       - run: python tools/checkdashboard.py
       - run: python tools/checkprism_browser.py
         env:
@@ -188,7 +190,7 @@ jobs:
           set -eu
           image="$IMAGE:$VERSION"
           docker pull "$image"
-          for source in components/portall/ha_send.py portall/launcher.py portall/run.py; do
+          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py; do
             expected=$(sha256sum "$source" | cut -d ' ' -f 1)
             actual=$(docker run --rm --entrypoint sha256sum "$image" "/app/$(basename "$source")" | cut -d ' ' -f 1)
             if [ "$expected" != "$actual" ]; then

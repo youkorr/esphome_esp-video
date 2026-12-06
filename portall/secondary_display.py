@@ -27,11 +27,12 @@ def valid_token(token):
 
 
 def normalized_options(value):
-    """The visible form has exactly three fields; obsolete tokens are discarded."""
+    """Normalize saved options; obsolete manual tokens are discarded."""
     value = value if isinstance(value, dict) else {}
     return {"enabled": value.get("enabled") is True,
             "panel": str(value.get("panel") or "").strip(),
-            "name": str(value.get("name") or "Portall").strip()[:64] or "Portall"}
+            "name": str(value.get("name") or "Portall").strip()[:64] or "Portall",
+            "windows_discovery_test": value.get("windows_discovery_test") is True}
 
 
 def migrate_options(options):

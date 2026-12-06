@@ -140,7 +140,7 @@ configuration:
               anything.'
   secondary_display:
     name: 🖥️ Secondary display
-    description: Optional application independent of the theme. Experimental local video bridge; Windows discovery and AirPlay are not available yet.
+    description: Optional application. Local JPEG bridge and MS-MICE network diagnostic; native Windows connection and AirPlay are not available yet.
     fields:
       enabled:
         name: Enable secondary display
@@ -149,7 +149,10 @@ configuration:
         description: Name of the selected screen in My screens (for example salon). Portall automatically isolates the secondary display.
       name:
         name: Display name
-        description: Portall by default. Reserved for the future receiver; no network advertisement yet.
+        description: Portall by default. Shown on the waiting page and used by the network diagnostic.
+      windows_discovery_test:
+        name: Windows discovery test (no video)
+        description: Off by default. Local-network mDNS announcement and TCP 7250 diagnostic only. Win + K connection is not implemented yet.
   links:
     name: 🔗 3 · Shared links
     description: The tiles of the page of links, for every screen without its own (see 5).

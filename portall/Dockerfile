@@ -67,7 +67,7 @@ RUN pip install --no-cache-dir "HAP-python[QRCode]==5.2.0" ; true
 #
 # Playwright's own browser and its libraries come next; Google Chrome comes
 # last of the heavy layers, keyed on its own version: see why there.
-RUN pip install --no-cache-dir playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 \
+RUN pip install --no-cache-dir playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 zeroconf==0.148.0 \
     && rm -rf /root/.cache/pip
 
 # Playwright's own Chromium, only where Google Chrome is not here to run.
@@ -206,7 +206,7 @@ RUN (if /opt/google/chrome/chrome --version >/dev/null 2>&1 \
 # Bump this with the version in config.yaml. It sits AFTER the browsers and
 # BEFORE the senders: an update refetches the two senders below and copies the
 # add-on's own files, and reuses everything above -- see the note on the pin.
-ARG BUNDLE=4.72.16
+ARG BUNDLE=4.72.17
 RUN echo "${BUNDLE}" > /app/BUNDLE
 
 # Fetched rather than copied: the add-on builds with its own folder as the
@@ -228,6 +228,7 @@ COPY run.py /app/run.py
 COPY kiosk.py /app/kiosk.py
 COPY launcher.py /app/launcher.py
 COPY secondary_display.py /app/secondary_display.py
+COPY windows_discovery.py /app/windows_discovery.py
 COPY prism_ui.py /app/prism_ui.py
 COPY diagnostics.py /app/diagnostics.py
 COPY speedtest.py /app/speedtest.py

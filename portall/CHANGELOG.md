@@ -1,3 +1,9 @@
+## 4.72.17 — Windows discovery network diagnostic
+
+- Add an explicit opt-in MS-MICE diagnostic: advertise `_display._tcp.local`, listen on TCP 7250 on the private IPv4 interface used by the selected panel, and log bounded MS-MICE messages without initiating RTSP or receiving media.
+- Log whether a Linux Wi-Fi radio is visible; no radio settings, privileges or ESP32 firmware changes. Native Win+K discovery still requires a Wi-Fi Direct announcement and is not validated.
+- The diagnostic is off by default and cannot expose the private JPEG bridge. Add wire-format, TCP framing and DNS-SD metadata checks.
+
 ## 4.72.16 — Secondary display on shared homes
 
 - Automatically isolate the selected active Portall screen when it shares the house launcher, keeping shared links and copying existing visual state on the first split. No manually configured individual launcher.

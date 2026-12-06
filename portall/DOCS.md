@@ -3169,7 +3169,7 @@ For one panel or a dedicated launcher this is automatic when the avatar follows 
 
 Open the add-on Configuration. The standalone **Secondary display** section
 is directly after My screens. It is disabled by default, and startup
-migration materializes the three fields in existing saved options without
+migration materializes missing fields in existing saved options without
 changing other settings. No manually entered receiver token is required.
 
 ```yaml
@@ -3177,6 +3177,7 @@ secondary_display:
   enabled: true
   panel: salon
   name: Portall
+  windows_discovery_test: false
 ```
 
 Select one enabled screen by its name in My screens. It must open the ordinary
@@ -3188,8 +3189,8 @@ Prism composition and avatar position are independent thereafter, while
 shared settings remain in the shared configuration. Restart Portall.
 In Prism, add the tile from Applications to Home if desired. Classic and
 Dashboard show it as a link.
-The display name is reserved for the future receiver and appears on the
-waiting page; it is not broadcast on the network.
+The display name appears on the waiting page. It is announced on the local
+network only when the optional Windows discovery diagnostic is enabled.
 
 The add-on log prints the local ingestion URL and the path of a private
 receiver key file inside the container (mode 0600, directory mode 0700).
@@ -3200,7 +3201,18 @@ to Supervisor options or shown in the HTML or logs, and must not be shared
 with untrusted processes. The previous manual token is discarded on upgrade.
 Only the latest frame is retained and expires after two seconds; the maximum
 frame size is 2 MiB and 1920x1080 pixels, including portrait equivalents.
-No LAN listener is added.
+The JPEG bridge itself adds no LAN listener.
+
+For a Windows network diagnostic, enable `windows_discovery_test` and restart
+Portall. The add-on advertises the MS-MICE DNS-SD service `_display._tcp.local`
+and listens on TCP 7250 on the private IPv4 interface used to reach the
+selected panel. The logs show the advertised name, local IP, and whether a
+Linux radio is visible. From PowerShell, use `Test-NetConnection <HA_IP> -Port 7250`
+to verify basic network reachability. This is a diagnostic only: it closes
+connections without initiating RTSP or accepting media. No Wi-Fi Direct
+advertisement is implemented, so Win+K may not list the receiver. Turn the
+option off after testing. No manual token, port forwarding or new privileges
+are required. Use only on a trusted local network.
 
 This is still the experimental JPEG bridge, not a Miracast or AirPlay
 receiver. Windows + K discovery, extended desktop negotiation, audio and

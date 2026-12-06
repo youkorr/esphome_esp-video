@@ -143,7 +143,7 @@ configuration:
               n''affiche plus rien.'
   secondary_display:
     name: 🖥️ Écran secondaire
-    description: Application optionnelle, indépendante des thèmes. Pont vidéo expérimental local ; la découverte Windows et AirPlay ne sont pas encore disponibles.
+    description: Application optionnelle. Pont JPEG local et diagnostic réseau MS-MICE ; la connexion native Windows et AirPlay ne sont pas encore disponibles.
     fields:
       enabled:
         name: Activer l'écran secondaire
@@ -152,7 +152,10 @@ configuration:
         description: Nom de l'écran choisi dans Mes écrans (par exemple salon). Portall isole automatiquement l'affichage secondaire.
       name:
         name: Nom de diffusion
-        description: Portall par défaut. Nom réservé pour le futur récepteur ; aucune annonce réseau pour le moment.
+        description: Portall par défaut. Nom affiché sur la page et utilisé par le diagnostic réseau.
+      windows_discovery_test:
+        name: Test de découverte Windows (sans vidéo)
+        description: Désactivé par défaut. Annonce mDNS et test TCP 7250 sur le réseau local uniquement. Ne permet pas encore la connexion Win + K.
   links:
     name: 🔗 3 · Liens communs
     description: Les tuiles de la page de liens, pour tous les écrans qui n'ont pas la leur (voir 5).
