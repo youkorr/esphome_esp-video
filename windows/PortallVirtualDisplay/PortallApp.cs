@@ -34,12 +34,25 @@ internal sealed class DesktopTouch : IDisposable {
     [return:MarshalAs(UnmanagedType.Bool)] static extern bool InitializeTouchInjection(uint count,uint feedback);
     [DllImport("user32.dll",SetLastError=true)]
     [return:MarshalAs(UnmanagedType.Bool)] static extern bool InjectTouchInput(uint count,ref TouchInfo contact);
+    [StructLayout(LayoutKind.Sequential)] struct MouseInfo {
+        public int X,Y; public uint Data,Flags,Time; public UIntPtr Extra;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct MouseInput {
+        public uint Type; public MouseInfo Mouse;
+    }
+    [DllImport("user32.dll",SetLastError=true)]
+    static extern uint SendInput(uint count,[In] MouseInput[] input,int size);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    const uint MouseMove=1,LeftDown=2,LeftUp=4,Wheel=0x800,HWheel=0x1000,Absolute=0x8000,VirtualDesk=0x4000;
     const uint Down=0x10000,Update=0x20000,Up=0x40000,InRange=2,InContact=4,Canceled=0x8000;
     static bool initialized;
     readonly Rectangle target;
     readonly Action<string> log;
     readonly System.Windows.Forms.Timer release=new System.Windows.Forms.Timer{Interval=180};
-    bool down,failed;
+    bool down,failed,mouseReported,targetReported;
+    string mouseGesture;
+    double wheelX,wheelY;
     string gesture;
     Point last;
     double x,y;
@@ -52,14 +65,31 @@ internal sealed class DesktopTouch : IDisposable {
         p=new Point(bounds.Left+Math.Min(bounds.Width-1,(int)(x*bounds.Width)),bounds.Top+Math.Min(bounds.Height-1,(int)(y*bounds.Height)));
         return bounds.Contains(p);
     }
+    internal static bool AbsolutePoint(Rectangle desktop,Point point,out Point absolute){
+        absolute=Point.Empty;
+        if(!desktop.Contains(point)||desktop.Width<=0||desktop.Height<=0||desktop.Width>65536||desktop.Height>65536)return false;
+        // Center of the pixel's normalized interval, including negative origins.
+        absolute=new Point((int)(((long)(point.X-desktop.X)*65536+32768)/desktop.Width),
+                           (int)(((long)(point.Y-desktop.Y)*65536+32768)/desktop.Height));
+        return true;
+    }
     internal static bool SelfTest(){
         Point p;var b=new Rectangle(-1280,0,1280,800);
-        return (IntPtr.Size!=8||Marshal.SizeOf(typeof(TouchInfo))==144)&&
+        var desktop=new Rectangle(-1280,0,3200,1080);
+        return (IntPtr.Size!=8||(Marshal.SizeOf(typeof(TouchInfo))==144&&Marshal.SizeOf(typeof(MouseInput))==40))&&
+            AbsolutePoint(desktop,new Point(-1280,0),out p)&&p.X>=0&&p.X<32&&
+            AbsolutePoint(desktop,new Point(-1,799),out p)&&p.X<26215&&p.X>26180&&
+            !AbsolutePoint(desktop,new Point(-1281,0),out p)&&
             Map(b,0,0,out p)&&p==new Point(-1280,0)&&Map(b,1,1,out p)&&p==new Point(-1,799)&&
             !Map(b,-.01,0,out p)&&!Map(b,0,1.01,out p)&&!Map(b,Double.NaN,0,out p)&&
             !Map(Rectangle.Empty,.5,.5,out p);
     }
     bool TargetLive(){return target!=Rectangle.Empty&&PortallDisplay.PortallBounds()==target;}
+    bool CheckTarget(){
+        if(TargetLive()){targetReported=false;return true;}
+        if(!targetReported&&log!=null)log("Tactile Windows : moniteur Portall absent ou geometrie modifiee. Reconnectez le flux.");
+        targetReported=true;return false;
+    }
     void Error(int error){
         if(!failed&&log!=null)log("Tactile Windows : injection interrompue ("+error+"). Reconnectez Portall pour reessayer.");
         failed=true;
@@ -72,7 +102,11 @@ internal sealed class DesktopTouch : IDisposable {
             if(!InitializeTouchInjection(1,3)){Error(Marshal.GetLastWin32Error());return false;}
             initialized=true;
         }
-        var touch=new TouchInfo{Pointer=new PointerInfo{Type=2,Id=1,Flags=flags,Pixel=new P{X=point.X,Y=point.Y}}};
+        var touch=new TouchInfo{
+            Pointer=new PointerInfo{Type=2,Id=1,Flags=flags,Pixel=new P{X=point.X,Y=point.Y}},
+            Mask=7,Contact=new R{Left=point.X,Top=point.Y,Right=point.X+1,Bottom=point.Y+1},
+            Orientation=90,Pressure=512
+        };
         for(int i=0;i<3;i++){
             if(!TargetLive())return false;
             if(InjectTouchInput(1,ref touch))return true;
@@ -92,16 +126,17 @@ internal sealed class DesktopTouch : IDisposable {
         }
         gesture=null;
     }
-    internal void Cancel(){End(true);}
+    internal void Cancel(){End(true);mouseGesture=null;wheelX=wheelY=0;}
     internal void Handle(string line){
-        if(failed||!TargetLive()){Cancel();return;}
+        if(failed||!CheckTarget()){Cancel();return;}
         string[] f=line.Split(' ');
         Point p;var inv=CultureInfo.InvariantCulture;
         if(f[0]=="tap"&&f.Length==3){
             Cancel();
             if(!Map(target,double.Parse(f[1],inv),double.Parse(f[2],inv),out p))return;
             if(Frame(Down|InRange|InContact,p)){
-                down=true;last=p;Thread.Sleep(8);End(false);
+                down=true;last=p;Thread.Sleep(8);
+                Frame(Update|InRange|InContact,p);Thread.Sleep(8);End(false);
             }
             return;
         }
@@ -127,6 +162,45 @@ internal sealed class DesktopTouch : IDisposable {
         }
         release.Stop();release.Start();
     }
+    MouseInput Mouse(Point absolute,uint flags,int data){
+        return new MouseInput{Type=0,Mouse=new MouseInfo{X=absolute.X,Y=absolute.Y,Flags=flags,Data=unchecked((uint)data)}};
+    }
+    bool SendMouse(Point point,uint flag,int data){
+        if(!CheckTarget()||!target.Contains(point))return false;
+        // Don't interfere with a physical mouse button being held.
+        if((GetAsyncKeyState(1)&0x8000)!=0||(GetAsyncKeyState(2)&0x8000)!=0)return false;
+        var desktop=new Rectangle(GetSystemMetrics(76),GetSystemMetrics(77),GetSystemMetrics(78),GetSystemMetrics(79));
+        Point absolute;
+        if(!AbsolutePoint(desktop,point,out absolute)||!CheckTarget())return false;
+        MouseInput[] events=flag==LeftDown
+            ?new[]{Mouse(absolute,MouseMove|Absolute|VirtualDesk,0),Mouse(absolute,LeftDown,0),Mouse(absolute,LeftUp,0)}
+            :new[]{Mouse(absolute,MouseMove|Absolute|VirtualDesk,0),Mouse(absolute,flag,data)};
+        uint sent=SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(MouseInput)));
+        if(sent!=(uint)events.Length){
+            int error=Marshal.GetLastWin32Error();
+            if(flag==LeftDown&&sent==2)SendInput(1,new[]{Mouse(absolute,LeftUp,0)},Marshal.SizeOf(typeof(MouseInput)));
+            if(!mouseReported&&log!=null)log("Tactile Windows : SendInput refuse ("+error+"). Applications admin non prises en charge.");
+            mouseReported=true;return false;
+        }
+        if(!mouseReported&&log!=null)log("Tactile Windows : evenement souris transmis sur Portall ("+point.X+", "+point.Y+").");
+        mouseReported=true;return true;
+    }
+    internal void HandleMouse(string line){
+        if(!CheckTarget())return;
+        var f=line.Split(' ');var inv=CultureInfo.InvariantCulture;Point p;
+        if(f[0]=="tap"&&f.Length==3){
+            mouseGesture=null;wheelX=wheelY=0;
+            if(Map(target,double.Parse(f[1],inv),double.Parse(f[2],inv),out p))SendMouse(p,LeftDown,0);
+        }else if(f[0]=="move"&&f.Length==6&&Map(target,double.Parse(f[2],inv),double.Parse(f[3],inv),out p)){
+            if(mouseGesture!=f[1]){mouseGesture=f[1];wheelX=wheelY=0;}
+            wheelX-=double.Parse(f[4],inv)*target.Width*3;
+            wheelY+=double.Parse(f[5],inv)*target.Height*3;
+            int dx=(int)Math.Max(-1200,Math.Min(1200,Math.Truncate(wheelX/120)*120));
+            int dy=(int)Math.Max(-1200,Math.Min(1200,Math.Truncate(wheelY/120)*120));
+            if(dy!=0){SendMouse(p,Wheel,dy);wheelY-=dy;}
+            if(dx!=0){SendMouse(p,HWheel,dx);wheelX-=dx;}
+        }
+    }
     public void Dispose(){Cancel();release.Dispose();}
 }
 
@@ -148,6 +222,8 @@ internal sealed class PortallApp : Form {
     readonly CheckBox independentCursor=new CheckBox {Text="Curseur independant (PD10)",Checked=true,AutoSize=true};
     readonly CheckBox desktopTouch=new CheckBox {Text="Tactile Windows (Portall uniquement)",Checked=false,AutoSize=true};
     DesktopTouch touchInput;
+    readonly ComboBox touchMode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=155};
+    bool touchEventReported,touchBlockedReported;
     readonly ComboBox captureMode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=170};
     readonly NumericUpDown videoWindow=new NumericUpDown {Minimum=2,Maximum=4,Value=2,Width=48};
     readonly NumericUpDown tcpBuffer=new NumericUpDown {Minimum=64,Maximum=512,Increment=64,Value=256,Width=60};
@@ -162,7 +238,7 @@ internal sealed class PortallApp : Form {
     readonly ToolStripMenuItem trayConnect=new ToolStripMenuItem("Connecter");
     readonly ToolStripMenuItem trayDisconnect=new ToolStripMenuItem("Deconnecter");
     PortallApp() {
-        Text="Portall Display 4.72.25-beta.12-preview"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
+        Text="Portall Display 4.72.25-beta.12-preview.2"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
         var top=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(8)};
         top.Controls.Add(new Label {Text="Serveur Portall",AutoSize=true,Margin=new Padding(3,8,3,3)});
         top.Controls.Add(host);top.Controls.Add(connect);top.Controls.Add(stop);top.Controls.Add(widgetsButton);top.Controls.Add(settings);top.Controls.Add(audioButton);top.Controls.Add(appAudio);top.Controls.Add(endpoint);top.Controls.Add(forget);
@@ -173,7 +249,17 @@ internal sealed class PortallApp : Form {
         top.Controls.Add(new Label {Text="Fenetre",AutoSize=true});top.Controls.Add(videoWindow);
         top.Controls.Add(new Label {Text="TCP KiB",AutoSize=true});top.Controls.Add(tcpBuffer);
         top.Controls.Add(adaptiveJpeg);top.Controls.Add(speedTest);top.Controls.Add(desktopTouch);
-        desktopTouch.CheckedChanged+=(s,e)=>{if(!desktopTouch.Checked&&touchInput!=null)touchInput.Cancel();};
+        touchMode.Items.AddRange(new object[]{"Souris compatible","Tactile natif (test)"});touchMode.SelectedIndex=0;
+        top.Controls.Add(touchMode);
+        desktopTouch.CheckedChanged+=(s,e)=>{
+            if(touchInput!=null)touchInput.Cancel();
+            touchEventReported=touchBlockedReported=false;
+            log.AppendText("Tactile Windows : "+(desktopTouch.Checked?"active - "+touchMode.Text:"desactive")+"\r\n");
+        };
+        touchMode.SelectedIndexChanged+=(s,e)=>{
+            if(touchInput!=null)touchInput.Cancel();
+            touchEventReported=touchBlockedReported=false;
+        };
         speedTest.Click+=(s,e)=>RunSpeedTest();
         Controls.Add(log);Controls.Add(top);
         connect.Click+=(s,e)=>StartConnection();stop.Click+=(s,e)=>Disconnect();
@@ -251,7 +337,18 @@ internal sealed class PortallApp : Form {
         if(!PortallDisplay.InputAllowed(line))return;
         try{
             Action<string> native=null;
-            if(desktopTouch.Checked&&videoActive&&workerConnected&&touchInput!=null)native=touchInput.Handle;
+            if(desktopTouch.Checked){
+                if(!touchEventReported&&!line.StartsWith("view ",StringComparison.Ordinal)){
+                    log.AppendText("Tactile : evenement recu "+line.Split(' ')[0]+"\r\n");
+                    touchEventReported=true;
+                }
+                if(videoActive&&workerConnected&&touchInput!=null){
+                    native=touchMode.SelectedIndex==1?(Action<string>)touchInput.Handle:touchInput.HandleMouse;
+                }else if(!touchBlockedReported){
+                    log.AppendText("Tactile : en attente du flux actif et du moniteur valide (video="+videoActive+", cible="+(touchInput!=null)+").\r\n");
+                    touchBlockedReported=true;
+                }
+            }
             if(line.StartsWith("view ",StringComparison.Ordinal)&&touchInput!=null)touchInput.Cancel();
             WidgetsInputNow(line,native);
         }catch(Exception e){log.AppendText("Tactile: "+e.Message+"\r\n");}
@@ -265,7 +362,10 @@ internal sealed class PortallApp : Form {
         var a=text.Split(' ');int x,y,w,h;
         if(a.Length==4&&int.TryParse(a[0],out x)&&int.TryParse(a[1],out y)&&int.TryParse(a[2],out w)&&int.TryParse(a[3],out h)&&w>0&&h>0){
             var bounds=new Rectangle(x,y,w,h);
-            if(bounds==PortallDisplay.PortallBounds())touchInput=new DesktopTouch(bounds,line=>log.AppendText(line+"\r\n"));
+            if(bounds==PortallDisplay.PortallBounds()){
+                touchInput=new DesktopTouch(bounds,line=>log.AppendText(line+"\r\n"));
+                log.AppendText("Tactile : moniteur Portall valide "+bounds+"\r\n");
+            }else log.AppendText("Tactile : geometrie Portall refusee "+bounds+"\r\n");
         }
     }
     void RunSpeedTest(){
@@ -327,7 +427,7 @@ internal sealed class PortallApp : Form {
         BeginInvoke((Action)(()=>{
             if(worker!=p)return;
             if(line.StartsWith(TouchTargetPrefix,StringComparison.Ordinal)){TouchTarget(line.Substring(TouchTargetPrefix.Length));return;}
-            if(line.StartsWith(InputPrefix,StringComparison.Ordinal)){if(unchecked(Environment.TickCount-received)<250)WidgetsInput(line.Substring(InputPrefix.Length));return;}
+            if(line.StartsWith(InputPrefix,StringComparison.Ordinal)){if(unchecked(Environment.TickCount-received)<250)WidgetsInput(line.Substring(InputPrefix.Length));else if(desktopTouch.Checked&&!touchBlockedReported){log.AppendText("Tactile : evenement trop ancien ignore.\r\n");touchBlockedReported=true;}return;}
             log.AppendText(line+"\r\n");
             if(line.StartsWith("Connected.",StringComparison.Ordinal)){workerConnected=true;SayView(CurrentView());}
             if(line.StartsWith("En veille",StringComparison.Ordinal)){tray.Text="Portall Display - en veille";videoActive=false;if(touchInput!=null)touchInput.Cancel();StopAudioTest();WidgetsWatched(false);}
