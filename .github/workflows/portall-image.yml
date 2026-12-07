@@ -49,6 +49,9 @@ on:
       - "tools/checkportall_display.py"
       - "tools/checkportall_audio.py"
       - "tools/checkpanelinput.py"
+      - "tools/checkairplay_lab.py"
+      - "tools/checkreceiver_settings.py"
+      - "experiments/airplay/test_enrollment.py"
       - "tools/PortallDisplay.ps1"
   workflow_dispatch:
   # From portall-chrome.yml, with the commit that moves the version for a new

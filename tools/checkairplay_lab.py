@@ -1,6 +1,7 @@
 """Actual listener and dashboard test (loopback fixture, no Bonjour claims)."""
 import json
 import pathlib
+import re
 import socket
 import sys
 import tempfile
@@ -9,7 +10,7 @@ import urllib.error
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"portall"))
 from airplay_lab.service import Receiver,options,PATH,PAIR
 import launcher
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 assert options({"enabled":True,"panel":"p","bind":"127.0.0.1","peer":"127.0.0.2"}) is None
 assert options({"enabled":True,"panel":"p","bind":"192.168.1.1","peer":"192.168.1.2"}) is not None
@@ -39,12 +40,17 @@ with tempfile.TemporaryDirectory() as folder:
             conn.sendall(b"GET /info RTSP/1.0\r\nCSeq: 1\r\n\r\n")
             assert b"200 OK" in conn.recv(4096)
             conn.close()
-            page.goto(url.rstrip("/")+PATH)
+            response=page.goto(url.rstrip("/")+PATH)
+            assert response.status==200
+            csp=response.headers["content-security-policy"]
+            assert "'unsafe-eval'" not in csp
+            expect(page.locator("#status")).to_contain_text("0 appareil(s)")
             page.locator("#open").tap()
-            page.wait_for_function("document.querySelector('#pin').textContent!=='—'")
-            assert service.state()["pin"]
+            expect(page.locator("#pin")).to_have_text(re.compile(r"^\d{3}-\d{2}-\d{3}$"))
+            assert page.locator("#pin").inner_text()==service.state()["pin"]
             page.locator("#close").tap()
-            page.wait_for_function("document.querySelector('#pin').textContent==='—'")
+            expect(page.locator("#pin")).to_have_text("—")
+            assert service.state()["pin"] is None
             page.goto(url)
             page.locator("#appearance-open").tap()
             page.locator("#appearance-tab-receivers").tap()

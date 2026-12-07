@@ -27,16 +27,18 @@ button{border:0;border-radius:12px;padding:16px;margin:6px;color:white;backgroun
 <p><small>La recopie iPhone et la réception multimédia ne sont pas encore disponibles.</small></p>
 </section></main><script>
 const pin=document.querySelector('#pin'),status=document.querySelector('#status');
+const buttons=Array.from(document.querySelectorAll('button'));
 let busy=false;
 async function read(action){
  if(busy)return;busy=true;
+ buttons.forEach(button=>button.disabled=true);
  try{
   const response=await fetch('/pairing',action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})}:{cache:'no-store'});
   if(!response.ok)throw Error('request');
   const data=await response.json();pin.textContent=data.pin||'—';
   status.textContent=(data.pin?data.remaining+' s · '+data.attempts+' tentative(s) · ':'')+data.peers+' appareil(s) autorisé(s)';
  }catch(_){pin.textContent='—';status.textContent='Récepteur indisponible';}
- finally{busy=false;}
+ finally{busy=false;buttons.forEach(button=>button.disabled=false);}
 }
 document.querySelector('#open').onclick=()=>read('open');
 document.querySelector('#close').onclick=()=>read('close');
