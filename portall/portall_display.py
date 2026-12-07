@@ -264,23 +264,28 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
         mode = MAGIC + mode[-1:]
     if not authenticate(conn, pairing, pin, credential_file, mode):
         return False
-    conn.sendall(struct.pack("!BHB", profile[0] if fast else min(30, profile[0]), *profile[1:]))
-    if native:
-        conn.sendall(struct.pack("!HH", *dimensions))
     cursor_token = None
     ticket = None
+    input_started = False
     try:
-        if separate_cursor:
-            cursor_token = bridge.begin_cursor()
-            conn.sendall(struct.pack("!H", bridge.cursor_port) + cursor_token)
-        ticket = audio_gate.begin() if demand and audio_gate is not None else None
+        # Publish session readiness before sending the final handshake bytes:
+        # clients may send touches/audio as soon as the profile is received.
         if events:
             bridge.input_session(True)
+            input_started = True
+        if separate_cursor:
+            cursor_token = bridge.begin_cursor()
+        ticket = audio_gate.begin() if demand and audio_gate is not None else None
+        conn.sendall(struct.pack("!BHB", profile[0] if fast else min(30, profile[0]), *profile[1:]))
+        if native:
+            conn.sendall(struct.pack("!HH", *dimensions))
+        if cursor_token is not None:
+            conn.sendall(struct.pack("!H", bridge.cursor_port) + cursor_token)
         return receive_video(conn, bridge, demand, native, events, views, log)
     finally:
         if cursor_token is not None:
             bridge.end_cursor(cursor_token)
-        if events:
+        if input_started:
             bridge.input_session(False)
         if ticket is not None:
             audio_gate.end(ticket)
