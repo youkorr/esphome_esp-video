@@ -201,29 +201,31 @@ public static class PortallDisplay {
         }
     }
     static readonly ImageCodecInfo JpegCodec = Array.Find(ImageCodecInfo.GetImageEncoders(), c => c.MimeType == "image/jpeg");
-    static byte[] SaveJpeg(Bitmap source,int quality) {
-        using(var output=new MemoryStream())
+    static byte[] SaveJpeg(Bitmap source,int quality,MemoryStream scratch) {
+        if(scratch==null)using(var output=new MemoryStream())return SaveJpeg(source,quality,output);
+        scratch.SetLength(0);scratch.Position=0;
         using(var parameters=new EncoderParameters(1)) {
             parameters.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)quality);
-            source.Save(output,JpegCodec,parameters);
-            return output.ToArray();
+            source.Save(scratch,JpegCodec,parameters);
+            return scratch.ToArray();
         }
     }
-    public static byte[] Encode(Bitmap source,int width,int quality) {
+    public static byte[] Encode(Bitmap source,int width,int quality) {return Encode(source,width,quality,null);}
+    static byte[] Encode(Bitmap source,int width,int quality,MemoryStream scratch) {
         double scale=Math.Min(1.0,Math.Min((double)width/source.Width,
             Math.Min(1920.0/source.Height,Math.Sqrt(2073600.0/((double)source.Width*source.Height)))));
         int w=Math.Max(1,(int)(source.Width*scale)),h=Math.Max(1,(int)(source.Height*scale));
         // At native panel geometry, do not allocate and draw a second full bitmap.
         if(w==source.Width&&h==source.Height&&source.PixelFormat==PixelFormat.Format24bppRgb)
-            return SaveJpeg(source,quality);
+            return SaveJpeg(source,quality,scratch);
         using(var resized=new Bitmap(w,h,PixelFormat.Format24bppRgb))
         using(var graphics=Graphics.FromImage(resized)) {
             graphics.DrawImage(source,0,0,w,h);
-            return SaveJpeg(resized,quality);
+            return SaveJpeg(resized,quality,scratch);
         }
     }
     sealed class CapturedFrame {
-        public byte[] Jpeg; public long At; public double CaptureMs,EncodeMs;
+        public byte[] Jpeg; public long At; public double CaptureMs,EncodeMs; public int Quality,View;
     }
     static void CheckCaptureTarget(string name,Rectangle bounds) {
         var current=FindPortall();
@@ -231,7 +233,7 @@ public static class PortallDisplay {
             throw new InvalidOperationException("Portall monitor changed or disconnected; reconnect. No other screen will be captured.");
     }
     static CapturedFrame CaptureFrame(Bitmap bitmap,Graphics graphics,Rectangle bounds,string name,bool extend,
-            int width,int quality,System.Diagnostics.Stopwatch clock) {
+            int width,int quality,System.Diagnostics.Stopwatch clock,MemoryStream scratch=null) {
         if(!AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),PerMonitorV2))DpiAware();
         var timer=System.Diagnostics.Stopwatch.StartNew();
         if(extend)CheckCaptureTarget(name,bounds);
@@ -240,9 +242,9 @@ public static class PortallDisplay {
         if(extend)CheckCaptureTarget(name,bounds);
         DrawCursor(graphics,bounds);
         double capture=timer.Elapsed.TotalMilliseconds;
-        byte[] frame=Encode(bitmap,width,quality);
+        byte[] frame=Encode(bitmap,width,quality,scratch);
         if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
-        return new CapturedFrame {Jpeg=frame,At=captured,CaptureMs=capture,EncodeMs=timer.Elapsed.TotalMilliseconds-capture};
+        return new CapturedFrame {Jpeg=frame,At=captured,CaptureMs=capture,EncodeMs=timer.Elapsed.TotalMilliseconds-capture,Quality=quality};
     }
     static void DiscardCapture(ref Task<CapturedFrame> pending) {
         if(pending==null)return;
@@ -252,6 +254,7 @@ public static class PortallDisplay {
     public static void SelfTest() {
         DpiAware();
         CheckWindow();
+        CheckLatest();
         if(!IsPortallMonitorId(@"MONITOR\PTL0001\ABC") || IsPortallMonitorId(@"MONITOR\DEL1234\ABC") || IsPortallMonitorId(null)) throw new Exception("Monitor identity test failed");
         foreach(string good in new[]{"media playpause","media next","volume 4242 75","mute 7 1","master 0","master 100","mastermute 0"})
             if(!PcCommandAllowed(good))throw new Exception("PC command refused: "+good);
@@ -552,7 +555,8 @@ public static class PortallDisplay {
         Exception failure;
         bool stopping,active;
         WindowStats stats=new WindowStats();
-        public AckWindow(System.Diagnostics.Stopwatch c){clock=c;}
+        readonly int capacity;
+        public AckWindow(System.Diagnostics.Stopwatch c,int limit=2){clock=c;capacity=Math.Max(2,Math.Min(4,limit));}
         void Check(){if(failure!=null)throw new IOException("PD08 receive failed",failure);if(stopping)throw new IOException("PD08 stopped");}
         void WaitFor(Func<bool> ready) {
             var deadline=System.Diagnostics.Stopwatch.StartNew();
@@ -564,12 +568,12 @@ public static class PortallDisplay {
             Check();
         }
         public bool Active {get{lock(gate){Check();return active;}}}
-        public bool WaitCredit(){lock(gate){WaitFor(()=>!active||queue.Count<2);return active;}}
+        public bool WaitCredit(){lock(gate){WaitFor(()=>!active||queue.Count<capacity);return active;}}
         public bool Reserve(int bytes,bool control) {
             lock(gate){
                 Check();
                 if(control&&queue.Count!=0)throw new InvalidOperationException("PD08 control requires drained window");
-                if(!control&&(!active||queue.Count>=2))return false;
+                if(!control&&(!active||queue.Count>=capacity))return false;
                 queue.Enqueue(new Flight{Bytes=bytes,Started=clock.Elapsed.TotalMilliseconds});
                 if(bytes>0)stats.Peak=Math.Max(stats.Peak,queue.Count);
                 Monitor.PulseAll(gate);return true;
@@ -694,6 +698,211 @@ public static class PortallDisplay {
             reader.Join(7000);
         }
     }
+    // PD09: capture/encode runs independently of the single TLS writer and
+    // ACK reader. One replaceable JPEG is retained, never an unbounded FIFO.
+    sealed class LatestFrame {
+        readonly object gate=new object();
+        bool active,stopped;
+        int epoch,dropped;
+        Exception failure;
+        CapturedFrame latest;
+        public void SetActive(bool value){
+            lock(gate){
+                if(active!=value){active=value;epoch++;latest=null;}
+                Monitor.PulseAll(gate);
+            }
+        }
+        public bool WaitActive(out int generation){
+            lock(gate){
+                while(!active&&!stopped&&failure==null)Monitor.Wait(gate);
+                generation=epoch;return !stopped&&failure==null;
+            }
+        }
+        public bool Publish(CapturedFrame frame,int generation){
+            lock(gate){
+                if(!active||stopped||generation!=epoch)return false;
+                if(latest!=null)dropped++;
+                latest=frame;Monitor.PulseAll(gate);return true;
+            }
+        }
+        public CapturedFrame Take(){
+            lock(gate){
+                if(failure!=null)throw new IOException("PD09 capture failed",failure);
+                if(latest==null&&active&&!stopped)Monitor.Wait(gate,20);
+                if(failure!=null)throw new IOException("PD09 capture failed",failure);
+                var result=latest;latest=null;return result;
+            }
+        }
+        public int Drops(){lock(gate){int n=dropped;dropped=0;return n;}}
+        public void Fail(Exception e){lock(gate){failure=e;Monitor.PulseAll(gate);}}
+        public void Stop(){lock(gate){stopped=true;active=false;epoch++;latest=null;Monitor.PulseAll(gate);}}
+    }
+    static void CheckLatest(){
+        var w=new AckWindow(System.Diagnostics.Stopwatch.StartNew(),4);
+        w.Reserve(0,true);w.Complete(1);
+        for(int i=0;i<4;i++)if(!w.Reserve(100,false))throw new Exception("PD09 capacity");
+        if(w.Reserve(100,false))throw new Exception("PD09 overflow");
+        for(int i=0;i<4;i++)w.Complete(1);
+        w.Drain();w.Stop();
+        var box=new LatestFrame();int gen;
+        box.SetActive(true);if(!box.WaitActive(out gen))throw new Exception("PD09 activation");
+        var a=new CapturedFrame{At=1};var b=new CapturedFrame{At=2};
+        box.Publish(a,gen);box.Publish(b,gen);
+        if(box.Take()!=b||box.Drops()!=1)throw new Exception("PD09 latest selection");
+        box.SetActive(false);box.SetActive(true);
+        if(box.Publish(a,gen))throw new Exception("PD09 stale generation");
+        box.Stop();
+    }
+    static int ReadBoundedEnv(string name,int fallback,int lo,int hi){
+        int n;return int.TryParse(Environment.GetEnvironmentVariable(name),out n)?Math.Max(lo,Math.Min(hi,n)):fallback;
+    }
+    static void PaceUntil(System.Diagnostics.Stopwatch clock,double target){
+        // Keep the final sub-millisecond wait short; do not change the global
+        // Windows timer resolution. Scheduling precision remains OS dependent.
+        while(true){
+            double remain=target-clock.Elapsed.TotalMilliseconds;
+            if(remain<=0)return;
+            if(remain>2)Thread.Sleep(Math.Max(1,(int)(remain-1)));
+            else if(remain>0.5)Thread.Yield();
+            else Thread.SpinWait(40);
+        }
+    }
+    static void RunLatest(TcpClient tcp,SslStream tls,Rectangle bounds,string selectedName,int fps,int width,int quality){
+        int limit=ReadBoundedEnv("PORTALL_VIDEO_WINDOW",2,2,4);
+        bool adaptive=Environment.GetEnvironmentVariable("PORTALL_ADAPTIVE_JPEG")=="1";
+        tcp.SendBufferSize=ReadBoundedEnv("PORTALL_TCP_BUFFER_KIB",256,64,512)*1024;
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var window=new AckWindow(clock,limit);
+        var mailbox=new LatestFrame();
+        int currentQuality=quality;
+        double period=1000.0/fps;
+        var producer=new Thread(()=>{
+            try{
+                DpiAware();
+                using(var bitmap=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb))
+                using(var graphics=Graphics.FromImage(bitmap))
+                using(var scratch=new MemoryStream(256*1024)){
+                    double due=0;int generation;
+                    while(mailbox.WaitActive(out generation)){
+                        PaceUntil(clock,due);
+                        int view=ViewCode(BoardView);
+                        double start=clock.Elapsed.TotalMilliseconds;
+                        var frame=CaptureFrame(bitmap,graphics,bounds,selectedName,true,width,Volatile.Read(ref currentQuality),clock,scratch);
+                        frame.View=view;
+                        if(view==ViewCode(BoardView))mailbox.Publish(frame,generation);
+                        due=start+period;
+                    }
+                }
+            }catch(Exception e){mailbox.Fail(e);window.Fail(e);}
+        }){IsBackground=true,Name="Portall PD09 capture"};
+        var reader=new Thread(()=>{
+            try{
+                while(window.AwaitReply()){
+                    int ack=tls.ReadByte();
+                    if(ack!=0&&ack!=1)throw new IOException("PD09 disconnected");
+                    ReadInput(tls);
+                    if(ack==0)mailbox.SetActive(false);
+                    window.Complete(ack);
+                }
+            }catch(Exception e){window.Fail(e);mailbox.Stop();}
+        }){IsBackground=true,Name="Portall PD09 ACK"};
+        producer.Start();reader.Start();
+        Console.WriteLine("Video beta.8: protocol PD09 | window "+limit+" | latest JPEG | TCP send buffer "+tcp.SendBufferSize/1024+" KiB | adaptive JPEG "+(adaptive?"ON":"OFF"));
+        double reportAt=clock.Elapsed.TotalMilliseconds,send=0,capture=0,encode=0,age=0,credit=0;
+        int sent=0,stale=0,sentView=0;
+        bool paused=false;
+        try{
+            while(true){
+                if(!window.Active){
+                    mailbox.SetActive(false);
+                    window.Drain();
+                    if(!paused){Console.WriteLine("En veille : ecran secondaire ferme, capture suspendue.");paused=true;}
+                    CheckCaptureTarget(selectedName,bounds);
+                    window.Reserve(0,true);Send(tls,new byte[4]);window.Drain();
+                    if(!window.Active){Thread.Sleep(250);continue;}
+                    Console.WriteLine("Ecran secondaire actif : reprise du flux video.");
+                    paused=false;window.TakeStats();mailbox.Drops();
+                    reportAt=clock.Elapsed.TotalMilliseconds;send=capture=encode=age=credit=0;sent=stale=0;
+                }
+                int view=ViewCode(BoardView);
+                if(view!=0&&view!=sentView){
+                    mailbox.SetActive(false);window.Drain();
+                    if(!window.Active)continue;
+                    window.Reserve(0,true);Send(tls,new byte[]{0,0,0,(byte)view});window.Drain();
+                    sentView=view;if(!window.Active)continue;
+                }
+                mailbox.SetActive(true);
+                double waitStart=clock.Elapsed.TotalMilliseconds;
+                if(!window.WaitCredit()){mailbox.SetActive(false);continue;}
+                credit+=clock.Elapsed.TotalMilliseconds-waitStart;
+                var frame=mailbox.Take();
+                if(frame==null)continue;
+                if(!window.Active||frame.View!=ViewCode(BoardView)||
+                   (frame.View!=0&&frame.View!=sentView)||
+                   clock.ElapsedMilliseconds-frame.At>Math.Max(50,period*2.5)){stale++;continue;}
+                CheckCaptureTarget(selectedName,bounds);
+                int n=frame.Jpeg.Length;
+                if(!window.Reserve(n,false)){stale++;continue;}
+                age+=clock.Elapsed.TotalMilliseconds-frame.At;
+                capture+=frame.CaptureMs;encode+=frame.EncodeMs;
+                double t=clock.Elapsed.TotalMilliseconds;
+                byte[] header={(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n};
+                tls.Write(header,0,header.Length);tls.Write(frame.Jpeg,0,n);tls.Flush();
+                send+=clock.Elapsed.TotalMilliseconds-t;sent++;
+                double elapsed=clock.Elapsed.TotalMilliseconds-reportAt;
+                if(elapsed>=5000&&sent>0){
+                    var st=window.TakeStats();int replaced=mailbox.Drops();double sec=elapsed/1000;
+                    Console.WriteLine(String.Format(CultureInfo.InvariantCulture,
+                        "PD09 {0:F1} fps ACK | {1:F2} Mbit/s JPEG | sent {2:F1} fps | capture {3:F1} ms | encode {4:F1} ms | send {5:F1} ms | ACK RTT {6:F1} ms | age {7:F1} ms | credit wait {8:F1} ms | window {9}/{10} | replaced {11} | stale {12} | rejected {13} | quality {14}",
+                        st.Accepted/sec,st.Bytes*8/1e6/sec,sent/sec,capture/sent,encode/sent,send/sent,st.AckMs/Math.Max(1,st.Accepted),age/sent,credit/sent,st.Peak,limit,replaced,stale,st.Rejected,frame.Quality));
+                    // Optional slow feedback: never exceed the configured
+                    // quality, never reduce below min(configured,35).
+                    if(adaptive){
+                        int q=Volatile.Read(ref currentQuality);
+                        if((send+credit)/sent>period*0.7||replaced>sent/3)
+                            q=Math.Max(Math.Min(quality,35),q-5);
+                        else if((send+credit)/sent<period*0.25&&replaced<Math.Max(2,sent/10))
+                            q=Math.Min(quality,q+2);
+                        Volatile.Write(ref currentQuality,q);
+                    }
+                    reportAt=clock.Elapsed.TotalMilliseconds;send=capture=encode=age=credit=0;sent=stale=0;
+                }
+            }
+        }finally{
+            mailbox.Stop();window.Stop();
+            try{tcp.Client.Shutdown(SocketShutdown.Both);}catch(SocketException){}catch(ObjectDisposedException){}
+            producer.Join(3000);reader.Join(7000);
+        }
+    }
+    public static string SpeedTest(string host){
+        byte[] saved=SavedPairing(host);
+        if(saved==null)throw new IOException("Appairez Portall avant le test de debit.");
+        using(var tcp=new TcpClient()){
+            if(!tcp.ConnectAsync(host,7251).Wait(5000))throw new TimeoutException("Connection timeout");
+            tcp.NoDelay=true;tcp.SendBufferSize=256*1024;tcp.SendTimeout=10000;tcp.ReceiveTimeout=35000;
+            using(var tls=new SslStream(tcp.GetStream(),false,(s,cert,chain,errors)=>{
+                if(cert==null)return false;
+                byte[] pin=Hash(cert.GetRawCertData());int diff=0;
+                for(int i=0;i<32;i++)diff|=pin[i]^saved[i];return diff==0;
+            })){
+                tls.AuthenticateAsClient("Portall Display",null,SslProtocols.Tls12,false);
+                byte[] key=new byte[32];Buffer.BlockCopy(saved,32,key,0,32);
+                Send(tls,Join(Encoding.ASCII.GetBytes("PT09R"),key));
+                if(tls.ReadByte()!=1)throw new IOException("Test refuse : beta.8 et appairage requis.");
+                byte[] block=new byte[65536];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(block);
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                for(int i=0;i<128;i++){
+                    if(timer.ElapsedMilliseconds>30000)throw new TimeoutException("Speedtest timeout");
+                    tls.Write(block,0,block.Length);
+                }
+                tls.Flush();byte[] reply=Read(tls,4);
+                uint ms=((uint)reply[0]<<24)|((uint)reply[1]<<16)|((uint)reply[2]<<8)|reply[3];
+                if(ms==0||ms>31000)throw new IOException("Invalid speedtest reply");
+                return String.Format(CultureInfo.InvariantCulture,"Speedtest PC -> add-on TLS : {0:F2} Mbit/s serveur | {1:F2} Mbit/s aller-retour | 8 MiB | TCP buffer {2} KiB",
+                    8.0*1024*1024*8/ms/1000,8.0*1024*1024*8/Math.Max(0.001,timer.Elapsed.TotalSeconds)/1e6,tcp.SendBufferSize/1024);
+            }
+        }
+    }
     public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();
         Rectangle bounds;
@@ -719,12 +928,13 @@ public static class PortallDisplay {
         // closes the connection without a word, and is asked again the next
         // older way: PD06, then PD05 (touches only), then PD04.
         bool useWindow=extend&&SyncOffset()>=0&&Environment.GetEnvironmentVariable("PORTALL_ASYNC_ACK")!="0";
+        bool latest=useWindow&&Environment.GetEnvironmentVariable("PORTALL_LATEST_JPEG")!="0";
         string[] tags=!extend?new[]{"PD02"}:InputSink!=null?
-            (useWindow?new[]{"PD08","PD07","PD06","PD05","PD04"}:new[]{"PD07","PD06","PD05","PD04"}):
-            (useWindow?new[]{"PD08","PD07","PD04"}:new[]{"PD07","PD04"});
+            (latest?new[]{"PD09","PD08","PD07","PD06","PD05","PD04"}:useWindow?new[]{"PD08","PD07","PD06","PD05","PD04"}:new[]{"PD07","PD06","PD05","PD04"}):
+            (latest?new[]{"PD09","PD08","PD07","PD04"}:useWindow?new[]{"PD08","PD07","PD04"}:new[]{"PD07","PD04"});
         for(int attempt=0;attempt<tags.Length;attempt++) {
         string tag=tags[attempt];
-        bool events=tag=="PD08"||tag=="PD07"||tag=="PD06"||tag=="PD05", views=tag=="PD08"||tag=="PD07"||tag=="PD06";
+        bool events=tag=="PD09"||tag=="PD08"||tag=="PD07"||tag=="PD06"||tag=="PD05", views=tag=="PD09"||tag=="PD08"||tag=="PD07"||tag=="PD06";
         byte[] peerPin=null;
         using (var tcp = new TcpClient()) {
             var task = tcp.ConnectAsync(host,7251);
@@ -784,6 +994,7 @@ public static class PortallDisplay {
                 int sentView=0;
                 var connected=OnConnected;
                 if(connected!=null)connected();
+                if(tag=="PD09"){RunLatest(tcp,tls,bounds,selectedName,fps,width,quality);return;}
                 if(tag=="PD08"){RunWindowed(tcp,tls,bounds,selectedName,fps,width,quality);return;}
                 var stats=System.Diagnostics.Stopwatch.StartNew();
                 var videoClock=System.Diagnostics.Stopwatch.StartNew();

@@ -25,6 +25,7 @@ from windows_discovery import lan_ipv4, route_ip
 
 PORT = 7251
 MAGIC = b"PD02"
+SPEEDTEST_BYTES = 8 * 1024 * 1024
 
 
 def private_write(path, data):
@@ -163,8 +164,27 @@ def panel_dimensions(panel):
     return (height, width) if rotate in (90, 270) else (width, height)
 
 
+def receive_speedtest(conn, log=None):
+    """One bounded authenticated upload, no frame publication or audio gate."""
+    start = time.monotonic()
+    remaining = SPEEDTEST_BYTES
+    while remaining:
+        size = min(65536, remaining)
+        exact(conn, size, timeout=max(0.0, 30 - (time.monotonic() - start)))
+        remaining -= size
+    elapsed = max(1, round((time.monotonic() - start) * 1000))
+    conn.sendall(struct.pack("!I", elapsed))
+    if log is not None:
+        log(f"Portall Display TLS speedtest: {SPEEDTEST_BYTES * 8 / elapsed / 1000:.2f} Mbit/s, {elapsed} ms")
+    return True
+
+
 def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0), audio_gate=None, log=None):
     mode = exact(conn, 5)
+    if mode == b"PT09R":
+        if not authenticate(conn, pairing, pin, credential_file, MAGIC + b"R"):
+            return False
+        return receive_speedtest(conn, log)
     # PD05 is PD04 with the panel's touches riding on every answer: after the
     # one-byte answer, two bytes of length and that many bytes of lines (see
     # secondary_display.input_line). A PC that never asks for it is answered
@@ -175,7 +195,7 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     # or no widgets at all, and is answered like a heartbeat.
     # PD08 keeps ordered replies and the PD07 wire format. A capable PC
     # may send a second frame before consuming the first reply.
-    fast = mode in (b"PD07P", b"PD07R", b"PD08P", b"PD08R")
+    fast = mode in (b"PD07P", b"PD07R", b"PD08P", b"PD08R", b"PD09P", b"PD09R")
     views = fast or mode in (b"PD06P", b"PD06R")
     events = views or mode in (b"PD05P", b"PD05R")
     demand = events or mode in (b"PD04P", b"PD04R")

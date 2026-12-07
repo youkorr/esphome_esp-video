@@ -1,3 +1,11 @@
+## 4.72.25-beta.8 — PD09 latest-frame transport and TLS link test
+
+- Separate capture/encode, TLS writer and ordered ACK reader. A one-slot latest-JPEG mailbox replaces unsent frames instead of accumulating them. Keep monitor identity checks, standby generation invalidation, view controls and existing audio. Reuse the encoder MemoryStream; JPEG payload arrays remain immutable per frame.
+- Select 2–4 credits and 64–512 KiB TCP send buffer (defaults 2 and 256 KiB) in Windows; optional quality feedback, off by default. Uncheck Dernier JPEG (PD09) for PD08 comparison, uncheck ACK asynchrone for PD07. Negative A/V offset still uses PD07.
+- Paired-only PT09R TLS upload speedtest: disconnect video first, click Debit PC -> HA; fixed 8 MiB, 30-second receiver deadline, no JPEG publication and no new listening port. Measures this link rather than HA -> ESP32-P4.
+- Report ACK RTT, credit wait, JPEG age, replacements, stale/rejected frames, and quality. Actual frame presentation and glass-to-glass latency remain hardware measurements.
+- Update Windows and add-on together. No firmware, audio transport, or widget changes. No DXGI or direct JPEG path yet.
+
 ## 4.72.25-beta.7 — PD08 bounded asynchronous ACK transport
 
 - Windows can send two JPEG frames before waiting for a credit, with an independent TLS reply reader. Capture starts after credit becomes available, keeping no growing queue of old JPEGs. Ordered acknowledgments and touch input remain intact; control messages drain the window before transmission. Standby and monitor identity checks are preserved.

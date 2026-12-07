@@ -20,7 +20,13 @@ internal sealed class PortallApp : Form {
     WidgetEditorForm widgetEditor;
     readonly NumericUpDown avOffset=new NumericUpDown {Minimum=-500,Maximum=500,Increment=20,Width=65};
     readonly CheckBox videoPipeline=new CheckBox {Text="Pipeline video (PD07)",Checked=true,AutoSize=true};
-    readonly CheckBox asyncAck=new CheckBox {Text="ACK asynchrone (PD08)",Checked=true,AutoSize=true};
+    readonly CheckBox asyncAck=new CheckBox {Text="ACK asynchrone",Checked=true,AutoSize=true};
+    readonly CheckBox latestJpeg=new CheckBox {Text="Dernier JPEG (PD09)",Checked=true,AutoSize=true};
+    readonly NumericUpDown videoWindow=new NumericUpDown {Minimum=2,Maximum=4,Value=2,Width=48};
+    readonly NumericUpDown tcpBuffer=new NumericUpDown {Minimum=64,Maximum=512,Increment=64,Value=256,Width=60};
+    readonly CheckBox adaptiveJpeg=new CheckBox {Text="JPEG adaptatif",AutoSize=true};
+    readonly Button speedTest=new Button {Text="Debit PC -> HA",AutoSize=true};
+    bool testingSpeed;
     readonly CheckBox forget=new CheckBox {Text="Nouvel appairage",AutoSize=true};
     readonly TextBox log=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
     Process worker, audioTest;
@@ -29,12 +35,16 @@ internal sealed class PortallApp : Form {
     readonly ToolStripMenuItem trayConnect=new ToolStripMenuItem("Connecter");
     readonly ToolStripMenuItem trayDisconnect=new ToolStripMenuItem("Deconnecter");
     PortallApp() {
-        Text="Portall Display 4.72.25-beta.7"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
+        Text="Portall Display 4.72.25-beta.8"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
         var top=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(8)};
         top.Controls.Add(new Label {Text="Serveur Portall",AutoSize=true,Margin=new Padding(3,8,3,3)});
         top.Controls.Add(host);top.Controls.Add(connect);top.Controls.Add(stop);top.Controls.Add(widgetsButton);top.Controls.Add(settings);top.Controls.Add(audioButton);top.Controls.Add(appAudio);top.Controls.Add(endpoint);top.Controls.Add(forget);
         top.Controls.Add(new Label {Text="Decalage A/V (ms)",AutoSize=true});
-        top.Controls.Add(avOffset);top.Controls.Add(videoPipeline);top.Controls.Add(asyncAck);
+        top.Controls.Add(avOffset);top.Controls.Add(videoPipeline);top.Controls.Add(asyncAck);top.Controls.Add(latestJpeg);
+        top.Controls.Add(new Label {Text="Fenetre",AutoSize=true});top.Controls.Add(videoWindow);
+        top.Controls.Add(new Label {Text="TCP KiB",AutoSize=true});top.Controls.Add(tcpBuffer);
+        top.Controls.Add(adaptiveJpeg);top.Controls.Add(speedTest);
+        speedTest.Click+=(s,e)=>RunSpeedTest();
         Controls.Add(log);Controls.Add(top);
         connect.Click+=(s,e)=>StartConnection();stop.Click+=(s,e)=>Disconnect();
         audioButton.Click+=(s,e)=>StartAudio(0);
@@ -111,8 +121,23 @@ internal sealed class PortallApp : Form {
         try{WidgetsInputNow(line);}catch(Exception){}
     }
     [MethodImpl(MethodImplOptions.NoInlining)] void WidgetsInputNow(string line){if(widgets!=null&&PortallDisplay.InputAllowed(line))widgets.Input(line);}
+    void RunSpeedTest(){
+        if(worker!=null||testingSpeed)return;
+        string h=host.Text.Trim();
+        if(Uri.CheckHostName(h)==UriHostNameType.Unknown){MessageBox.Show("Adresse IP ou nom de serveur invalide.");return;}
+        testingSpeed=true;connect.Enabled=false;trayConnect.Enabled=false;speedTest.Enabled=false;host.Enabled=false;
+        log.AppendText("Test TLS PC -> Home Assistant (8 MiB) : video deconnectee.\r\n");
+        new Thread(()=>{
+            string result;
+            try{result=PortallDisplay.SpeedTest(h);}catch(Exception e){result="Speedtest: "+e.Message;}
+            if(!IsDisposed&&IsHandleCreated)try{BeginInvoke((Action)(()=>{
+                testingSpeed=false;connect.Enabled=true;trayConnect.Enabled=true;speedTest.Enabled=true;host.Enabled=true;
+                log.AppendText(result+"\r\n");
+            }));}catch(InvalidOperationException){}
+        }){IsBackground=true}.Start();
+    }
     void StartConnection() {
-        if(worker!=null)return;
+        if(worker!=null||testingSpeed)return;
         string h=host.Text.Trim();
         if(Uri.CheckHostName(h)==UriHostNameType.Unknown){MessageBox.Show("Adresse IP ou nom de serveur invalide.");return;}
         try {
@@ -122,6 +147,11 @@ internal sealed class PortallApp : Form {
             p.StartInfo.EnvironmentVariables["PORTALL_AV_OFFSET_MS"]=avOffset.Value.ToString();
             p.StartInfo.EnvironmentVariables["PORTALL_VIDEO_PIPELINE"]=videoPipeline.Checked?"1":"0";
             p.StartInfo.EnvironmentVariables["PORTALL_ASYNC_ACK"]=asyncAck.Checked?"1":"0";
+            p.StartInfo.EnvironmentVariables["PORTALL_LATEST_JPEG"]=latestJpeg.Checked?"1":"0";
+            p.StartInfo.EnvironmentVariables["PORTALL_VIDEO_WINDOW"]=videoWindow.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            p.StartInfo.EnvironmentVariables["PORTALL_TCP_BUFFER_KIB"]=tcpBuffer.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            p.StartInfo.EnvironmentVariables["PORTALL_ADAPTIVE_JPEG"]=adaptiveJpeg.Checked?"1":"0";
+            latestJpeg.Enabled=videoWindow.Enabled=tcpBuffer.Enabled=adaptiveJpeg.Enabled=speedTest.Enabled=false;
             asyncAck.Enabled=false;videoPipeline.Enabled=false;avOffset.Enabled=false;workerConnected=false;worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;trayConnect.Enabled=false;trayDisconnect.Enabled=true;tray.Text="Portall Display - connexion";
             p.OutputDataReceived+=(s,e)=>Receive(p,e.Data);
             p.ErrorDataReceived+=(s,e)=>Receive(p,e.Data);
@@ -282,7 +312,7 @@ internal sealed class PortallApp : Form {
         if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}finally{p.Dispose();}}
         RefreshAudio();
     }
-    void Reset(){asyncAck.Enabled=true;videoPipeline.Enabled=true;avOffset.Enabled=true;videoActive=false;StopAudioTest();var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";}
+    void Reset(){latestJpeg.Enabled=videoWindow.Enabled=tcpBuffer.Enabled=adaptiveJpeg.Enabled=speedTest.Enabled=true;asyncAck.Enabled=true;videoPipeline.Enabled=true;avOffset.Enabled=true;videoActive=false;StopAudioTest();var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";}
     void Disconnect(){var p=worker;if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}Reset();}}
     [STAThread] static int Main(string[] args){
         if(args.Length==1&&args[0]=="--self-test"){PortallDisplay.SelfTest();return SessionsSelfTest()&&WidgetSelfTest.Run()?0:1;}

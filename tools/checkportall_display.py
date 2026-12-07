@@ -100,3 +100,39 @@ with tempfile.TemporaryDirectory() as folder:
         thread.join(6)
         assert not thread.is_alive() and not errors, errors
 print("Portall Display SAS pairing, TLS reconnect and JPEG stream: passed")
+
+# PT09R is a separate, paired-only, bounded upload. It must not publish
+# a JPEG or start a viewer/audio session.
+with tempfile.TemporaryDirectory() as folder:
+    context, pin = pd.make_context(folder)
+    credential = pathlib.Path(folder) / "paired-pc.key"
+    key = b"k" * 32
+    credential.write_bytes(key)
+    bridge = Bridge("a" * 40)
+    for valid in (False, True):
+        raw_a, raw_b = socket.socketpair()
+        errors = []
+        def server():
+            try:
+                with context.wrap_socket(raw_a, server_side=True) as conn:
+                    pd.receive(conn, bridge, pd.Pairing(), pin, credential, (60, 1280, 65))
+            except Exception as error:
+                errors.append(error)
+        thread = threading.Thread(target=server)
+        thread.start()
+        client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client.check_hostname = False
+        client.verify_mode = ssl.CERT_NONE
+        with client.wrap_socket(raw_b, server_hostname="Portall") as conn:
+            conn.sendall(b"PT09R" + (key if valid else b"x" * 32))
+            assert pd.exact(conn, 1) == (b"\x01" if valid else b"\x00")
+            if valid:
+                block = b"z" * 65536
+                for _ in range(pd.SPEEDTEST_BYTES // len(block)):
+                    conn.sendall(block)
+                elapsed = struct.unpack("!I", pd.exact(conn, 4))[0]
+                assert 1 <= elapsed <= 30000
+        thread.join(6)
+        assert not thread.is_alive() and not errors, errors
+        assert bridge.latest()[0] is None and not bridge.viewer_active()
+print("PT09 authenticated TLS upload: passed")

@@ -3296,3 +3296,8 @@ Update both add-on and PortallSetup from the experimental branch. Existing setti
 ### PD08 bounded asynchronous transport (4.72.25-beta.7)
 
 Use the matching Windows installer. With the same video, width, JPEG quality and target FPS, test ACK asynchrone (PD08) enabled and disabled (PD07), reconnecting between runs. Keep A/V offset at zero. Capture occurs only when one of the two in-flight credits is available, so no queue of unsent JPEGs builds up. Collect both Windows PD08 logs and add-on RX/panel/audio logs over the same interval. Negative A/V offset uses PD07 to preserve the intentional video delay. Do not equate ACK RTT with physical display latency.
+
+
+### PD09 low-latency transport (4.72.25-beta.8)
+
+With video disconnected, use Debit PC -> HA after pairing. The fixed 8 MiB TLS upload measures the same TCP port as video but does not publish images. Then reconnect with PD09 selected, window 2, TCP 256 KiB, adaptive JPEG off and A/V offset zero. Compare with PD08 by unchecking Dernier JPEG, and optionally try window 3 or 4 and 64/512 KiB socket buffers one variable at a time. Larger windows can increase latency. Replaced frames are intentional unsent-frame drops; compare ACK FPS with add-on and panel FPS. Enable adaptive JPEG only after the fixed-quality baseline. Existing audio and panel firmware are unchanged.
