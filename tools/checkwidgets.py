@@ -188,6 +188,7 @@ def board_checks(browser, shots):
     check("saved layout can choose the previous classic theme without moving widgets",
           page.evaluate("PW.cleanLayout({appearance:'classic',size:[1280,800],pages:[{name:'Test',widgets:[{type:'cpu',id:'a',x:10,y:20,w:200,h:180}]}]}).appearance") == "classic")
     check("invalid theme falls back to Prism",page.evaluate("PW.cleanLayout({appearance:'invalid'}).appearance") == "midnight")
+    check("portrait starter widgets fit without overlaps",page.evaluate("""() => {const l=PW.starterLayout(800,1280);return l.pages.every(p=>p.widgets.every((w,i)=>w.x>=0&&w.y>=0&&w.x+w.w<=800&&w.y+w.h<=1280&&p.widgets.slice(i+1).every(o=>w.x+w.w<=o.x||o.x+o.w<=w.x||w.y+w.h<=o.y||o.y+o.h<=w.y)));}"""))
     page.evaluate("(m) => window.__deliver(m)", {"t": "layout", "layout": BOARD, "screen": [1280, 800]})
     feed(page)
     page.wait_for_timeout(200)
@@ -380,6 +381,14 @@ def editor_checks(browser, shots):
         saves = sent(page, "save")
         return saves[-1]["layout"] if saves else None
 
+    # Theme changes must preserve the layout and be saved for the real board.
+    page.click('#props [data-field="appearance"] button[data-v="daylight"]')
+    chosen = layout_saved()
+    check("editor changes the actual board theme without moving widgets",
+          chosen and chosen["appearance"] == "daylight"
+          and chosen["pages"][0]["widgets"][0]["x"] == 20
+          and page.eval_on_selector("#frame .board","(e) => e.dataset.theme") == "daylight")
+    page.click('#props [data-field="appearance"] button[data-v="midnight"]')
     # A click puts a widget in the first free space (on the second page,
     # since the first is full).
     page.click('#tabs button[data-page="1"]')

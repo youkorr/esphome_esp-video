@@ -176,7 +176,7 @@
 }
 .board[data-theme]:not([data-theme="classic"]) .w {
   --cell:var(--p5); --a:color-mix(in srgb,var(--cell) 54%,var(--ink));
-  border-radius:24px;padding:clamp(10px,6cqw,22px) clamp(12px,7cqw,24px);
+  border-radius:24px;padding:14px 16px;
 }
 .board[data-theme]:not([data-theme="classic"]) .w[data-type="cpu"] {--cell:var(--p1)}
 .board[data-theme]:not([data-theme="classic"]) .w[data-type="gpu"] {--cell:var(--p0)}
