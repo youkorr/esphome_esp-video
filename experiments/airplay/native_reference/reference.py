@@ -71,6 +71,7 @@ class State:
         self.pin=""
         self.until=0
         self.active=False
+        self.registered=False
         self.frame=None
         self.seq=0
         self.last_frame=0
@@ -86,6 +87,11 @@ class State:
                     self.rows.clear()
                 return
             self.rows.clear()
+            if 'register_dnssd: advertised AirPlay service' in line:
+                self.registered=True
+                print("Native reference: UxPlay reports DNS-SD registration",flush=True)
+            if any(marker in line for marker in ("dnssd_register_raop failed","dnssd_register_airplay failed","No DNS-SD Server found","kDNSServiceErr_NameConflict","Could not initialize dnssd library")):
+                print("Native reference: UxPlay DNS-SD registration error",flush=True)
             if "registered new client:" in line:
                 self.pin=""
             if "raop_rtp_mirror starting mirroring" in line or "ct=" in line and "audioFormat=" in line:
@@ -100,7 +106,7 @@ class State:
         with self.lock:
             if self.pin and self.clock()>=self.until:
                 self.pin=""
-            return {"name":self.name,"pin":self.pin,"active":self.active}
+            return {"name":self.name,"pin":self.pin,"active":self.active,"registered":self.registered}
 
     def push(self,frame):
         with self.lock:
@@ -270,7 +276,7 @@ def run():
             for frame in jpeg_frames(capture.stdout):
                 state.push(frame)
         threading.Thread(target=read_frames,daemon=True).start()
-        wait_ready(lambda:state.seq>0)
+        wait_ready(lambda:state.seq>0 and state.snapshot()["registered"],seconds=20)
         print(f"Native reference started on {iface}; local viewer http://127.0.0.1:{VIEW_PORT}/",flush=True)
         print("Trusted LAN only; stop reference when not testing. Audio stays in the private sink.",flush=True)
         while not done.wait(.5):

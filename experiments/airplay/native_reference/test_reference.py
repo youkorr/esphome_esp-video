@@ -16,6 +16,9 @@ class Tests(unittest.TestCase):
             state.line(row)
         now[0]=121
         self.assertFalse(state.snapshot()["pin"])
+        self.assertFalse(state.snapshot()["registered"])
+        state.line('register_dnssd: advertised AirPlay service with "Features" code = 0x123')
+        self.assertTrue(state.snapshot()["registered"])
         state.line("raop_rtp_mirror starting mirroring")
         self.assertTrue(state.snapshot()["active"])
         state.line("Open connections: 0")
