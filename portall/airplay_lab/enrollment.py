@@ -126,7 +126,7 @@ class KeyStore:
 
 class Enrollment:
     """A local operator opens a short, one-use window; at most 3 SRP starts."""
-    def __init__(self,store,clock=time.monotonic):
+    def __init__(self,store,clock=time.monotonic,*,auto_prompt=False):
         self.store=store
         self.clock=clock
         self.lock=threading.RLock()
@@ -134,6 +134,8 @@ class Enrollment:
         self.until=0
         self.attempts=0
         self.generation=0
+        self.auto_prompt=auto_prompt
+        self.next_prompt=0
 
     def open(self):
         with self.lock:
@@ -164,6 +166,13 @@ class Enrollment:
 
     def begin(self):
         with self.lock:
+            # Called only after a valid HAP M1. Opt-in receiver may display a
+            # local PIN automatically, never authorize without the SRP proof.
+            # Cancellation, bad guesses and expiry cannot spam new prompts.
+            now=self.clock()
+            if self.auto_prompt and (self.pin is None or now>=self.until) and now>=self.next_prompt:
+                self.open()
+                self.next_prompt=now+WINDOW
             if self.pin is None or self.clock()>=self.until or self.attempts>=MAX_ATTEMPTS:
                 raise PairError("enrollment closed")
             self.attempts+=1

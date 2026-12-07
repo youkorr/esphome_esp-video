@@ -90,6 +90,6 @@ class Settings:
             hidden=set()
             if not self.enabled or self.bridge is None:
                 hidden.add(secondary_path)
-            if self.airplay is None or not self.airplay.enabled():
-                hidden.add(PATH)
+            # AirPlay is a receiver, not a manually launched application.
+            hidden.add(PATH)
             return [link for link in links if not isinstance(link,dict) or link.get("url") not in hidden]

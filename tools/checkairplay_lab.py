@@ -69,7 +69,43 @@ with tempfile.TemporaryDirectory() as folder:
             toggle.tap()
             page.wait_for_function("document.querySelector('#receiver-airplay')?.getAttribute('aria-checked')==='true'")
             assert service.enabled()
-            assert page.locator('a[href="/airplay-lab"]').count()==1
+            assert page.locator('a[href="/airplay-lab"]').count()==0
+            # A discovery GET must not open a PIN prompt. A valid HAP M1
+            # opens it automatically; completing SRP closes it without navigation.
+            from airplay_lab.pairing import tlv_encode,tlv_decode,STATE,ERROR
+            from airplay_lab.enrollment import METHOD
+            sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"experiments"/"airplay"))
+            from test_enrollment import Client
+            with socket.create_connection(service.listener.getsockname(),timeout=3) as client_sock:
+                def exchange(body):
+                    client_sock.sendall(b"POST /pair-setup RTSP/1.0\r\nContent-Type: application/pairing+tlv8\r\nContent-Length: "+str(len(body)).encode()+b"\r\n\r\n"+body)
+                    response=client_sock.makefile("rb",buffering=0)
+                    assert b"200 OK" in response.readline()
+                    headers={}
+                    while True:
+                        line=response.readline()
+                        if line==b"\r\n":break
+                        key,value=line.split(b":",1)
+                        headers[key.lower()]=value.strip()
+                    remaining=int(headers[b"content-length"])
+                    result=b""
+                    while len(result)<remaining:
+                        chunk=response.read(remaining-len(result))
+                        assert chunk
+                        result+=chunk
+                    response.close()
+                    return result
+                assert not page.locator("#airplay-prompt").is_visible()
+                m2=exchange(tlv_encode({STATE:b"\x01",METHOD:b"\x00"}))
+                assert ERROR not in tlv_decode(m2)
+                expect(page.locator("#airplay-prompt")).to_be_visible(timeout=2500)
+                c=Client(page.locator("#airplay-prompt-code").inner_text())
+                m4=exchange(c.m3(m2))
+                c.verify(exchange(c.m5(m4)))
+                expect(page.locator("#airplay-prompt")).not_to_be_visible(timeout=2500)
+                assert service.state()["peers"]==1
+            assert page.url==url
+            service.action("forget")
             addr=service.listener.getsockname()
             conn=socket.create_connection(addr,timeout=2)
             conn.sendall(b"GET /info RTSP/1.0\r\nCSeq: 1\r\n\r\n")

@@ -129,3 +129,38 @@ if __name__=="__main__":
         enrollment.close()
         server.shutdown()
         server.server_close()
+
+# Local launcher only: a modal overlay preserves the current dashboard view.
+# The API still rejects non-loopback origins and never puts the PIN in logs.
+PROMPT = """<style>
+#airplay-prompt{position:fixed;inset:0;z-index:2147483640;margin:auto;width:min(90vw,540px);max-height:90vh;border:1px solid #7188b5;border-radius:22px;padding:28px;background:#172238;color:#fff;text-align:center;box-shadow:0 12px 70px #0008;font:inherit}
+#airplay-prompt::backdrop{background:#070b18aa}
+#airplay-prompt h2{margin:0 0 16px;font-size:26px}
+#airplay-prompt-code{font-size:clamp(28px,6vw,58px);letter-spacing:.06em;font-weight:700;margin:20px 0}
+#airplay-prompt-cancel{border:0;border-radius:12px;padding:12px 24px;min-height:48px;color:white;background:#405584;font:inherit}
+</style><dialog id="airplay-prompt" aria-labelledby="airplay-prompt-title">
+<h2 id="airplay-prompt-title">AirPlay</h2><p id="airplay-prompt-hint"></p>
+<div id="airplay-prompt-code"></div><p id="airplay-prompt-status"></p>
+<button type="button" id="airplay-prompt-cancel"></button></dialog><script>
+(()=>{
+ const dlg=document.getElementById('airplay-prompt'), code=document.getElementById('airplay-prompt-code'), status=document.getElementById('airplay-prompt-status'), cancel=document.getElementById('airplay-prompt-cancel');
+ const fr=(navigator.language||'').toLowerCase().startsWith('fr');
+ document.getElementById('airplay-prompt-hint').textContent=fr?'Demande de connexion · code de test HAP':'Connection request · HAP test code';
+ cancel.textContent=fr?'Annuler':'Cancel';
+ let busy=false;
+ function hide(){if(dlg.open)dlg.close();code.textContent='';}
+ async function refresh(action){
+  if(busy)return;busy=true;
+  try{
+   const response=await fetch('/airplay-lab/pairing',action?{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})}:{cache:'no-store',credentials:'same-origin'});
+   if(!response.ok){hide();return;}
+   const data=await response.json();
+   if(!data.pin||data.remaining<=0||data.attempts<=0){hide();return;}
+   code.textContent=data.pin;status.textContent=data.remaining+' s';
+   if(!dlg.open)dlg.showModal();
+  }catch(_){hide();}finally{busy=false;}
+ }
+ cancel.onclick=()=>refresh('close');
+ dlg.addEventListener('cancel',e=>{e.preventDefault();refresh('close');});
+ refresh();setInterval(refresh,750);
+})();</script>"""

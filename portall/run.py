@@ -984,8 +984,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
                 airplay_receiver=launcher.airplay_lab.Receiver(
                     ap, appearance_file(label)+".airplay-private",
                     route_host=_SCREENS.get(str(screens[0]).lower(),{}).get("host"))
-                links.append({"name":"AirPlay (Lab)","url":launcher.airplay_lab.PATH,
-                              "icon":"portall-airplay"})
+
             except (OSError,ValueError,ImportError):
                 say("AirPlay lab: private identity or dependency unavailable; disabled")
     if not links:

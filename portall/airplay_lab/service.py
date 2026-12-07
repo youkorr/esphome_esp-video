@@ -117,7 +117,7 @@ class Receiver:
         self.bound_ip=None
         self.network=None
         self.store=KeyStore(path)
-        self.enrollment=Enrollment(self.store)
+        self.enrollment=Enrollment(self.store,auto_prompt=True)
         ident=hashlib.sha256(self.store.identity).digest()[:5]
         self.identity="02:"+":".join(f"{n:02X}" for n in ident)
         self.port=port

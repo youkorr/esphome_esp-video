@@ -1,3 +1,9 @@
+## 4.72.25-beta.19 — automatic AirPlay lab pairing prompt
+
+- Remove the manual AirPlay application tile; keep the receiver switch in Connections. A valid HAP lab Pair Setup request opens a local PIN prompt on the launcher; successful enrollment, expiry or cancellation hides it automatically.
+- Rate-limit automatic PIN windows; discovery probes do not open them and SRP authentication is still mandatory. Native iOS discovery, mirroring and audio remain unimplemented.
+- Exercise the automatic prompt using a real TCP HAP fixture and browser.
+
 ## 4.72.25-beta.18 — AirPlay dashboard shutdown
 
 - Close the diagnostic listener immediately and withdraw Bonjour independently; a slow or failed multicast goodbye no longer blocks the dashboard OFF request. Prevent restart until old announcement cleanup finishes.
