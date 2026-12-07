@@ -37,7 +37,7 @@ internal sealed class PortallApp : Form {
     readonly ToolStripMenuItem trayConnect=new ToolStripMenuItem("Connecter");
     readonly ToolStripMenuItem trayDisconnect=new ToolStripMenuItem("Deconnecter");
     PortallApp() {
-        Text="Portall Display 4.72.25-beta.10"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
+        Text="Portall Display 4.72.25-beta.11"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
         var top=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(8)};
         top.Controls.Add(new Label {Text="Serveur Portall",AutoSize=true,Margin=new Padding(3,8,3,3)});
         top.Controls.Add(host);top.Controls.Add(connect);top.Controls.Add(stop);top.Controls.Add(widgetsButton);top.Controls.Add(settings);top.Controls.Add(audioButton);top.Controls.Add(appAudio);top.Controls.Add(endpoint);top.Controls.Add(forget);
@@ -294,7 +294,8 @@ internal sealed class PortallApp : Form {
     void StartAudio(int pid){
         if(!videoActive||worker==null||audioTest!=null)return;
         var p=new Process {StartInfo=new ProcessStartInfo(Application.ExecutablePath,(pid==0 ? "--audio-test " : "--app-audio "+pid+" ")+host.Text.Trim()){
-            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,
+            StandardOutputEncoding=System.Text.Encoding.UTF8,StandardErrorEncoding=System.Text.Encoding.UTF8
         },EnableRaisingEvents=true};
         p.StartInfo.EnvironmentVariables["PORTALL_AV_OFFSET_MS"]=avOffset.Value.ToString();
         audioTest=p;RefreshAudio();
@@ -325,8 +326,8 @@ internal sealed class PortallApp : Form {
         int pid=0;
         if((args.Length==2&&args[0]=="--audio-test") ||
            (args.Length==3&&args[0]=="--app-audio"&&int.TryParse(args[1],out pid)&&(pid>0||pid==-1))){
-            Console.SetOut(new StreamWriter(Console.OpenStandardOutput()){AutoFlush=true});
-            Console.SetError(new StreamWriter(Console.OpenStandardError()){AutoFlush=true});
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new System.Text.UTF8Encoding(false)){AutoFlush=true});
+            Console.SetError(new StreamWriter(Console.OpenStandardError(),new System.Text.UTF8Encoding(false)){AutoFlush=true});
             Process device = null;
             try {
                 if(pid < 0) {
@@ -337,8 +338,18 @@ internal sealed class PortallApp : Form {
                         });
                     if(device==null) throw new IOException("Creation du peripherique Portall Audio impossible.");
                 }
-                PortallDisplay.SendAudio(args[args.Length-1],pid);
-                return 0;
+                int failures=0;
+                while(true){
+                    var session=Stopwatch.StartNew();
+                    try{PortallDisplay.SendAudio(args[args.Length-1],pid);return 0;}
+                    catch(PortallDisplay.AudioInterrupted e){
+                        if(pid==0)throw;
+                        if(session.ElapsedMilliseconds>=30000)failures=0;
+                        if(++failures>4)throw;
+                        Console.Error.WriteLine("Audio: "+e.Message+"; reconnexion "+failures+"/4");
+                        Thread.Sleep(500*(1<<(failures-1)));
+                    }
+                }
             }
             catch(Exception e){Console.Error.WriteLine("Audio: "+e.Message);return 1;}
             finally{if(device!=null)device.Dispose();}

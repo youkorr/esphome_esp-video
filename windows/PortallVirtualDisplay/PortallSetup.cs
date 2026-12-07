@@ -133,7 +133,7 @@ internal static class Setup {
                     using(var key=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PortallDisplay")) {
                         key.SetValue("DisplayName","Portall Display (test)");
                         key.SetValue("Publisher","Portall");
-                        key.SetValue("DisplayVersion","4.72.25-beta.10");
+                        key.SetValue("DisplayVersion","4.72.25-beta.11");
                         key.SetValue("DisplayIcon",Path.Combine(Target,"PortallDisplay.exe"));
                         key.SetValue("UninstallString",Quote(setupPath)+" --uninstall");
                         key.SetValue("NoModify",1);key.SetValue("NoRepair",1);

@@ -13,6 +13,10 @@ CHANNELS = 2
 BLOCK_MS = 20
 BLOCK_BYTES = RATE * BLOCK_MS // 1000 * CHANNELS * 2
 TEST_BLOCKS = 100
+# Bounded jitter tolerance; still revoke immediately on explicit viewer exit.
+STREAM_READ_TIMEOUT = 2.0
+PLAYBACK_WRITE_TIMEOUT = 0.25
+PLAYBACK_LATENCY_MS = 120
 MAGIC = b"PA01R"
 STREAM_MAGIC = b"PA02R"
 
@@ -70,7 +74,7 @@ class Playback:
         self.process = subprocess.Popen(
             ["pacat", "--playback", "--raw", "--device=" + self.sink,
              "--format=s16le", "--rate=" + str(RATE),
-             "--channels=" + str(CHANNELS), "--latency-msec=60",
+             "--channels=" + str(CHANNELS), "--latency-msec=" + str(PLAYBACK_LATENCY_MS),
              "--process-time-msec=20", "--client-name=Portall Display",
              "--stream-name=Portall PC audio"],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
@@ -84,7 +88,7 @@ class Playback:
 
     def write(self, block):
         fd = self.process.stdin.fileno()
-        deadline = time.monotonic() + 0.1
+        deadline = time.monotonic() + PLAYBACK_WRITE_TIMEOUT
         pending = memoryview(block)
         while pending:
             remaining = deadline - time.monotonic()
@@ -115,7 +119,7 @@ class Playback:
                 process.wait(timeout=1)
 
 
-def receive(conn, credential_file, gate, sink, exact, playback=Playback):
+def receive(conn, credential_file, gate, sink, exact, playback=Playback, log=None):
     request = exact(conn, len(MAGIC) + 32, 3)
     try:
         stored = credential_file.read_bytes()
@@ -137,8 +141,10 @@ def receive(conn, credential_file, gate, sink, exact, playback=Playback):
         count = 0
         while streaming or count < TEST_BLOCKS:
             if not gate.allowed(ticket):
+                if log and streaming:
+                    log(f"Portall Audio: viewer/session inactive after {count} PCM blocks")
                 return False
-            block = exact(conn, BLOCK_BYTES, 6 if streaming and count == 0 else 0.75)
+            block = exact(conn, BLOCK_BYTES, 6 if streaming and count == 0 else STREAM_READ_TIMEOUT if streaming else 0.75)
             if not gate.allowed(ticket):
                 conn.sendall(b"\x00")
                 return False
@@ -149,7 +155,12 @@ def receive(conn, credential_file, gate, sink, exact, playback=Playback):
             if not gate.allowed(ticket):
                 conn.sendall(b"\x00")
                 return False
-            output.write(block)
+            try:
+                output.write(block)
+            except OSError as error:
+                if log:
+                    log(f"Portall Audio: sink write failed after {count} PCM blocks: {error}")
+                raise
             next_block = max(next_block + BLOCK_MS / 1000, time.monotonic())
             count += 1
             if not streaming:
@@ -183,7 +194,7 @@ def start(address, context, credential_file, gate, sink, exact, lan_ipv4, stop, 
                         try:
                             raw.settimeout(3)
                             with context.wrap_socket(raw, server_side=True) as conn:
-                                receive(conn, credential_file, gate, sink, exact)
+                                receive(conn, credential_file, gate, sink, exact, log=log)
                         except (OSError, EOFError, ValueError, subprocess.SubprocessError) as error:
                             if not isinstance(error, EOFError):
                                 log(f"Portall Audio: {type(error).__name__}: {error}")

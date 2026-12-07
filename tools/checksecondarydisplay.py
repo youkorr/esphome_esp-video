@@ -81,7 +81,18 @@ assert bridge.viewer("c" * 32, False) and bridge.viewer_active()
 now[0] += sd.VIEW_TTL + .1
 assert not bridge.viewer_active()
 assert bridge.viewer("b" * 32, True) and bridge.viewer_active()
+# A separate presence heartbeat extends only the current, still-live viewer.
+now[0] += 3
+assert bridge.renew_viewer("c" * 32) and bridge.viewer_active()
+now[0] += 1
+assert bridge.renew_viewer("b" * 32)
+now[0] += 3
+assert bridge.viewer_active()
 assert bridge.viewer("b" * 32, False) and not bridge.viewer_active()
+assert bridge.renew_viewer("b" * 32) and not bridge.viewer_active()
+assert bridge.viewer("b" * 32, True)
+now[0] += sd.VIEW_TTL + .1
+assert bridge.renew_viewer("b" * 32) and not bridge.viewer_active()
 
 def request(url, data=None, headers=None, code=200):
     try:

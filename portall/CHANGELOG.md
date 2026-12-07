@@ -1,3 +1,9 @@
+## 4.72.25-beta.11 — audio continuity and Prism widgets preview
+
+- Keep the selected page alive with a 500 ms presence heartbeat independent of JPEG decoding, with a five-second expiry. A heartbeat cannot reactivate a closed viewer; explicit exit still revokes audio and video. Log explicit closure versus expiry.
+- Increase streaming PCM read tolerance to 2 s, bounded playback writes to 250 ms, and PulseAudio latency target to 120 ms. Reconnect up to four times after a streaming write interruption while the same Windows audio process remains active, with existing pinned TLS authentication; explicit standby still stops audio. Decode audio worker diagnostics as UTF-8. These changes do not measure actual device underruns or guarantee recovery from all failures.
+- Windows Widgets gains Prism visual styles and a less crowded initial dashboard; existing saved widget positions, pages, sources and explicit settings remain. No firmware or GPU backend change.
+
 ## 4.72.25-beta.10 — vendor-neutral GPU capture preview
 
 - Optional Windows Graphics Capture / D3D11 native backend, with automatic hardware adapter selection for NVIDIA, AMD and Intel and GDI fallback. The installer embeds and signs the new PortallCapture.dll. No CUDA runtime or vendor SDK needed.

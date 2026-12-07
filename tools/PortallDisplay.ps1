@@ -525,6 +525,9 @@ public static class PortallDisplay {
         return int.TryParse(Environment.GetEnvironmentVariable("PORTALL_AV_OFFSET_MS"), out value)
             ? Math.Max(-500, Math.Min(500, value)) : 0;
     }
+    public sealed class AudioInterrupted : IOException {
+        public AudioInterrupted(Exception inner):base("Connexion audio interrompue : "+inner.Message,inner){}
+    }
     public static void AudioTest(string host) { SendAudio(host, 0); }
     public static void SendAudio(string host, int pid) {
         string file=PairFile(host);
@@ -570,7 +573,9 @@ public static class PortallDisplay {
                                     offset += read;
                                 }
                                 next=(next+1)%slots.Length;
-                                Send(tls, slots[next]);
+                                try{Send(tls, slots[next]);}
+                                catch(IOException e){throw new AudioInterrupted(e);}
+                                catch(SocketException e){throw new AudioInterrupted(e);}
                             }
                         } finally {
                             if (!source.HasExited) source.Kill();

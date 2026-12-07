@@ -26,7 +26,7 @@ VIEW = PATH + "/view"
 INPUT = PATH + "/input"
 CURSOR = PATH + "/cursor"
 CURSOR_TTL = 0.8
-VIEW_TTL = 2.0
+VIEW_TTL = 5.0
 # Touches on the picture, held for the PC until its next frame is answered.
 # The PC answers about thirty frames a second, so a short queue is plenty;
 # a full one drops the oldest, like the board's own touch queue, because the
@@ -308,6 +308,7 @@ class Bridge:
                 self._viewer = viewer_id
                 self._viewer_until = self._clock() + VIEW_TTL
             elif self._viewer == viewer_id:
+                print("Portall secondary: viewer explicitly closed or hidden", flush=True)
                 self._viewer = None
                 self._viewer_until = 0.0
                 self._frame = None
@@ -316,10 +317,22 @@ class Bridge:
                 self._cursor_changed.notify_all()
             return True
 
+    def renew_viewer(self, viewer_id):
+        # A late heartbeat cannot open an absent viewer or steal another page.
+        # Initial activation remains with the real frame request.
+        if not isinstance(viewer_id, str) or not re.fullmatch(r"[a-f0-9]{32}", viewer_id):
+            return False
+        with self._lock:
+            if self._viewer == viewer_id and self._clock() < self._viewer_until:
+                self._viewer_until = self._clock() + VIEW_TTL
+            return True
+
     def viewer_active(self):
         with self._lock:
             if self._viewer is not None and self._clock() < self._viewer_until:
                 return True
+            if self._viewer is not None:
+                print("Portall secondary: viewer heartbeat expired", flush=True)
             self._viewer = None
             self._frame = None
             self._input.clear()
@@ -409,15 +422,22 @@ document.getElementById('detail').textContent='Miracast and Windows + K are unav
 document.getElementById('home').textContent='Home';document.getElementById('dhomet').textContent='Home';document.getElementById('compare').textContent='Compare this code with the PC';document.getElementById('confirm').textContent='Allow';document.getElementById('reject').textContent='Reject';}
 let seq=0, previous=null, alive=true, pending=null, shownOnce=false;
 const viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-let generation=0, timer=null;
+let generation=0, timer=null, heartbeatTimer=null, heartbeatBusy=false;
 const pollPeriod=1000/PORTALL_POLL_FPS;
+async function heartbeat(){
+ if(!alive||heartbeatBusy)return;
+ heartbeatBusy=true;
+ try{await fetch('/secondary-display/view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:viewer,active:true}),signal:AbortSignal.timeout(1500)});}catch(e){}
+ finally{heartbeatBusy=false;}
+}
+function startHeartbeat(){clearInterval(heartbeatTimer);heartbeatTimer=setInterval(heartbeat,500);}
 function leave(){
- alive=false;generation++;clearTimeout(timer);clear();
+ alive=false;generation++;clearTimeout(timer);clearInterval(heartbeatTimer);clear();
  fetch('/secondary-display/view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:viewer,active:false}),keepalive:true}).catch(()=>{});
 }
 function enter(){
  if(alive)return;
- alive=true;generation++;seq=0;shownOnce=false;poll();pairPoll();
+ alive=true;generation++;seq=0;shownOnce=false;poll();pairPoll();startHeartbeat();
 }
 const pairbox=document.getElementById('pairbox');
 async function pairPoll(){
@@ -591,7 +611,7 @@ async function poll(){
 addEventListener('pagehide',leave);
 addEventListener('pageshow',()=>{if(!document.hidden)enter();});
 addEventListener('visibilitychange',()=>{if(document.hidden)leave();else enter();});
-if(document.hidden)alive=false;else{poll();pairPoll();}
+if(document.hidden)alive=false;else{poll();pairPoll();startHeartbeat();}
 </script></body></html>""".encode("utf-8")
 
 
@@ -660,8 +680,11 @@ def handle(handler, bridge, post=False):
                 raise ValueError
             handler.connection.settimeout(2)
             payload = json.loads(handler.rfile.read(size))
-            if (not isinstance(payload, dict) or payload.get("active") is not False
-                    or not bridge.viewer(payload.get("id"), False)):
+            if not isinstance(payload, dict) or type(payload.get("active")) is not bool:
+                raise ValueError
+            valid = (bridge.renew_viewer(payload.get("id")) if payload["active"]
+                     else bridge.viewer(payload.get("id"), False))
+            if not valid:
                 raise ValueError
         except (OSError, ValueError):
             handler.send_error(400)
