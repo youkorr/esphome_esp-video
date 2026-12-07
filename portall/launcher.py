@@ -3731,8 +3731,9 @@ def start(links, title="", subtitle="", theme="dark",
                     raise ValueError("invalid size")
                 self.connection.settimeout(2)
                 payload = json.loads(self.rfile.read(length))
+                # Receiver network I/O must not hold the appearance lock.
+                result = receivers.update(payload)
                 with look_lock:
-                    result = receivers.update(payload)
                     cache.clear()
             except (ValueError, TypeError, UnicodeError):
                 self.send_error(400, "Invalid or unavailable receiver")

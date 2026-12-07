@@ -7,6 +7,7 @@ import re
 import socket
 import sys
 import tempfile
+import threading
 import urllib.request
 import urllib.error
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"portall"))
@@ -108,4 +109,64 @@ with tempfile.TemporaryDirectory() as folder:
             browser.close()
     finally:
         service.stop()
-print("AirPlay Lab: touch control, actual TCP listener, local PIN and teardown OK")
+# Exercise advertised shutdown with stalled/failing Bonjour.
+from airplay_lab.control import SERVICE
+entered=threading.Event()
+release=threading.Event()
+closed=threading.Event()
+class SlowBonjour:
+    def __init__(self,**kwargs):
+        assert kwargs["interfaces"]==["127.0.0.1"]
+    def register_service(self,info):
+        assert info.type==SERVICE and info.properties[b"features"]==b"0x0"
+    def unregister_service(self,info):
+        entered.set()
+        if not release.wait(10):
+            raise AssertionError("goodbye was not released")
+        raise OSError("simulated multicast failure")
+    def close(self):
+        closed.set()
+with (tempfile.TemporaryDirectory() as folder,
+        patch("airplay_lab.service.select_lan",return_value=("127.0.0.1",net("127.0.0.0/8"))),
+        patch("zeroconf.Zeroconf",SlowBonjour)):
+    service=Receiver({"bind":"","peer":"","name":"Lab","panel":"p"},
+                     pathlib.Path(folder)/"keys",port=0)
+    url=launcher.start([{"name":"AirPlay (Lab)","url":PATH}],
+                       layout="prism",airplay_receiver=service,port=0)
+    endpoint=url.rstrip("/")+"/receiver-settings.json"
+    def set_airplay(value):
+        request=urllib.request.Request(endpoint,
+            data=json.dumps({"airplay":value}).encode(),
+            headers={"Origin":url.rstrip("/"),"Content-Type":"application/json"})
+        with urllib.request.urlopen(request,timeout=2) as response:
+            return json.load(response)["airplay"]["enabled"]
+    try:
+        assert set_airplay(True)
+        addr=service.listener.getsockname()
+        assert not set_airplay(False)
+        assert entered.wait(2) and not closed.is_set()
+        assert not service.enabled()
+        with urllib.request.urlopen(url,timeout=2) as response:
+            assert response.status==200
+        try:
+            socket.create_connection(addr,timeout=1).close()
+        except OSError:
+            pass
+        else:
+            raise AssertionError("listener still open during Bonjour cleanup")
+        try:
+            set_airplay(True)
+        except urllib.error.HTTPError as error:
+            assert error.code==500
+        else:
+            raise AssertionError("restart allowed before old Bonjour closed")
+    finally:
+        release.set()
+        if service.cleanup:
+            service.cleanup.join(5)
+        service.stop()
+    assert closed.is_set()
+    assert set_airplay(True)
+    assert not set_airplay(False)
+    service.cleanup.join(5)
+print("AirPlay Lab: touch control, TCP, local PIN, nonblocking Bonjour teardown and restart OK")

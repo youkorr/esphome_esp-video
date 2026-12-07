@@ -3324,7 +3324,7 @@ est conservé indépendamment du thème, sans redémarrage. AirPlay possède sa
 propre ligne, indisponible jusqu'à l'intégration du récepteur authentifié.
 Cette branche ne publie pas d'image d'add-on et ne modifie pas main.
 
-### AirPlay Lab — beta.17
+### AirPlay Lab — beta.18
 
 The optional diagnostic receiver is not yet a screen mirroring receiver.
 Configure only `airplay_lab.enabled: true`, the target panel name and the
@@ -3340,7 +3340,7 @@ and reports the reason in the add-on journal.
 The AirPlay (Lab) application offers the local pairing page. Enable only on a
 trusted LAN; no port forwarding. TCP 7260 and Bonjour discovery are used only
 while enabled; the switch always starts off after restart. The receiver advertises
-zero playback features; iOS may omit it from Screen Mirroring. Test discovery
+zero playback features; iOS may omit it from Screen Mirroring. Turning OFF closes the TCP listener immediately; Bonjour withdrawal finishes independently. If it is still stopping, retry activation after the journal reports discovery disabled. Test discovery
 and log method names only, never share pairing codes or identity files.
 
 The local eight-digit HAP test code expires in 120 seconds. It is not a validated

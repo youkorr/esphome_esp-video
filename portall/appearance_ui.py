@@ -569,7 +569,7 @@ JS = """<script>
           toggle.disabled = !current.available;
           note.textContent = key==='airplay' ?
             (!current.available ? (fr?'Activer AirPlay dans l’add-on et sélectionner cet écran.':'Enable AirPlay in the add-on and select this screen.') :
-             (fr?'Découverte et appairage de test uniquement. Pas de recopie ni de son.':'Discovery and pairing diagnostics only. No mirroring or audio.')) :
+             (fr?'Laboratoire Bonjour : iOS peut ne pas afficher ce récepteur. Recopie et audio non disponibles.':'Bonjour lab: iOS may hide this receiver. Mirroring and audio are not available.')) :
             !current.available ? (fr?'À configurer pour cet écran dans l’add-on.':'Configure this screen in the add-on first.') :
             (fr?'Application immédiate. Arrête ou autorise la réception sur cet écran.':'Applies immediately. Stops or allows reception on this screen.');
         }
@@ -588,9 +588,18 @@ JS = """<script>
             show();
             // The page is rebuilt from the stored switch; reopen the same
             // settings tab so the user can see the new state immediately.
-            sessionStorage.setItem('portall-receivers-reopen','1');
+            try { sessionStorage.setItem('portall-receivers-reopen','1'); } catch (_) {}
             location.reload();
-          }catch(_){show();note.textContent=words.saveError;}
+          }catch(_){
+            try {
+              const actual=await fetch('/receiver-settings.json',{cache:'no-store',credentials:'same-origin'});
+              if(actual.ok){
+                const fresh=(await actual.json())[key];
+                if(fresh && typeof fresh.enabled==='boolean') current.enabled=fresh.enabled;
+              }
+            }catch(_){}
+            show();note.textContent=words.saveError;
+          }
         });
         card.append(label,toggle,note);grid.append(card);
       }

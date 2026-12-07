@@ -1,3 +1,9 @@
+## 4.72.25-beta.18 — AirPlay dashboard shutdown
+
+- Close the diagnostic listener immediately and withdraw Bonjour independently; a slow or failed multicast goodbye no longer blocks the dashboard OFF request. Prevent restart until old announcement cleanup finishes.
+- Refresh the actual switch after a failed request and explain that native iOS screen mirroring may hide this diagnostic receiver. No manual IP needed; no native video/audio advertised.
+- Add delayed/failing Bonjour and HTTP regression coverage.
+
 ## 4.72.25-beta.17 — automatic AirPlay LAN detection
 
 - No manual Home Assistant or iPhone IP required. Detect the private interface and real subnet on the route to the selected panel; advertise Bonjour only on that interface. Reject off-subnet peers. Legacy bind and peer fields are optional diagnostic overrides; blank or absent values use automatic mode.

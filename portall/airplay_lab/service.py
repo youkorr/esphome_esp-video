@@ -127,6 +127,7 @@ class Receiver:
         self.listener=None
         self.connection=None
         self.thread=None
+        self.cleanup=None
         self.zc=None
         self.info=None
 
@@ -138,6 +139,8 @@ class Receiver:
         with self.lock:
             if self.enabled():
                 return
+            if self.cleanup is not None and self.cleanup.is_alive():
+                raise OSError("AirPlay discovery is still stopping; retry shortly")
             if self.thread is not None and self.thread.is_alive():
                 raise OSError("old AirPlay worker still stopping")
             listener=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
@@ -229,6 +232,24 @@ class Receiver:
             except OSError:
                 pass
 
+    @staticmethod
+    def _finish_stop(zc,info,thread):
+        # Multicast goodbye must never hold up the dashboard HTTP request.
+        if zc is not None:
+            try:
+                if info is not None:
+                    zc.unregister_service(info)
+            except Exception as exc:
+                print(f"AirPlay lab: Bonjour goodbye failed ({type(exc).__name__})",flush=True)
+            finally:
+                try:
+                    zc.close()
+                except Exception as exc:
+                    print(f"AirPlay lab: Bonjour close failed ({type(exc).__name__})",flush=True)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(4)
+        print("AirPlay lab: discovery disabled",flush=True)
+
     def stop(self):
         with self.lock:
             self.stop_event.set()
@@ -236,19 +257,22 @@ class Receiver:
             self._disconnect_locked()
             listener,self.listener=self.listener,None
             if listener is not None:
+                try:
+                    listener.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
                 listener.close()
             zc,info=self.zc,self.info
             self.zc,self.info=None,None
             thread=self.thread
-        if zc is not None:
-            try:
-                if info is not None:
-                    zc.unregister_service(info)
-            finally:
-                zc.close()
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(4)
-        print("AirPlay lab: discovery disabled",flush=True)
+            if self.cleanup is not None and self.cleanup.is_alive():
+                return
+            if listener is None and zc is None and (thread is None or not thread.is_alive()):
+                return
+            self.cleanup=threading.Thread(target=self._finish_stop,
+                args=(zc,info,thread),daemon=True,name="airplay-lab-stop")
+            self.cleanup.start()
+        print("AirPlay lab: listener disabled; withdrawing Bonjour",flush=True)
 
     def state(self):
         with self.lock:
