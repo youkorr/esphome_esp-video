@@ -3324,7 +3324,7 @@ est conservé indépendamment du thème, sans redémarrage. AirPlay possède sa
 propre ligne, indisponible jusqu'à l'intégration du récepteur authentifié.
 Cette branche ne publie pas d'image d'add-on et ne modifie pas main.
 
-### AirPlay Lab — beta.19
+### AirPlay Lab — historical beta.19 (superseded by native candidate below)
 
 The optional diagnostic receiver is not yet a screen mirroring receiver.
 Configure only `airplay_lab.enabled: true`, the target panel name and the

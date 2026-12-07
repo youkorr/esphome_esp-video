@@ -1,0 +1,86 @@
+"""Native adapter UI/navigation tests. A fixture is not an iPhone."""
+import ast
+import pathlib
+import sys
+import urllib.request
+import urllib.error
+from PIL import Image
+import io
+from playwright.sync_api import sync_playwright,expect
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"portall"))
+import launcher
+import native_airplay
+
+source=ast.parse((ROOT/"components/portall/ha_send.py").read_text())
+cls=next(n for n in source.body if isinstance(n,ast.ClassDef) and n.name=="NativeAirplaySession")
+ns={}
+exec(compile(ast.Module(body=[cls],type_ignores=[]),"<session>","exec"),ns)
+Session=ns["NativeAirplaySession"]
+s=Session()
+home="http://127.0.0.1:1234/"
+viewer=home+"airplay-native"
+previous="https://example.test/"
+assert s.request(False,home,viewer) is None
+assert s.request(True,previous,viewer,allowed=False) is None
+assert s.request(True,previous,viewer)==viewer
+assert s.request(True,viewer,viewer) is None
+assert s.request(False,viewer,viewer,allowed=False) is None
+assert s.request(False,viewer,viewer)==previous
+assert s.request(True,home,viewer)==viewer
+assert s.request(False,previous,viewer) is None
+assert s.request(True,home,viewer,manual=True) is None
+assert s.request(True,home,viewer) is None
+assert s.request(False,home,viewer) is None
+
+class Fixture:
+    native=True
+    on=False
+    pin=""
+    active=False
+    def enabled(self):return self.on
+    def start(self):self.on=True
+    def stop(self):self.on=False;self.pin="";self.active=False
+    def state(self):
+        return {"enabled":self.on,"registered":self.on,"pin":self.pin,"active":self.active}
+    def frame(self):
+        if not self.active:return None
+        buf=io.BytesIO()
+        Image.new("RGB",(64,64),"red").save(buf,"JPEG")
+        return buf.getvalue()
+
+receiver=Fixture()
+url=launcher.start([{"name":"Test","url":"https://example.test/"}],
+                   layout="prism",airplay_receiver=receiver,port=0)
+base=url.rstrip("/")
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(args=["--no-sandbox"])
+    page=browser.new_page(viewport={"width":1280,"height":800},locale="fr-FR",has_touch=True)
+    page.goto(url)
+    page.locator("#appearance-open").tap()
+    page.locator("#appearance-tab-receivers").tap()
+    toggle=page.locator("#receiver-airplay")
+    toggle.wait_for()
+    toggle.tap()
+    page.wait_for_function("document.querySelector('#receiver-airplay')?.getAttribute('aria-checked')==='true'")
+    assert receiver.on
+    assert page.locator('a[href="/airplay-native"]').count()==0
+    receiver.pin="1234"
+    page.goto(base+native_airplay.PATH)
+    expect(page.locator("#pin")).to_have_text("1234")
+    receiver.pin=""
+    receiver.active=True
+    expect(page.locator("#wait")).not_to_be_visible()
+    page.wait_for_function("document.querySelector('#frame').naturalWidth===64")
+    receiver.stop()
+    expect(page.locator("#frame")).not_to_be_visible()
+    page.goto(url)
+    browser.close()
+try:
+    urllib.request.urlopen(urllib.request.Request(base+native_airplay.STATE,
+                           headers={"Host":"example.test"}))
+except urllib.error.HTTPError as error:
+    assert error.code==403
+else:
+    raise AssertionError("non-local Host was allowed")
+print("Native AirPlay: session navigation, local PIN/frame, receiver switch and Host guard OK")

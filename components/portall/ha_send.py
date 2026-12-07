@@ -2477,13 +2477,20 @@ class NativeAirplayWatch:
 
     def _run(self):
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        last=0.0
         while True:
             try:
                 with opener.open(self.url+"/state",timeout=1) as response:
                     state=json.loads(response.read(4096))
-                self.pending=bool(state.get("enabled") and (state.get("pin") or state.get("active")))
+                now=time.monotonic()
+                if not state.get("enabled"):
+                    last=0.0
+                elif state.get("pin") or state.get("active"):
+                    last=now
+                # Preserve the viewer between PIN confirmation and media setup.
+                self.pending=last>0 and now-last<3.0
             except (OSError,ValueError,TypeError,AttributeError):
-                self.pending=False
+                self.pending=last>0 and time.monotonic()-last<3.0
             time.sleep(.35)
 
 
@@ -2495,6 +2502,8 @@ class NativeAirplaySession:
 
     def request(self,pending,here,viewer,allowed=True,manual=False):
         if not pending:
+            if not allowed and not manual and here==viewer:
+                return None
             previous,self.previous=self.previous,None
             self.handled=False
             return previous if allowed and not manual and here==viewer else None
@@ -10629,7 +10638,8 @@ def main():
                         destination=native_airplay_session.request(
                             native_airplay.pending,page.url,native_airplay.url,
                             allowed=awake and not (alert is not None and alert.on),
-                            manual=asked_any)
+                            manual=bool(asked_home or asked_open is not None or
+                                        (asked_any and not native_airplay_session.handled)))
                         if destination:
                             if saver is not None and saver.on:
                                 saver.hide("AirPlay")
@@ -10740,7 +10750,8 @@ def main():
                         # it is not a place worth coming back to.
                         if shelf.origin is None or \
                                 origin_of(page.url) != shelf.origin:
-                            resumed.note(page.url)
+                            if native_airplay is None or page.url!=native_airplay.url:
+                                resumed.note(page.url)
                     if bar is not None:
                         french = (args.locale or "").lower().startswith("fr")
                         for what, name in downloads.take():

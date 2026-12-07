@@ -123,7 +123,7 @@ async function state(){
   const r=await fetch('/airplay-native/state',{cache:'no-store'});if(!r.ok)throw Error();
   const s=await r.json();pin.textContent=s.pin||'';active=!!s.active&&!s.pin;
   wait.hidden=active;frame.hidden=!active;
-  if(!active)frame.removeAttribute('src');
+  if(!active){const old=frame.src;frame.removeAttribute('src');if(old.startsWith('blob:'))URL.revokeObjectURL(old);}
   status.textContent=s.pin?'Saisissez ce code sur votre iPhone.':s.registered?'En attente de connexion':'Démarrage AirPlay…';
  }catch(_){active=false;wait.hidden=false;frame.hidden=true;frame.removeAttribute('src');pin.textContent='';status.textContent='AirPlay indisponible';}
  finally{busy=false;}
