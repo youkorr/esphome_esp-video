@@ -1,3 +1,8 @@
+## 4.72.25-beta.32-carplay.2 — hardware feasibility report
+
+- Read-only, cached hardware observations on the selected CarPlay page. Check Wi-Fi AP capabilities using iw, visible Bluetooth controllers, system bus socket and apparent I²C node access. Never claim authentication, connectivity, or receiver readiness from these observations.
+- No radio reconfiguration, I²C transaction, privileged mode, receiver installation or real iPhone pairing. CI tests diagnostic parsing, cache, access isolation and dashboard display.
+
 ## 4.72.25-beta.32-carplay.1 — CarPlay UI laboratory (experimental branch only)
 
 - Optional CarPlay app with original icon in Prism Applications, movable to Home through the existing composition editor; target screen isolation.

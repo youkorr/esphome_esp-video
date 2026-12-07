@@ -53,6 +53,7 @@ on:
       - "tools/checkpanelinput.py"
       - "tools/checkairplay_lab.py"
       - "tools/checkreceiver_settings.py"
+      - "tools/checkcarplay_probe.py"
       - "experiments/airplay/test_enrollment.py"
       - "tools/PortallDisplay.ps1"
   workflow_dispatch:
@@ -87,6 +88,7 @@ jobs:
       - run: python tools/checksecondarydisplay.py
       - run: pip install HAP-python==5.2.0
       - run: python tools/checkreceiver_settings.py
+      - run: python tools/checkcarplay_probe.py
       - run: python tools/checkairplay_lab.py
       - run: python experiments/airplay/test_enrollment.py
       - run: python tools/checkwindowsdiscovery.py
@@ -217,7 +219,7 @@ jobs:
           set -eu
           image="$IMAGE:$VERSION"
           docker pull "$image"
-          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py portall/portall_display.py portall/portall_audio.py portall/secondary_display.py portall/receiver_settings.py portall/native_airplay.py; do
+          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py portall/portall_display.py portall/portall_audio.py portall/secondary_display.py portall/receiver_settings.py portall/carplay_probe.py portall/native_airplay.py; do
             expected=$(sha256sum "$source" | cut -d ' ' -f 1)
             actual=$(docker run --rm --entrypoint sha256sum "$image" "/app/$(basename "$source")" | cut -d ' ' -f 1)
             if [ "$expected" != "$actual" ]; then

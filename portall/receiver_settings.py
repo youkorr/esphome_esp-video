@@ -15,6 +15,7 @@ import re
 PATH = "/receiver-settings.json"
 CARPLAY_PATH = "/carplay"
 CARPLAY_STATE = CARPLAY_PATH + "/state"
+CARPLAY_DIAGNOSTICS = CARPLAY_PATH + "/diagnostics"
 
 def carplay_options(value):
     """Provision UI only; never start a radio or claim an Apple receiver."""
@@ -38,11 +39,12 @@ h1{font-size:clamp(28px,5vw,56px);margin:18px 0}
 p{max-width:680px;margin:12px auto;color:#c2d0df}
 a{position:absolute;top:16px;left:16px;padding:12px;background:#253549;color:white;text-decoration:none;border-radius:12px}
 svg{margin:auto;width:min(22vw,140px)}
-small{color:#8ed6ad;font-size:16px}
+small{color:#8ed6ad;font-size:16px}dl{display:grid;grid-template-columns:1fr auto;gap:6px 16px;text-align:left;margin:12px auto;width:min(620px,90vw);font-size:clamp(13px,2vw,18px)}dd{margin:0;text-align:right}dt{color:#c2d0df}
 </style><main><a href="/">Accueil</a>
 <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#146c48"/><rect x="10" y="13" width="44" height="38" rx="8" fill="white"/><path d="M30 43l9-21 9 21-9-5z" fill="#146c48"/></svg>
 <h1>CarPlay</h1><small id="lab">LABORATOIRE</small><p id="status">Récepteur sans fil indisponible.</p>
 <p id="detail">L'interface Portall est prête. L'authentification Apple et la connexion iPhone ne sont pas encore implémentées.</p>
+<dl id="diagnostics" hidden></dl><small id="probe-note"></small>
 </main><script>
 const fr=(navigator.language||'').toLowerCase().startsWith('fr');
 const status=document.getElementById('status'),detail=document.getElementById('detail');
@@ -59,7 +61,29 @@ async function sync(){
  }catch(_){status.textContent=fr?'CarPlay indisponible.':'CarPlay unavailable.';}
  finally{busy=false;}
 }
-sync();setInterval(sync,1000);
+async function diagnostics(){
+ const box=document.getElementById('diagnostics'),note=document.getElementById('probe-note');
+ try{
+  const r=await fetch('/carplay/diagnostics',{cache:'no-store'});if(!r.ok)throw Error();
+  const d=await r.json();
+  const ap=fr?{supported:'Détecté',not_reported:'Non signalé',unknown:'Inconnu'}:{supported:'Detected',not_reported:'Not reported',unknown:'Unknown'};
+  const rows=[
+   [fr?'Interfaces Wi-Fi visibles':'Visible Wi-Fi interfaces',d.wifi_phys],
+   [fr?'Contrôleurs Bluetooth visibles':'Visible Bluetooth controllers',d.bluetooth_controllers],
+   [fr?'Mode point d’accès Wi-Fi':'Wi-Fi AP mode',ap[d.wifi_ap_mode]||ap.unknown],
+   [fr?'Socket D-Bus système':'System D-Bus socket',d.system_bus_socket?(fr?'Visible':'Visible'):(fr?'Non visible':'Not visible')],
+   [fr?'Périphériques I²C accessibles (droits apparents)':'I²C nodes (apparent access)',d.i2c_nodes_rw],
+   [fr?'Authentification Apple MFi':'Apple MFi authentication',fr?'Non vérifiée':'Unverified'],
+   [fr?'Récepteur natif':'Native receiver',fr?'Non installé':'Not installed']
+  ];
+  box.replaceChildren(...rows.flatMap(([label,value])=>{
+   const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=String(value);return [dt,dd];
+  }));
+  box.hidden=false;
+  note.textContent=fr?'Diagnostic en lecture seule. La visibilité ne garantit pas les droits ni la compatibilité MFi.':'Read-only diagnostic. Visibility does not prove access or MFi compatibility.';
+ }catch(_){box.hidden=true;note.textContent=fr?'Diagnostic indisponible.':'Diagnostic unavailable.';}
+}
+sync();setInterval(sync,1000);diagnostics();setInterval(diagnostics,30000);
 </script></html>"""
 
 

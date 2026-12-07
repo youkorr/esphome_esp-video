@@ -3166,6 +3166,10 @@ def start(links, title="", subtitle="", theme="dark",
     receivers = receiver_settings.Settings(
         secondary_display, appearance_file + ".receivers.json" if appearance_file else None,
         airplay=airplay_receiver, carplay=carplay)
+    carplay_probe = None
+    if carplay is not None:
+        from carplay_probe import Probe
+        carplay_probe = Probe()
     security_cameras = prism_ui.cameras(security_cameras)
     camera_ids = {camera["entity"] for camera in security_cameras}
     # Allow a short overlap while switching: old Chromium image is cancelled.
@@ -3826,6 +3830,11 @@ def start(links, title="", subtitle="", theme="dark",
                 return
             if self.path==receiver_settings.CARPLAY_STATE:
                 self._reply(json.dumps(state).encode(),"application/json")
+            elif self.path==receiver_settings.CARPLAY_DIAGNOSTICS:
+                if carplay_probe is None:
+                    self.send_error(404)
+                    return
+                self._reply(json.dumps(carplay_probe.snapshot()).encode(),"application/json")
             elif self.path==receiver_settings.CARPLAY_PATH:
                 self._reply(receiver_settings.CARPLAY_PAGE.encode(),"text/html; charset=utf-8",
                     {"Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -3834,7 +3843,7 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(404)
 
         def do_GET(self):
-            if self.path.split("?")[0] in (receiver_settings.CARPLAY_PATH,receiver_settings.CARPLAY_STATE):
+            if self.path.split("?")[0] in (receiver_settings.CARPLAY_PATH,receiver_settings.CARPLAY_STATE,receiver_settings.CARPLAY_DIAGNOSTICS):
                 self._carplay()
                 return
             if self.path.startswith("/airplay-native"):

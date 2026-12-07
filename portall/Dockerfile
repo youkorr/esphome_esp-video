@@ -227,7 +227,7 @@ RUN (if /opt/google/chrome/chrome --version >/dev/null 2>&1 \
 # UxPlay is a separate executable. Include corresponding upstream source
 # and build instructions (this Dockerfile) with the binary image.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    iproute2 xvfb xauth x11-utils openbox ffmpeg \
+    iproute2 iw xvfb xauth x11-utils openbox ffmpeg \
     libssl3t64 libplist-2.0-4 libdbus-1-3 libx11-6 \
     gstreamer1.0-x gstreamer1.0-pulseaudio gstreamer1.0-plugins-good \
     gstreamer1.0-plugins-bad gstreamer1.0-libav glib-networking gstreamer1.0-tools \
@@ -239,7 +239,7 @@ COPY Dockerfile /usr/share/doc/uxplay/portall-build.Dockerfile
 RUN uxplay -v && ! ldd /usr/local/bin/uxplay | grep -E 'libdns_sd|libavahi-client'
 RUN gst-inspect-1.0 playbin3 >/dev/null && gst-inspect-1.0 hlsdemux2 >/dev/null \
     && gst-inspect-1.0 souphttpsrc >/dev/null && gst-inspect-1.0 pulsesink >/dev/null
-ARG BUNDLE=4.72.25-beta.32-carplay.1
+ARG BUNDLE=4.72.25-beta.32-carplay.2
 RUN echo "${BUNDLE}" > /app/BUNDLE
 
 # Fetched rather than copied: the add-on builds with its own folder as the
@@ -262,6 +262,7 @@ COPY kiosk.py /app/kiosk.py
 COPY launcher.py /app/launcher.py
 COPY secondary_display.py /app/secondary_display.py
 COPY receiver_settings.py /app/receiver_settings.py
+COPY carplay_probe.py /app/carplay_probe.py
 COPY airplay_lab/ /app/airplay_lab/
 COPY native_airplay.py /app/native_airplay.py
 ADD https://raw.githubusercontent.com/youkorr/esphome_esp-video/${BRANCH}/experiments/airplay/native_reference/reference.py /app/native_airplay_worker.py

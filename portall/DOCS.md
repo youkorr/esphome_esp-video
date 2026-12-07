@@ -3385,3 +3385,6 @@ carplay:
 ```
 
 Disabled by default. Provisioning adds CarPlay to Applications of the selected launcher only; Prism can place it on Home. Settings > Receivers controls the experimental UI until restart (provisioned UI is on at startup). The page is explicit that wireless iPhone connection and Apple authentication are not implemented. No pairing, radio activity, simulated connected state, or actual CarPlay video is offered by the add-on. The independent simulator remains in experiments/carplay. No iPad CarPlay support is claimed.
+
+
+CarPlay.2 adds a read-only prerequisite report on the CarPlay page, with visible Wi-Fi PHYs, Bluetooth controllers, AP capability from iw, system D-Bus socket visibility, and apparent read/write access to I²C device nodes. These observations are from the add-on environment and are not proof of actual controller access or MFi support. No pairing or access point is started, no I²C bus is scanned, and no new container privileges are requested. For the native path see https://developer.apple.com/videos/play/wwdc2017/717/ and https://github.com/f-io/LIVI ; an appropriate Apple authentication provider remains necessary. The receiver is still not implemented.

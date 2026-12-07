@@ -102,12 +102,17 @@ def main():
             car_state=read(base+receiver_settings.CARPLAY_STATE)
             assert car_state["available"] and car_state["enabled"]
             assert not car_state["backend_ready"] and not car_state["connected"]
+            probe=read(base+receiver_settings.CARPLAY_DIAGNOSTICS)
+            assert probe["mfi"]=="unverified" and probe["backend"]=="not_installed"
+            expect_http(other.rstrip("/")+receiver_settings.CARPLAY_DIAGNOSTICS,404)
             expect_http(other.rstrip("/")+receiver_settings.CARPLAY_PATH,404)
             expect_http(other.rstrip("/")+receiver_settings.PATH,400,b'{"carplay":true}',other.rstrip("/"))
             page.goto(car)
             assert page.locator('a[href="/carplay"]').count()==1
             page.goto(base+receiver_settings.CARPLAY_PATH)
             page.wait_for_function("document.querySelector('#status').textContent.includes('indisponible')")
+            page.locator("#diagnostics").wait_for(state="visible")
+            assert "MFi" in page.locator("#diagnostics").inner_text()
             expect_http(base+receiver_settings.PATH,403,b'{"carplay":false}',"http://evil.test")
             page.goto(car)
             page.locator("#appearance-open").tap()
