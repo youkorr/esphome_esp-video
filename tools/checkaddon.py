@@ -367,13 +367,22 @@ def check_reaches_sender(folder):
             # or writing private keys; the browser CI tests the real listener.
             config = {"links": [{"name": "Test", "url": "https://example.test/"}],
                       "airplay_lab": lab}
-            with patch.object(run.launcher.airplay_lab, "Receiver") as receiver, \
+            import native_airplay
+            from portall_audio import sink_name
+            selected = {**panel, "host": "192.168.1.15"}
+            with patch.dict(run._SCREENS, {"probe": selected}, clear=True), \
+                    patch.object(native_airplay, "Receiver") as receiver, \
                     patch.object(run.launcher, "start", return_value="http://127.0.0.1:8124/") as start:
                 run.start_launcher(config, screens=("probe",))
-                if receiver.call_count != 1 or receiver.call_args.args[0] != expected:
-                    faults.append("airplay_lab config did not reach receiver")
+                if receiver.call_count != 1 or receiver.call_args.args != (
+                        expected, selected["host"], sink_name(selected["host"])):
+                    faults.append("airplay_lab config or selected audio sink did not reach native receiver")
                 if start.call_args.kwargs.get("airplay_receiver") is not receiver.return_value:
                     faults.append("airplay_lab receiver did not reach launcher")
+                if not selected.get("_native_airplay"):
+                    faults.append("selected panel did not receive native navigation marker")
+                if "--native-airplay-home" not in run.command_for({**selected, "url": "http://127.0.0.1:8124/"}):
+                    faults.append("selected panel did not receive native navigation URL")
                 receiver.reset_mock()
                 run.start_launcher(config, screens=("other",))
                 run.start_launcher(config, screens=("probe", "other"))
