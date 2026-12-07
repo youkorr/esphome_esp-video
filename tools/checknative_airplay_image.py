@@ -10,7 +10,7 @@ import re
 import socket
 # Use the same native pre-pairing checks in the actual distributed image.
 sys.path.insert(0,"/airplay-ci")
-from verify_pairing_prompt import verify_authentication
+from verify_pairing_prompt import verify_authentication,verify_hls
 
 def state():
     with urllib.request.urlopen("http://127.0.0.1:7262/state",timeout=1) as r:
@@ -31,6 +31,7 @@ try:
         time.sleep(.25)
     else:raise AssertionError("embedded worker did not register")
     verify_authentication()
+    verify_hls()
     for _ in range(25):
         time.sleep(1)
         assert worker.poll() is None,"embedded worker stopped after authenticated SETUP"

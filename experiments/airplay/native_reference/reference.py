@@ -24,7 +24,8 @@ PIN_TTL = 120
 # client identifiers or keys. Keep a last-stage breadcrumb for native crashes.
 RTSP_STAGE = re.compile(r"Handling request (GET|POST|OPTIONS|SETUP|RECORD|FLUSH|TEARDOWN|GET_PARAMETER|SET_PARAMETER) with URL (\S+)")
 STAGE_PATHS = {"/info","/pair-pin-start","/pair-setup-pin","/pair-setup",
-               "/pair-verify","/fp-setup","/feedback","/audioMode","/server-info"}
+               "/pair-verify","/fp-setup","/feedback","/audioMode","/server-info",
+               "/reverse","/play","/stop","/action","/playback-info","/scrub","/rate"}
 NAME_PATTERN = re.compile(r"[A-Za-z0-9 _-]{1,48}")
 # Pinned UxPlay 1.74 emits a dedicated native PIN event after the art.
 # Consume its private stdout; never print the event or persist the code.
@@ -112,7 +113,23 @@ class State:
                 self.pin=""
                 self.negotiating_until=self.clock()+25
                 print("Native AirPlay: client authenticated; waiting for media",flush=True)
-            if "raop_rtp_mirror starting mirroring" in line or "Mirroring initialized successfully" in line:
+            if "Portall HLS session authorized" in line:
+                self.negotiating_until=self.clock()+25
+                print("Native AirPlay: YouTube session authorized",flush=True)
+            if "on_video_play: location =" in line:
+                self.pin=""
+                self.active=True
+                self.media="hls"
+                self.frame_reported=False
+                print("Native AirPlay: direct HLS playback requested",flush=True)
+            elif "on_video_stop" in line or "hls video has sent EOS" in line or "video_reset: type = HLS_Shutdown" in line:
+                if self.media=="hls":
+                    self.active=False
+                    self.media=""
+                    self.frame=None
+                    self.negotiating_until=self.clock()+5
+                    print("Native AirPlay: direct HLS playback ended",flush=True)
+            elif "raop_rtp_mirror starting mirroring" in line or "Mirroring initialized successfully" in line:
                 self.pin=""
                 if self.media!="video":
                     print("Native AirPlay: mirroring stream requested",flush=True)
@@ -125,7 +142,7 @@ class State:
                     self.media="audio"
                     print("Native AirPlay: audio stream requested",flush=True)
                 self.active=True
-            if ("Open connections: 0" in line or "lost connection with client" in line):
+            if ("Open connections: 0" in line or "lost connection with client" in line) and self.media!="hls":
                 # The sender can close the initial RTSP connection while
                 # its password dialog is open, then reconnect for pair-setup.
                 # A pending code is not a media session. Keep it until expiry,
@@ -151,7 +168,7 @@ class State:
             return {"name":self.name,"pin":self.pin,"active":self.active,"registered":self.registered,
                     "session":bool(self.pin or self.active or self.clock()<self.negotiating_until),
                     "media":self.media,
-                    "frame_ready":bool(self.active and self.media=="video" and self.frame
+                    "frame_ready":bool(self.active and self.media in ("video","hls") and self.frame
                                        and self.clock()-self.last_frame<3)}
 
     def push(self,frame):
@@ -159,7 +176,7 @@ class State:
             self.frame=frame
             self.seq+=1
             self.last_frame=self.clock()
-            if self.active and self.media=="video" and not self.frame_reported:
+            if self.active and self.media in ("video","hls") and not self.frame_reported:
                 self.frame_reported=True
                 print("Native AirPlay: local JPEG capture available",flush=True)
 
@@ -221,7 +238,7 @@ def local_server(state):
                 body,mime=json.dumps(state.snapshot()).encode(),"application/json"
             elif self.path=="/frame":
                 with state.lock:
-                    body=(state.frame if state.active and state.media=="video" and not state.pin
+                    body=(state.frame if state.active and state.media in ("video","hls") and not state.pin
                           and state.clock()-state.last_frame<3 else None)
                 if body is None:
                     self.send_error(404)
@@ -384,7 +401,7 @@ def run():
             env["PULSE_SINK"]="reference_audio"
             wait_ready(lambda:subprocess.run(["pactl","info"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0)
         server=local_server(state)
-        ux=subprocess.Popen(["stdbuf","-oL","-eL","uxplay","-n",name,"-nh","-pw","-p",str(AIRPLAY_PORT),
+        ux=subprocess.Popen(["stdbuf","-oL","-eL","uxplay","-n",name,"-nh","-pw","-hls","3","-p",str(AIRPLAY_PORT),
                              "-s",f"{WIDTH}x{HEIGHT}@30","-fps","30","-vs","ximagesink","-fs",
                              "-as","pulsesink","-nofreeze","-d","1"],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                             text=True,errors="replace")

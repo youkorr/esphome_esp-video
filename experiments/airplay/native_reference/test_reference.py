@@ -69,6 +69,22 @@ class Tests(unittest.TestCase):
         state.line("Client authentication success")
         now[0]=40
         self.assertFalse(state.snapshot()["session"])
+    def test_hls_lifecycle_privacy(self):
+        import contextlib
+        state=State("Reference")
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            state.line("Portall HLS session authorized")
+            state.line("********************on_video_play: location = https://private.test/secret*** start position 0")
+            state.push(b"jpeg")
+            self.assertEqual(state.snapshot()["media"],"hls")
+            self.assertTrue(state.snapshot()["frame_ready"])
+            state.line("Open connections: 0")
+            self.assertTrue(state.snapshot()["active"])
+            state.line("**************************on_video_stop")
+            self.assertFalse(state.snapshot()["active"])
+        self.assertNotIn("private.test",output.getvalue())
+        self.assertNotIn("secret",output.getvalue())
     def test_jpeg_parser(self):
         a=b"\xff\xd8one\xff\xd9"
         b=b"\xff\xd8two\xff\xd9"

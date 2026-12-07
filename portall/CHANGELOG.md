@@ -1,3 +1,9 @@
+## 4.72.25-beta.28 — experimental direct YouTube AirPlay HLS
+
+- Enable HLS playbin3, route audio to the selected PulseAudio sink, relay direct video using the existing fullscreen JPEG viewer. Detect HLS start/stop separately; never expose stream URLs in logs.
+- Require PIN-authenticated HTTP control (or same-peer handoff from a still-open authenticated mirror), scope permission to peer + session ID, restrict playlist serving to loopback GET and direct URLs to HTTPS YouTube/Googlevideo. Authentication is legacy Digest on trusted LAN; authenticated playlists are still trusted content, not a sandbox.
+- CI checks plugins, native HLS auth/reconnect and rejection, plus existing mirror/PIN tests. Real YouTube playback on iPhone still requires hardware validation.
+
 ## 4.72.25-beta.27 — keep authenticated AirPlay viewer alive
 
 - Retain the authenticated negotiation phase for up to 25 seconds; distinguish audio-only from mirroring, log capture readiness and navigation. Do not interpret video transition packets as a disconnected session. Read available FFmpeg JPEG bytes without waiting for a full 64 KiB buffer.

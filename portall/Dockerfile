@@ -5,6 +5,8 @@
 # Separate upstream executable, kept under its own GPLv3 license.
 FROM python:3.12-slim AS airplay-build
 ARG UXPLAY_COMMIT=dcbeb072d537521037d9a3f99e9ce00cf0a93b71
+ARG BRANCH=main
+ADD https://raw.githubusercontent.com/youkorr/esphome_esp-video/${BRANCH}/experiments/airplay/native_reference/portall_hls_patch.py /tmp/portall_hls_patch.py
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     git ca-certificates cmake build-essential pkg-config libssl-dev libplist-dev \
     libdbus-1-dev libx11-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
@@ -13,9 +15,10 @@ RUN git init /src && git -C /src remote add origin https://github.com/FDH2/UxPla
     && git -C /src fetch --depth=1 origin "$UXPLAY_COMMIT" \
     && git -C /src checkout --detach FETCH_HEAD \
     && test "$(git -C /src rev-parse HEAD)" = "$UXPLAY_COMMIT" \
+    && python /tmp/portall_hls_patch.py /src \
     && cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DNO_MARCH_NATIVE=ON -DUSE_DNS_SD=OFF -DUSE_MDNS=ON \
     && cmake --build /build --parallel 2 \
-    && git -C /src archive --format=tar.gz --prefix=UxPlay/ HEAD >/uxplay-source.tar.gz
+    && tar --exclude=.git -czf /uxplay-source.tar.gz -C /src .
 
 FROM python:3.12-slim
 
@@ -227,13 +230,16 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     iproute2 xvfb xauth x11-utils openbox ffmpeg \
     libssl3t64 libplist-2.0-4 libdbus-1-3 libx11-6 \
     gstreamer1.0-x gstreamer1.0-pulseaudio gstreamer1.0-plugins-good \
-    gstreamer1.0-plugins-bad gstreamer1.0-libav \
+    gstreamer1.0-plugins-bad gstreamer1.0-libav glib-networking gstreamer1.0-tools \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=airplay-build /build/uxplay /usr/local/bin/uxplay
 COPY --from=airplay-build /uxplay-source.tar.gz /usr/share/doc/uxplay/source.tar.gz
+COPY --from=airplay-build /tmp/portall_hls_patch.py /usr/share/doc/uxplay/portall_hls_patch.py
 COPY Dockerfile /usr/share/doc/uxplay/portall-build.Dockerfile
 RUN uxplay -v && ! ldd /usr/local/bin/uxplay | grep -E 'libdns_sd|libavahi-client'
-ARG BUNDLE=4.72.25-beta.27
+RUN gst-inspect-1.0 playbin3 >/dev/null && gst-inspect-1.0 hlsdemux2 >/dev/null \
+    && gst-inspect-1.0 souphttpsrc >/dev/null && gst-inspect-1.0 pulsesink >/dev/null
+ARG BUNDLE=4.72.25-beta.28
 RUN echo "${BUNDLE}" > /app/BUNDLE
 
 # Fetched rather than copied: the add-on builds with its own folder as the

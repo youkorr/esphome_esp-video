@@ -107,7 +107,7 @@ class Receiver:
             return {"enabled":True,"registered":bool(data["registered"]),
                     "pin":str(data["pin"])[:1024],"active":bool(data["active"]),
                     "session":bool(data.get("session")),
-                    "media":data.get("media") if data.get("media") in ("video","audio") else "",
+                    "media":data.get("media") if data.get("media") in ("video","audio","hls") else "",
                     "frame_ready":bool(data.get("frame_ready"))}
         except (OSError,ValueError,TypeError,KeyError):
             return {"enabled":True,"registered":False,"pin":"","active":False}
@@ -163,7 +163,7 @@ async function state(){
   const visible=active&&!!frame.getAttribute('src');
   wait.hidden=visible;frame.hidden=!visible;
   if(!active){const old=frame.src;frame.removeAttribute('src');if(old.startsWith('blob:'))URL.revokeObjectURL(old);}
-  status.textContent=s.pin?'Saisissez ces quatre chiffres comme mot de passe AirPlay sur votre iPhone.':s.media==='audio'?'Audio AirPlay · aucune vidéo reçue':s.session?'Connexion établie · en attente de la vidéo…':s.registered?'En attente de connexion':'Démarrage AirPlay…';
+  status.textContent=s.pin?'Saisissez ces quatre chiffres comme mot de passe AirPlay sur votre iPhone.':s.media==='audio'?'Audio AirPlay · aucune vidéo reçue':s.media==='hls'?'YouTube · chargement de la vidéo…':s.session?'Connexion établie · en attente de la vidéo…':s.registered?'En attente de connexion':'Démarrage AirPlay…';
  }catch(_){active=false;wait.hidden=false;frame.hidden=true;frame.removeAttribute('src');pin.textContent='';status.textContent='AirPlay indisponible';}
  finally{busy=false;}
 }
@@ -218,6 +218,7 @@ PROMPT="""<style>
    code.textContent=hasPin?s.pin:'';
    hint.textContent=hasPin?(fr?'Saisissez ce code comme mot de passe AirPlay sur votre iPhone.':'Enter this code on your iPhone.'):
       s.media==='audio'?(fr?'Audio AirPlay · aucune vidéo reçue':'AirPlay audio · no video received'):
+      s.media==='hls'?(fr?'YouTube · chargement de la vidéo…':'YouTube · loading video…'):
       (fr?'Connexion établie · en attente de la vidéo…':'Connected · waiting for video…');
    if(!dialog.open)dialog.showModal();
   }catch(_){hide();}finally{busy=false;}

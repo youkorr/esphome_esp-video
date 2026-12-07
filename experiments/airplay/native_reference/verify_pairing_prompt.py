@@ -15,8 +15,15 @@ def status():
     with urllib.request.urlopen("http://127.0.0.1:7262/state",timeout=2) as r:
         return json.load(r)
 
-def exchange(conn,method,path,cseq,body=b"",content_type=None,auth=None,expected=200):
-    request=f"{method} {path} RTSP/1.0\r\nCSeq: {cseq}\r\nUser-Agent: Portall-CI\r\nContent-Length: {len(body)}\r\n"
+def exchange(conn,method,path,cseq,body=b"",content_type=None,auth=None,expected=200,session=None,http=False):
+    protocol="HTTP/1.1" if http else "RTSP/1.0"
+    request=f"{method} {path} {protocol}\r\nUser-Agent: Portall-CI\r\nContent-Length: {len(body)}\r\n"
+    if http:
+        request+="Host: 127.0.0.1:35001\r\n"
+        if session:
+            request+=f"X-Apple-Session-ID: {session}\r\n"
+    else:
+        request+=f"CSeq: {cseq}\r\n"
     if content_type:
         request+=f"Content-Type: {content_type}\r\n"
     if auth:
@@ -25,7 +32,7 @@ def exchange(conn,method,path,cseq,body=b"",content_type=None,auth=None,expected
     stream=conn.makefile("rb")
     try:
         first=stream.readline(4096)
-        if not first.startswith(f"RTSP/1.0 {expected} ".encode()):
+        if not first.startswith(f"{protocol} {expected} ".encode()):
             raise RuntimeError(f"native RTSP {method} {path}: expected {expected}")
         headers={}
         while True:
@@ -55,11 +62,11 @@ def challenge(conn,cseq,auth=None):
         raise RuntimeError("missing native Digest challenge")
     return match.group(1)
 
-def digest(pin,nonce):
+def digest(pin,nonce,method="SETUP",path="/stream"):
     def md5(s):
         return hashlib.md5(s.encode(),usedforsecurity=False).hexdigest()
-    result=md5(md5("ci:raop:"+pin)+":"+nonce+":"+md5("SETUP:/stream"))
-    return f'Digest username="ci", realm="raop", nonce="{nonce}", uri="/stream", response="{result}"'
+    result=md5(md5("ci:raop:"+pin)+":"+nonce+":"+md5(method+":"+path))
+    return f'Digest username="ci", realm="raop", nonce="{nonce}", uri="{path}", response="{result}"'
 
 def wait_pin():
     deadline=time.monotonic()+5
@@ -103,5 +110,28 @@ def verify_authentication():
         assert not status().get("pin"),"PIN not cleared after authentication"
     print("Native SETUP: random PIN, wrong password rejected, correct password authenticated, invalid media safely rejected (secrets redacted)")
 
+def verify_hls():
+    import uuid
+    session=str(uuid.uuid4())
+    path="/server-info"
+    with socket.create_connection(("127.0.0.1",35001),timeout=5) as conn:
+        conn.settimeout(5)
+        exchange(conn,"POST","/play",None,session=session,http=True,expected=401)
+        _,headers=exchange(conn,"GET",path,None,session=session,http=True,expected=401)
+        nonce=re.search(r'nonce="([0-9a-fA-F]{32})"',headers[b"www-authenticate"].decode()).group(1)
+        pin=wait_pin()
+        body,_=exchange(conn,"GET",path,None,session=session,http=True,auth=digest(pin,nonce,"GET",path))
+        assert plistlib.loads(body).get("features"),"HLS server info missing"
+    with socket.create_connection(("127.0.0.1",35001),timeout=5) as conn:
+        conn.settimeout(5)
+        body,_=exchange(conn,"GET",path,None,session=session,http=True)
+        assert plistlib.loads(body).get("features")
+        exchange(conn,"POST","/play",None,session=str(uuid.uuid4()),http=True,expected=403)
+    with socket.create_connection(("127.0.0.1",35001),timeout=5) as conn:
+        conn.settimeout(5)
+        exchange(conn,"POST","/play",None,http=True,expected=403)
+    print("Native HLS control: unauthenticated play rejected, correct PIN accepted, same-session reconnect authorized, other session rejected")
+
 if __name__=="__main__":
     verify_authentication()
+    verify_hls()

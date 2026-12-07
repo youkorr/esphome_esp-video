@@ -169,6 +169,7 @@ own license. See LICENSES/Apache-2.0.txt for the full Apache License 2.0 text.
 11. UxPlay (separate executable, experimental native AirPlay)
    Source: https://github.com/FDH2/UxPlay/tree/dcbeb072d537521037d9a3f99e9ce00cf0a93b71
    License: GPLv3; copyright and third-party notices in the upstream source.
-   Built unmodified as its own executable. No linking with Portall MIT code.
-   The add-on image carries the upstream source archive and build Dockerfile
+   Built as its own executable with the Portall HLS access-control patch.
+   No linking with Portall MIT code. The add-on image carries the modified
+   corresponding source archive, patch script and build Dockerfile
    in /usr/share/doc/uxplay/. Portall's Python adapter remains MIT.
