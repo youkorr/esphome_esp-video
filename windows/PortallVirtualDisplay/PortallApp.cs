@@ -9,31 +9,9 @@ using System.Globalization;
 using System.Windows.Forms;
 using System.Threading;
 
-// Input stays in the normal, unelevated GUI process. Windows itself promotes
-// native touch to mouse input for applications without touch support.
+// Opt-in touchscreen-to-mouse translation in the normal unelevated GUI.
+// This is the single input mode validated on the physical Portall panel.
 internal sealed class DesktopTouch : IDisposable {
-    [StructLayout(LayoutKind.Sequential)] struct P { public int X,Y; }
-    [StructLayout(LayoutKind.Sequential)] struct R { public int Left,Top,Right,Bottom; }
-    [StructLayout(LayoutKind.Sequential)] struct PointerInfo {
-        public uint Type,Id,Frame,Flags;
-        public IntPtr Source,Window;
-        public P Pixel,Himetric,PixelRaw,HimetricRaw;
-        public uint Time,History;
-        public int InputData;
-        public uint KeyStates;
-        public ulong PerformanceCount;
-        public uint ButtonChange;
-    }
-    [StructLayout(LayoutKind.Sequential)] struct TouchInfo {
-        public PointerInfo Pointer;
-        public uint Flags,Mask;
-        public R Contact,ContactRaw;
-        public uint Orientation,Pressure;
-    }
-    [DllImport("user32.dll",SetLastError=true)]
-    [return:MarshalAs(UnmanagedType.Bool)] static extern bool InitializeTouchInjection(uint count,uint feedback);
-    [DllImport("user32.dll",SetLastError=true)]
-    [return:MarshalAs(UnmanagedType.Bool)] static extern bool InjectTouchInput(uint count,ref TouchInfo contact);
     [StructLayout(LayoutKind.Sequential)] struct MouseInfo {
         public int X,Y; public uint Data,Flags,Time; public UIntPtr Extra;
     }
@@ -45,19 +23,13 @@ internal sealed class DesktopTouch : IDisposable {
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     const uint MouseMove=1,LeftDown=2,LeftUp=4,Wheel=0x800,HWheel=0x1000,Absolute=0x8000,VirtualDesk=0x4000;
-    const uint Down=0x10000,Update=0x20000,Up=0x40000,InRange=2,InContact=4,Canceled=0x8000;
-    static bool initialized;
     readonly Rectangle target;
     readonly Action<string> log;
-    readonly System.Windows.Forms.Timer release=new System.Windows.Forms.Timer{Interval=180};
-    bool down,failed,mouseReported,targetReported;
+    bool mouseReported,targetReported;
     string mouseGesture;
     double wheelX,wheelY;
-    string gesture;
-    Point last;
-    double x,y;
     internal DesktopTouch(Rectangle expected,Action<string> logger) {
-        target=expected;log=logger;release.Tick+=(s,e)=>End(false);
+        target=expected;log=logger;
     }
     internal static bool Map(Rectangle bounds,double x,double y,out Point p) {
         p=Point.Empty;
@@ -76,7 +48,7 @@ internal sealed class DesktopTouch : IDisposable {
     internal static bool SelfTest(){
         Point p;var b=new Rectangle(-1280,0,1280,800);
         var desktop=new Rectangle(-1280,0,3200,1080);
-        return (IntPtr.Size!=8||(Marshal.SizeOf(typeof(TouchInfo))==144&&Marshal.SizeOf(typeof(MouseInput))==40))&&
+        return (IntPtr.Size!=8||Marshal.SizeOf(typeof(MouseInput))==40)&&
             AbsolutePoint(desktop,new Point(-1280,0),out p)&&p.X>=0&&p.X<32&&
             AbsolutePoint(desktop,new Point(-1,799),out p)&&p.X<26215&&p.X>26180&&
             !AbsolutePoint(desktop,new Point(-1281,0),out p)&&
@@ -90,78 +62,7 @@ internal sealed class DesktopTouch : IDisposable {
         if(!targetReported&&log!=null)log("Tactile Windows : moniteur Portall absent ou geometrie modifiee. Reconnectez le flux.");
         targetReported=true;return false;
     }
-    void Error(int error){
-        if(!failed&&log!=null)log("Tactile Windows : injection interrompue ("+error+"). Reconnectez Portall pour reessayer.");
-        failed=true;
-    }
-    bool Frame(uint flags,Point point){
-        // Recheck the independent PTL0001 display, not a cached ordinal or
-        // the primary screen, before every contact frame.
-        if(!TargetLive()||!target.Contains(point))return false;
-        if(!initialized){
-            if(!InitializeTouchInjection(1,3)){Error(Marshal.GetLastWin32Error());return false;}
-            initialized=true;
-        }
-        var touch=new TouchInfo{
-            Pointer=new PointerInfo{Type=2,Id=1,Flags=flags,Pixel=new P{X=point.X,Y=point.Y}},
-            Mask=7,Contact=new R{Left=point.X,Top=point.Y,Right=point.X+1,Bottom=point.Y+1},
-            Orientation=90,Pressure=512
-        };
-        for(int i=0;i<3;i++){
-            if(!TargetLive())return false;
-            if(InjectTouchInput(1,ref touch))return true;
-            int error=Marshal.GetLastWin32Error();
-            if(error==21&&i<2){Thread.Sleep(1);continue;}
-            Error(error);return false;
-        }
-        return false;
-    }
-    void End(bool cancel){
-        release.Stop();
-        if(down){
-            down=false;
-            // Windows cancels existing contacts on display topology changes.
-            // Never send an UP to coordinates that now belong to another screen.
-            if(TargetLive()&&!Frame(Up|(cancel?Canceled:0),last))Frame(Up|Canceled,last);
-        }
-        gesture=null;
-    }
-    internal void Cancel(){End(true);mouseGesture=null;wheelX=wheelY=0;}
-    internal void Handle(string line){
-        if(failed||!CheckTarget()){Cancel();return;}
-        string[] f=line.Split(' ');
-        Point p;var inv=CultureInfo.InvariantCulture;
-        if(f[0]=="tap"&&f.Length==3){
-            Cancel();
-            if(!Map(target,double.Parse(f[1],inv),double.Parse(f[2],inv),out p))return;
-            if(Frame(Down|InRange|InContact,p)){
-                down=true;last=p;Thread.Sleep(8);
-                Frame(Update|InRange|InContact,p);Thread.Sleep(8);End(false);
-            }
-            return;
-        }
-        if(f[0]!="move"||f.Length!=6)return;
-        if(gesture!=f[1]){
-            End(false);gesture=f[1];
-            x=double.Parse(f[2],inv);y=double.Parse(f[3],inv);
-            if(!Map(target,x,y,out last)){gesture=null;return;}
-        }
-        x=Math.Max(0,Math.Min(1,x+double.Parse(f[4],inv)));
-        y=Math.Max(0,Math.Min(1,y+double.Parse(f[5],inv)));
-        if(!Map(target,x,y,out p))return;
-        if(!down){
-            // The browser reports wheel-derived movement, not raw contacts.
-            // Start a synthetic single-finger swipe only after real movement.
-            if(Math.Abs(p.X-last.X)+Math.Abs(p.Y-last.Y)<6){release.Stop();release.Start();return;}
-            if(!Frame(Down|InRange|InContact,last)){Cancel();return;}
-            down=true;Thread.Sleep(8);
-        }
-        if(p!=last){
-            if(!Frame(Update|InRange|InContact,p)){Cancel();return;}
-            last=p;
-        }
-        release.Stop();release.Start();
-    }
+    internal void Cancel(){mouseGesture=null;wheelX=wheelY=0;}
     MouseInput Mouse(Point absolute,uint flags,int data){
         return new MouseInput{Type=0,Mouse=new MouseInfo{X=absolute.X,Y=absolute.Y,Flags=flags,Data=unchecked((uint)data)}};
     }
@@ -201,14 +102,14 @@ internal sealed class DesktopTouch : IDisposable {
             if(dx!=0){SendMouse(p,HWheel,dx);wheelX-=dx;}
         }
     }
-    public void Dispose(){Cancel();release.Dispose();}
+    public void Dispose(){Cancel();}
 }
 
 internal sealed class PortallApp : Form {
-    readonly TextBox host=new TextBox {Text="192.168.1.30",Width=180};
+    readonly TextBox host=new TextBox {Text="192.168.1.30",Width=260};
     readonly Button connect=new Button {Text="Connecter",AutoSize=true};
-    readonly Button stop=new Button {Text="Deconnecter",AutoSize=true,Enabled=false};
-    readonly Button settings=new Button {Text="Parametres d'affichage",AutoSize=true};
+    readonly Button stop=new Button {Text="Déconnecter",AutoSize=true,Enabled=false};
+    readonly Button settings=new Button {Text="Écrans Windows",AutoSize=true};
     readonly Button audioButton=new Button {Text="Tester le son",AutoSize=true,Enabled=false};
     readonly Button appAudio = new Button {Text="Son d’une application",AutoSize=true,Enabled=false};
     readonly Button endpoint=new Button {Text="Sortie Portall Audio",AutoSize=true,Enabled=false};
@@ -220,9 +121,8 @@ internal sealed class PortallApp : Form {
     readonly CheckBox asyncAck=new CheckBox {Text="ACK asynchrone",Checked=true,AutoSize=true};
     readonly CheckBox latestJpeg=new CheckBox {Text="Dernier JPEG",Checked=true,AutoSize=true};
     readonly CheckBox independentCursor=new CheckBox {Text="Curseur independant (PD10)",Checked=true,AutoSize=true};
-    readonly CheckBox desktopTouch=new CheckBox {Text="Tactile Windows (Portall uniquement)",Checked=false,AutoSize=true};
+    readonly CheckBox desktopTouch=new CheckBox {Text="Autoriser le contrôle tactile du bureau Portall",Checked=false,AutoSize=true};
     DesktopTouch touchInput;
-    readonly ComboBox touchMode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=155};
     bool touchEventReported,touchBlockedReported;
     readonly ComboBox captureMode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=170};
     readonly NumericUpDown videoWindow=new NumericUpDown {Minimum=2,Maximum=4,Value=2,Width=48};
@@ -231,37 +131,32 @@ internal sealed class PortallApp : Form {
     readonly Button speedTest=new Button {Text="Debit PC -> HA",AutoSize=true};
     bool testingSpeed;
     readonly CheckBox forget=new CheckBox {Text="Nouvel appairage",AutoSize=true};
-    readonly TextBox log=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
+    readonly TextBox log=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,Dock=DockStyle.Fill};
+    static readonly Color Ground=Color.FromArgb(16,19,31), PanelColor=Color.FromArgb(32,38,58),
+        Ink=Color.FromArgb(246,247,255), Muted=Color.FromArgb(184,197,221), Accent=Color.FromArgb(73,51,140);
+    readonly Label stateLabel=new Label{AutoSize=true,Text="Déconnecté"};
+    readonly Label displayLabel=new Label{AutoSize=true,Text="Aucun écran Portall connecté"};
+    readonly Label audioState=new Label{AutoSize=true,Text="Son non transmis"};
+    readonly TabControl pages=new TabControl{Dock=DockStyle.Fill};
     Process worker, audioTest;
     bool videoActive;
     readonly NotifyIcon tray=new NotifyIcon();
     readonly ToolStripMenuItem trayConnect=new ToolStripMenuItem("Connecter");
     readonly ToolStripMenuItem trayDisconnect=new ToolStripMenuItem("Deconnecter");
     PortallApp() {
-        Text="Portall Display 4.72.25-beta.12-preview.2"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); Size=new Size(650,380); MinimumSize=new Size(540,300); StartPosition=FormStartPosition.CenterScreen;
-        var top=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(8)};
-        top.Controls.Add(new Label {Text="Serveur Portall",AutoSize=true,Margin=new Padding(3,8,3,3)});
-        top.Controls.Add(host);top.Controls.Add(connect);top.Controls.Add(stop);top.Controls.Add(widgetsButton);top.Controls.Add(settings);top.Controls.Add(audioButton);top.Controls.Add(appAudio);top.Controls.Add(endpoint);top.Controls.Add(forget);
-        top.Controls.Add(new Label {Text="Decalage A/V (ms)",AutoSize=true});
-        top.Controls.Add(avOffset);top.Controls.Add(videoPipeline);top.Controls.Add(asyncAck);top.Controls.Add(latestJpeg);top.Controls.Add(independentCursor);
-        captureMode.Items.AddRange(new object[]{"Auto (GPU / GDI)","CPU (GDI)","GPU (WGC / D3D11)"});captureMode.SelectedIndex=0;
-        top.Controls.Add(new Label {Text="Capture",AutoSize=true});top.Controls.Add(captureMode);
-        top.Controls.Add(new Label {Text="Fenetre",AutoSize=true});top.Controls.Add(videoWindow);
-        top.Controls.Add(new Label {Text="TCP KiB",AutoSize=true});top.Controls.Add(tcpBuffer);
-        top.Controls.Add(adaptiveJpeg);top.Controls.Add(speedTest);top.Controls.Add(desktopTouch);
-        touchMode.Items.AddRange(new object[]{"Souris compatible","Tactile natif (test)"});touchMode.SelectedIndex=0;
-        top.Controls.Add(touchMode);
+        Text="Portall Display 4.72.25-beta.12-preview.3";
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        AutoScaleMode=AutoScaleMode.Font;Font=new Font("Segoe UI",10F);
+        Size=new Size(780,670);MinimumSize=new Size(620,520);StartPosition=FormStartPosition.CenterScreen;
+        BackColor=Ground;ForeColor=Ink;
+        BuildInterface();
+        LoadServer();
         desktopTouch.CheckedChanged+=(s,e)=>{
             if(touchInput!=null)touchInput.Cancel();
             touchEventReported=touchBlockedReported=false;
-            log.AppendText("Tactile Windows : "+(desktopTouch.Checked?"active - "+touchMode.Text:"desactive")+"\r\n");
-        };
-        touchMode.SelectedIndexChanged+=(s,e)=>{
-            if(touchInput!=null)touchInput.Cancel();
-            touchEventReported=touchBlockedReported=false;
+            log.AppendText("Tactile Windows : "+(desktopTouch.Checked?"active - souris compatible":"desactive")+"\r\n");
         };
         speedTest.Click+=(s,e)=>RunSpeedTest();
-        Controls.Add(log);Controls.Add(top);
         connect.Click+=(s,e)=>StartConnection();stop.Click+=(s,e)=>Disconnect();
         audioButton.Click+=(s,e)=>StartAudio(0);
         endpoint.Click+=(s,e)=>StartAudio(-1);
@@ -296,6 +191,83 @@ internal sealed class PortallApp : Form {
         Resize+=(s,e)=>{if(WindowState==FormWindowState.Minimized){Hide();ShowInTaskbar=false;}};
         FormClosing+=(s,e)=>{Disconnect();tray.Visible=false;tray.Dispose();menu.Dispose();};
         log.AppendText("Portall - bureau etendu uniquement. Aucun ecran physique ne sera capture.\r\n");
+    }
+    static Label Caption(string text){return new Label{Text=text,AutoSize=true,ForeColor=Muted,Margin=new Padding(3,8,3,6)};}
+    static FlowLayoutPanel Row(params Control[] controls){
+        var row=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,WrapContents=true,Margin=new Padding(0,3,0,3)};
+        foreach(var c in controls)row.Controls.Add(c);
+        return row;
+    }
+    static TableLayoutPanel Stack(){
+        var p=new TableLayoutPanel{ColumnCount=1,RowCount=0,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,Padding=new Padding(12)};
+        p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        return p;
+    }
+    static void AddRow(TableLayoutPanel p,Control c){
+        int index=p.RowCount++;p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        c.Dock=DockStyle.Top;p.Controls.Add(c,0,index);
+    }
+    static TableLayoutPanel Card(string title,params Control[] controls){
+        var p=Stack();p.BackColor=PanelColor;p.Margin=new Padding(0,0,0,10);
+        AddRow(p,new Label{Text=title,AutoSize=true,Font=new Font("Segoe UI Semibold",12F),ForeColor=Ink,Margin=new Padding(0,0,0,6)});
+        foreach(var c in controls)AddRow(p,c);
+        return p;
+    }
+    static void StyleButton(Button b,bool primary){
+        b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;
+        b.BackColor=primary?Accent:Color.FromArgb(53,66,117);b.ForeColor=Ink;
+        b.Padding=new Padding(12,6,12,6);b.MinimumSize=new Size(0,36);
+        b.UseVisualStyleBackColor=false;
+    }
+    TabPage Page(string title){
+        var p=new TabPage(title){BackColor=Ground,ForeColor=Ink,Padding=new Padding(5),AutoScroll=true};
+        pages.TabPages.Add(p);return p;
+    }
+    void BuildInterface(){
+        var title=new Label{Text="Portall Display",AutoSize=true,Font=new Font("Segoe UI Semibold",23F),ForeColor=Ink};
+        var heading=Stack();heading.Padding=new Padding(16,12,16,6);
+        AddRow(heading,title);AddRow(heading,Caption("Écran secondaire sans fil · Home Assistant"));
+        var home=Page("Accueil");var advanced=Page("Paramètres avancés");var diagnostics=Page("Diagnostics");
+        var homeStack=Stack();
+        stateLabel.Font=new Font("Segoe UI Semibold",15F);stateLabel.ForeColor=Muted;
+        displayLabel.ForeColor=Muted;audioState.ForeColor=Muted;
+        AddRow(homeStack,Card("Connexion",stateLabel,displayLabel,Row(Caption("Serveur Home Assistant"),host),Row(connect,stop)));
+        AddRow(homeStack,Card("Écran et widgets",Row(widgetsButton,settings),desktopTouch,
+            Caption("Le contrôle tactile utilise la souris Windows partagée, uniquement vers l’écran Portall.")));
+        AddRow(homeStack,Card("Audio",audioState,Row(appAudio,endpoint),Caption("Choisissez une application ou la sortie audio Portall.")));
+        home.Controls.Add(homeStack);
+        var advancedStack=Stack();
+        captureMode.Items.AddRange(new object[]{"Auto (GPU / GDI)","CPU (GDI)","GPU (WGC / D3D11)"});captureMode.SelectedIndex=0;
+        AddRow(advancedStack,Card("Capture et transport",Row(Caption("Capture"),captureMode),
+            videoPipeline,asyncAck,latestJpeg,independentCursor,
+            Row(Caption("Fenêtre ACK"),videoWindow,Caption("Tampon TCP (KiB)"),tcpBuffer),adaptiveJpeg,
+            Caption("Les paramètres vidéo s’appliquent à la prochaine connexion.")));
+        AddRow(advancedStack,Card("Synchronisation audio",Row(Caption("Décalage A/V (ms)"),avOffset),Row(audioButton)));
+        AddRow(advancedStack,Card("Appairage et réseau",forget,Row(speedTest)));
+        advanced.Controls.Add(advancedStack);
+        var copy=new Button{Text="Copier le journal",AutoSize=true};
+        var clear=new Button{Text="Effacer le journal",AutoSize=true};
+        copy.Click+=(s,e)=>{if(log.TextLength>0)try{Clipboard.SetText(log.Text);}catch(System.Runtime.InteropServices.ExternalException){MessageBox.Show("Le presse-papiers est indisponible.");}};
+        clear.Click+=(s,e)=>log.Clear();
+        var tools=Row(copy,clear);tools.Padding=new Padding(6);
+        log.BackColor=PanelColor;log.ForeColor=Ink;log.BorderStyle=BorderStyle.None;log.Font=new Font("Consolas",9F);
+        diagnostics.AutoScroll=false;diagnostics.Controls.Add(log);diagnostics.Controls.Add(tools);
+        foreach(var b in new[]{connect,stop,widgetsButton,settings,appAudio,endpoint,audioButton,speedTest,copy,clear})StyleButton(b,b==connect);
+        host.BackColor=PanelColor;host.ForeColor=Ink;
+        Controls.Add(pages);Controls.Add(heading);
+        RefreshAudio();
+    }
+    void SetState(string text,Color color){stateLabel.Text=text;stateLabel.ForeColor=color;}
+    void LoadServer(){
+        try{using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Portall\Display")){
+            var last=key==null?null:key.GetValue("Server") as string;
+            if(!String.IsNullOrEmpty(last)&&Uri.CheckHostName(last)!=UriHostNameType.Unknown)host.Text=last;
+        }}catch(System.Security.SecurityException){}catch(UnauthorizedAccessException){}catch(IOException){}
+    }
+    void RememberServer(){
+        try{using(var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Portall\Display")){
+            if(key!=null)key.SetValue("Server",host.Text.Trim());
+        }}catch(System.Security.SecurityException){}catch(UnauthorizedAccessException){}catch(IOException){}
     }
     void RestoreWindow(){ShowInTaskbar=true;Show();WindowState=FormWindowState.Normal;Activate();}
     // Portall Widgets lives in its own file and needs Microsoft's WebView2
@@ -343,7 +315,7 @@ internal sealed class PortallApp : Form {
                     touchEventReported=true;
                 }
                 if(videoActive&&workerConnected&&touchInput!=null){
-                    native=touchMode.SelectedIndex==1?(Action<string>)touchInput.Handle:touchInput.HandleMouse;
+                    native=touchInput.HandleMouse;
                 }else if(!touchBlockedReported){
                     log.AppendText("Tactile : en attente du flux actif et du moniteur valide (video="+videoActive+", cible="+(touchInput!=null)+").\r\n");
                     touchBlockedReported=true;
@@ -364,6 +336,7 @@ internal sealed class PortallApp : Form {
             var bounds=new Rectangle(x,y,w,h);
             if(bounds==PortallDisplay.PortallBounds()){
                 touchInput=new DesktopTouch(bounds,line=>log.AppendText(line+"\r\n"));
+                displayLabel.Text=bounds.Width+" × "+bounds.Height+" · écran virtuel Portall";
                 log.AppendText("Tactile : moniteur Portall valide "+bounds+"\r\n");
             }else log.AppendText("Tactile : geometrie Portall refusee "+bounds+"\r\n");
         }
@@ -401,7 +374,7 @@ internal sealed class PortallApp : Form {
             p.StartInfo.EnvironmentVariables["PORTALL_TCP_BUFFER_KIB"]=tcpBuffer.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
             p.StartInfo.EnvironmentVariables["PORTALL_ADAPTIVE_JPEG"]=adaptiveJpeg.Checked?"1":"0";
             captureMode.Enabled=independentCursor.Enabled=latestJpeg.Enabled=videoWindow.Enabled=tcpBuffer.Enabled=adaptiveJpeg.Enabled=speedTest.Enabled=false;
-            asyncAck.Enabled=false;videoPipeline.Enabled=false;avOffset.Enabled=false;workerConnected=false;worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;trayConnect.Enabled=false;trayDisconnect.Enabled=true;tray.Text="Portall Display - connexion";
+            asyncAck.Enabled=false;videoPipeline.Enabled=false;avOffset.Enabled=false;workerConnected=false;worker=p;connect.Enabled=false;stop.Enabled=true;host.Enabled=false;forget.Enabled=false;trayConnect.Enabled=false;trayDisconnect.Enabled=true;tray.Text="Portall Display - connexion";SetState("Connexion…",Muted);displayLabel.Text="Recherche de l’écran Portall";
             p.OutputDataReceived+=(s,e)=>Receive(p,e.Data);
             p.ErrorDataReceived+=(s,e)=>Receive(p,e.Data);
             p.Exited+=(s,e)=>{try{p.WaitForExit();}catch(InvalidOperationException){}if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{if(worker==p){log.AppendText("Connexion terminee.\r\n");Reset();}}));};
@@ -429,9 +402,9 @@ internal sealed class PortallApp : Form {
             if(line.StartsWith(TouchTargetPrefix,StringComparison.Ordinal)){TouchTarget(line.Substring(TouchTargetPrefix.Length));return;}
             if(line.StartsWith(InputPrefix,StringComparison.Ordinal)){if(unchecked(Environment.TickCount-received)<250)WidgetsInput(line.Substring(InputPrefix.Length));else if(desktopTouch.Checked&&!touchBlockedReported){log.AppendText("Tactile : evenement trop ancien ignore.\r\n");touchBlockedReported=true;}return;}
             log.AppendText(line+"\r\n");
-            if(line.StartsWith("Connected.",StringComparison.Ordinal)){workerConnected=true;SayView(CurrentView());}
-            if(line.StartsWith("En veille",StringComparison.Ordinal)){tray.Text="Portall Display - en veille";videoActive=false;if(touchInput!=null)touchInput.Cancel();StopAudioTest();WidgetsWatched(false);}
-            if(line.StartsWith("Ecran secondaire actif",StringComparison.Ordinal)){tray.Text="Portall Display - actif";videoActive=true;RefreshAudio();WidgetsWatched(true);}
+            if(line.StartsWith("Connected.",StringComparison.Ordinal)){workerConnected=true;SayView(CurrentView());RememberServer();forget.Checked=false;SetState("Connecté · ouvrez Écran secondaire",Color.FromArgb(110,231,183));}
+            if(line.StartsWith("En veille",StringComparison.Ordinal)){tray.Text="Portall Display - en veille";SetState("En veille · écran secondaire fermé",Muted);videoActive=false;if(touchInput!=null)touchInput.Cancel();StopAudioTest();WidgetsWatched(false);}
+            if(line.StartsWith("Ecran secondaire actif",StringComparison.Ordinal)){tray.Text="Portall Display - actif";SetState("Écran connecté",Color.FromArgb(110,231,183));videoActive=true;RefreshAudio();WidgetsWatched(true);}
             if(line.StartsWith("Code: ",StringComparison.Ordinal)) {
                 RestoreWindow();
                 bool ok=MessageBox.Show("Code : "+line.Substring(6)+"\r\n\r\nComparez avec votre ecran Portall. Les deux codes sont-ils identiques ?","Appairage Portall",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
@@ -534,7 +507,8 @@ internal sealed class PortallApp : Form {
         audioButton.Enabled=videoActive && audioTest==null;
         appAudio.Enabled=videoActive;
         endpoint.Enabled=videoActive && audioTest==null;
-        appAudio.Text=audioTest==null ? "Son d’une application" : "Arreter le son";
+        appAudio.Text=audioTest==null ? "Son d’une application" : "Arrêter le son";
+        audioState.Text=audioTest!=null?"Transmission audio en cours":videoActive?"Choisissez une source":"Son non transmis";
     }
     void StartAudio(int pid){
         if(!videoActive||worker==null||audioTest!=null)return;
@@ -564,7 +538,7 @@ internal sealed class PortallApp : Form {
         if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}finally{p.Dispose();}}
         RefreshAudio();
     }
-    void Reset(){captureMode.Enabled=independentCursor.Enabled=latestJpeg.Enabled=videoWindow.Enabled=tcpBuffer.Enabled=adaptiveJpeg.Enabled=speedTest.Enabled=true;asyncAck.Enabled=true;videoPipeline.Enabled=true;avOffset.Enabled=true;videoActive=false;if(touchInput!=null){touchInput.Dispose();touchInput=null;}StopAudioTest();var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";}
+    void Reset(){captureMode.Enabled=independentCursor.Enabled=latestJpeg.Enabled=videoWindow.Enabled=tcpBuffer.Enabled=adaptiveJpeg.Enabled=speedTest.Enabled=true;asyncAck.Enabled=true;videoPipeline.Enabled=true;avOffset.Enabled=true;videoActive=false;if(touchInput!=null){touchInput.Dispose();touchInput=null;}StopAudioTest();var p=worker;worker=null;if(p!=null)p.Dispose();connect.Enabled=true;stop.Enabled=false;host.Enabled=true;forget.Enabled=true;trayConnect.Enabled=true;trayDisconnect.Enabled=false;tray.Text="Portall Display - deconnecte";SetState("Déconnecté",Muted);displayLabel.Text="Aucun écran Portall connecté";desktopTouch.Checked=false;}
     void Disconnect(){var p=worker;if(p!=null){try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}Reset();}}
     [STAThread] static int Main(string[] args){
         if(args.Length==1&&args[0]=="--self-test"){PortallDisplay.SelfTest();return SessionsSelfTest()&&DesktopTouch.SelfTest()&&WidgetSelfTest.Run()?0:1;}

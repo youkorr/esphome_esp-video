@@ -82,6 +82,7 @@ try {
     if ($test.ExitCode -ne 0) { throw 'Setup payload self-test failed' }
     Get-ChildItem -LiteralPath $Destination -Filter '*.sha256' | Remove-Item
     $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+    [IO.File]::WriteAllText((Join-Path $setupDir 'PortallSetup.exe.sha256'), "$setupHash  PortallSetup.exe" + [Environment]::NewLine, [Text.Encoding]::ASCII)
     Write-Host "PortallSetup.exe SHA256: $setupHash"
     if ($env:GITHUB_STEP_SUMMARY) { "PortallSetup.exe SHA256: **$setupHash**" | Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
     $hash = (Get-FileHash -LiteralPath $cer -Algorithm SHA256).Hash

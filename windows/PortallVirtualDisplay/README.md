@@ -4,8 +4,8 @@ Derived from Microsoft Windows-driver-samples IddCx sample at commit
 bc620750290b6bd463a8168ade5e54255ab9cac7. See LICENSE-MS-PL.txt.
 
 Download the PortallSetup-x64-TEST-SIGNED artifact from the successful
-GitHub Actions run. Extract its single PortallSetup.exe. The CI summary
-publishes the SHA256 of the entire executable for independent verification.
+GitHub Actions run. Extract PortallSetup.exe and its SHA256 verification file.
+The CI summary also publishes the SHA256 of the entire executable for independent verification.
 The executable is self-signed, not Microsoft-certified. If Windows policy
 blocks it, stop; do not bypass the block. Only use on a dedicated test PC/VM.
 
@@ -153,3 +153,21 @@ with Mono and asks stand-in Unraid and Proxmox servers and the add-on's own
 listener for the downloads; `tools/checkpanelinput.py` carries touches from
 the real Écran secondaire page to a PD05 client. Not yet seen on a Windows PC
 or a panel.
+
+## Windows preview.3 (add-on beta.11 compatible)
+
+The Home tab contains connection status, widgets, audio and explicit opt-in
+for touchscreen-to-mouse control. Advanced transport options and diagnostics
+are separate tabs. The last connected server address (not credentials) is
+remembered in the current user's registry; no connection starts automatically.
+The shared Windows mouse is used only for the verified independent Portall
+monitor. Native touch injection has been removed. The touch permission resets
+when disconnecting. Existing pairing and widget files are unchanged.
+
+The app and installer remain development-signed. An antivirus malware/PUA
+verdict must be distinguished from an unrecognized-publisher prompt. Stop on
+an actual detection and record the detected filename, threat name, and SHA256.
+Submit the exact file for official review at
+https://www.microsoft.com/en-us/wdsi/filesubmission as a software developer.
+Do not add antivirus exclusions or weaken security settings. A production
+signature requires a verified publisher identity; see PRODUCTION-SIGNING.md.
