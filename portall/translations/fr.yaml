@@ -161,7 +161,7 @@ configuration:
         description: Son de l’application Windows sélectionnée vers le haut-parleur du panneau ou sa sortie Bluetooth. Nécessite le client Windows compatible.
       display_fps:
         name: Images par seconde (PC)
-        description: Valeur par défaut du client Windows, de 1 à 30.
+        description: Cadence cible de 1 à 60 images/s (client beta.6 requis au-delà de 30).
       display_width:
         name: Largeur maximale (PC)
         description: De 320 à 1920 pixels, proportions conservées.

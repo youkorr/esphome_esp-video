@@ -163,7 +163,7 @@ def panel_dimensions(panel):
     return (height, width) if rotate in (90, 270) else (width, height)
 
 
-def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0), audio_gate=None):
+def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0), audio_gate=None, log=None):
     mode = exact(conn, 5)
     # PD05 is PD04 with the panel's touches riding on every answer: after the
     # one-byte answer, two bytes of length and that many bytes of lines (see
@@ -173,7 +173,8 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     # length is 1, 2 or 3 -- never a frame's in any version, so an older
     # add-on could not mistake it -- carries the widgets, the plain desktop
     # or no widgets at all, and is answered like a heartbeat.
-    views = mode in (b"PD06P", b"PD06R")
+    fast = mode in (b"PD07P", b"PD07R")
+    views = fast or mode in (b"PD06P", b"PD06R")
     events = views or mode in (b"PD05P", b"PD05R")
     demand = events or mode in (b"PD04P", b"PD04R")
     native = demand or mode in (b"PD03P", b"PD03R")
@@ -182,14 +183,14 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
         mode = MAGIC + mode[-1:]
     if not authenticate(conn, pairing, pin, credential_file, mode):
         return False
-    conn.sendall(struct.pack("!BHB", *profile))
+    conn.sendall(struct.pack("!BHB", profile[0] if fast else min(30, profile[0]), *profile[1:]))
     if native:
         conn.sendall(struct.pack("!HH", *dimensions))
     ticket = audio_gate.begin() if demand and audio_gate is not None else None
     if events:
         bridge.input_session(True)
     try:
-        return receive_video(conn, bridge, demand, native, events, views)
+        return receive_video(conn, bridge, demand, native, events, views, log)
     finally:
         if events:
             bridge.input_session(False)
@@ -207,8 +208,11 @@ def answer(bridge, ok, events):
     return head + struct.pack("!H", len(lines)) + lines
 
 
-def receive_video(conn, bridge, demand, native, events=False, views=False):
+def receive_video(conn, bridge, demand, native, events=False, views=False, log=None):
     first = True
+    start = time.monotonic()
+    count = size_sum = 0
+    read_sum = validate_sum = ack_sum = 0.0
     while True:
         size = struct.unpack("!I", exact(conn, 4, 20 if first and native else 5))[0]
         first = False
@@ -221,14 +225,37 @@ def receive_video(conn, bridge, demand, native, events=False, views=False):
             continue
         if not 4 <= size <= MAX_BYTES:
             raise ValueError("invalid frame size")
+        t0 = time.monotonic()
         frame = exact(conn, size)
+        t1 = time.monotonic()
         if not bridge.publish(frame, require_viewer=demand):
             raise ValueError("invalid JPEG")
-        conn.sendall(answer(bridge, not demand or bridge.viewer_active(), events))
+        t2 = time.monotonic()
+        active = not demand or bridge.viewer_active()
+        conn.sendall(answer(bridge, active, events))
+        t3 = time.monotonic()
+        if not active:
+            start = t3
+            count = size_sum = 0
+            read_sum = validate_sum = ack_sum = 0.0
+        elif log is not None:
+            count += 1
+            size_sum += size
+            read_sum += t1 - t0
+            validate_sum += t2 - t1
+            ack_sum += t3 - t2
+            elapsed = t3 - start
+            if elapsed >= 5 and count:
+                log(f"Portall Display RX: {count/elapsed:.1f} fps | {size_sum*8/elapsed/1e6:.2f} Mbit/s JPEG | "
+                    f"read {1000*read_sum/count:.1f} ms | validate {1000*validate_sum/count:.1f} ms | ACK send {1000*ack_sum/count:.1f} ms")
+                start = t3
+                count = size_sum = 0
+                read_sum = validate_sum = ack_sum = 0.0
 
 
 def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), audio_sink=None, data_root="/data/portall-display",
           files_root=None):
+    bridge.poll_fps = profile[0]
     stop = threading.Event()
     atexit.register(stop.set)
 
@@ -266,10 +293,11 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), au
                         if not lan_ipv4(peer[0]):
                             continue
                         try:
+                            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                             raw.settimeout(3)
                             with context.wrap_socket(raw, server_side=True) as conn:
                                 log(f"Portall Display: TLS connection from {peer[0]}")
-                                receive(conn, bridge, pairing, pin, credential_file, profile, dimensions, audio_gate)
+                                receive(conn, bridge, pairing, pin, credential_file, profile, dimensions, audio_gate, log)
                         except (OSError, EOFError, ValueError):
                             pass
                         finally:

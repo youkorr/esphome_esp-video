@@ -102,7 +102,7 @@ def normalized_options(value):
             "name": str(value.get("name") or "Portall").strip()[:64] or "Portall",
             "portall_display": value.get("portall_display") is True,
             "display_audio": value.get("display_audio") is True,
-            "display_fps": bounded(value.get("display_fps"), 15, 1, 30),
+            "display_fps": bounded(value.get("display_fps"), 15, 1, 60),
             "display_width": bounded(value.get("display_width"), 1280, 320, 1920),
             "display_quality": bounded(value.get("display_quality"), 65, 20, 90)}
 
@@ -150,6 +150,7 @@ class Bridge:
         self.name = name
         self.pairing = None
         self.pairing_control = None
+        self.poll_fps = 30
         self._clock = clock
         self._lock = threading.Lock()
         self._frame = None
@@ -311,6 +312,7 @@ document.getElementById('home').textContent='Home';document.getElementById('dhom
 let seq=0, previous=null, alive=true, pending=null, shownOnce=false;
 const viewer=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 let generation=0, timer=null;
+const pollPeriod=1000/PORTALL_POLL_FPS;
 function leave(){
  alive=false;generation++;clearTimeout(timer);clear();
  fetch('/secondary-display/view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:viewer,active:false}),keepalive:true}).catch(()=>{});
@@ -418,14 +420,15 @@ function clear(){img.hidden=true;status.hidden=false;home.hidden=false;clearTime
 if(previous){URL.revokeObjectURL(previous);previous=null;}}
 async function poll(){
  if(!alive)return;
- const g=generation;
+ const g=generation, started=performance.now();
+ let idle=false;
  try{
   const response=await fetch('/secondary-display/frame?after='+seq+'&viewer='+viewer,{cache:'no-store',signal:AbortSignal.timeout(2000)});
   if(!alive||g!==generation)return;
   takesInput=response.headers.get('X-Input')==='1';
   view=response.headers.get('X-View')||'';
   if(takesInput&&!img.hidden){home.hidden=true;clearTimeout(homeTimer);}
-  if(response.headers.get('X-Frame-Stale')==='1'){clear();}
+  if(response.headers.get('X-Frame-Stale')==='1'){idle=true;clear();}
   else if(response.status===200){
    const next=URL.createObjectURL(await response.blob());
    if(!alive||g!==generation){URL.revokeObjectURL(next);return;}
@@ -438,9 +441,11 @@ async function poll(){
    if(previous)URL.revokeObjectURL(previous);
    previous=next;seq=Number(response.headers.get('X-Frame-Sequence'))||0;
   }else if(response.status!==204){clear();}
- }catch(e){if(alive&&g===generation)clear();}
+ }catch(e){idle=true;if(alive&&g===generation)clear();}
  drawDock();
- if(alive&&g===generation)timer=setTimeout(poll,34);
+ // One request/decode at a time; pace from request start, not after decoding.
+ // Back off without a frame, but keep the viewer lease alive.
+ if(alive&&g===generation)timer=setTimeout(poll,idle?100:Math.max(4,pollPeriod-(performance.now()-started)));
 }
 addEventListener('pagehide',leave);
 addEventListener('pageshow',()=>{if(!document.hidden)enter();});
@@ -572,6 +577,7 @@ def handle(handler, bridge, post=False):
         label = f"{pairing[0]}:7251" if pairing else ""
         page = PAGE.replace(b"PORTALL_RECEIVER_NAME", html.escape(bridge.name).encode("utf-8"))
         page = page.replace(b"PORTALL_PAIRING_TEXT", html.escape(label).encode("utf-8"))
+        page = page.replace(b"PORTALL_POLL_FPS", str(max(30, min(60, bridge.poll_fps))).encode("ascii"))
         handler._reply(page, "text/html; charset=utf-8",
                        {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
                         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})

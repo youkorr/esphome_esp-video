@@ -50,7 +50,8 @@ for section in ("options", "schema"):
 for lang in ("fr", "en"):
     translation = yaml.safe_load((addon / "translations" / (lang + ".yaml")).read_text())
     assert "windows_discovery_test" not in translation["configuration"]["secondary_display"]["fields"]
-assert sd.normalized_options({"display_fps": 999, "display_width": 2, "display_quality": "bad"})["display_fps"] == 30
+assert sd.normalized_options({"display_fps": 999, "display_width": 2, "display_quality": "bad"})["display_fps"] == 60
+assert sd.normalized_options({"display_fps": 45})["display_fps"] == 45
 assert sd.normalized_options({"display_width": 2})["display_width"] == 320
 assert sd.normalized_options({"display_quality": "bad"})["display_quality"] == 65
 auto = sd.for_screens(config, ("salon",))

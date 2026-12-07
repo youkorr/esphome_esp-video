@@ -1,7 +1,7 @@
 param(
     [string]$Server,
     [int]$Screen = 0,
-    [ValidateRange(0,30)][int]$Fps = 0,
+    [ValidateRange(0,60)][int]$Fps = 0,
     [ValidateRange(0,1920)][int]$Width = 0,
     [ValidateRange(0,90)][int]$Quality = 0,
     [switch]$ForgetPairing,
@@ -26,6 +26,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 public static class PortallDisplay {
@@ -199,23 +200,54 @@ public static class PortallDisplay {
             if(icon.Color!=IntPtr.Zero)DeleteObject(icon.Color);
         }
     }
-    public static byte[] Encode(Bitmap source, int width, int quality) {
-        double scale = Math.Min(1.0, Math.Min((double)width/source.Width,
-                       Math.Min(1920.0/source.Height,
-                       Math.Sqrt(2073600.0 / ((double)source.Width*source.Height)))));
-        int w = Math.Max(1,(int)(source.Width*scale));
-        int h = Math.Max(1,(int)(source.Height*scale));
-        using (var resized = new Bitmap(w,h,PixelFormat.Format24bppRgb))
-        using (var graphics = Graphics.FromImage(resized))
-        using (var output = new MemoryStream())
-        using (var parameters = new EncoderParameters(1)) {
-            graphics.DrawImage(source,0,0,w,h);
-            ImageCodecInfo codec = Array.Find(ImageCodecInfo.GetImageEncoders(),
-                                              c => c.MimeType == "image/jpeg");
-            parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)quality);
-            resized.Save(output,codec,parameters);
+    static readonly ImageCodecInfo JpegCodec = Array.Find(ImageCodecInfo.GetImageEncoders(), c => c.MimeType == "image/jpeg");
+    static byte[] SaveJpeg(Bitmap source,int quality) {
+        using(var output=new MemoryStream())
+        using(var parameters=new EncoderParameters(1)) {
+            parameters.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)quality);
+            source.Save(output,JpegCodec,parameters);
             return output.ToArray();
         }
+    }
+    public static byte[] Encode(Bitmap source,int width,int quality) {
+        double scale=Math.Min(1.0,Math.Min((double)width/source.Width,
+            Math.Min(1920.0/source.Height,Math.Sqrt(2073600.0/((double)source.Width*source.Height)))));
+        int w=Math.Max(1,(int)(source.Width*scale)),h=Math.Max(1,(int)(source.Height*scale));
+        // At native panel geometry, do not allocate and draw a second full bitmap.
+        if(w==source.Width&&h==source.Height&&source.PixelFormat==PixelFormat.Format24bppRgb)
+            return SaveJpeg(source,quality);
+        using(var resized=new Bitmap(w,h,PixelFormat.Format24bppRgb))
+        using(var graphics=Graphics.FromImage(resized)) {
+            graphics.DrawImage(source,0,0,w,h);
+            return SaveJpeg(resized,quality);
+        }
+    }
+    sealed class CapturedFrame {
+        public byte[] Jpeg; public long At; public double CaptureMs,EncodeMs;
+    }
+    static void CheckCaptureTarget(string name,Rectangle bounds) {
+        var current=FindPortall();
+        if(current==null||current.DeviceName!=name||current.Bounds!=bounds)
+            throw new InvalidOperationException("Portall monitor changed or disconnected; reconnect. No other screen will be captured.");
+    }
+    static CapturedFrame CaptureFrame(Bitmap bitmap,Graphics graphics,Rectangle bounds,string name,bool extend,
+            int width,int quality,System.Diagnostics.Stopwatch clock) {
+        if(!AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),PerMonitorV2))DpiAware();
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        if(extend)CheckCaptureTarget(name,bounds);
+        long captured=clock.ElapsedMilliseconds;
+        graphics.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
+        if(extend)CheckCaptureTarget(name,bounds);
+        DrawCursor(graphics,bounds);
+        double capture=timer.Elapsed.TotalMilliseconds;
+        byte[] frame=Encode(bitmap,width,quality);
+        if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
+        return new CapturedFrame {Jpeg=frame,At=captured,CaptureMs=capture,EncodeMs=timer.Elapsed.TotalMilliseconds-capture};
+    }
+    static void DiscardCapture(ref Task<CapturedFrame> pending) {
+        if(pending==null)return;
+        var task=pending;pending=null;
+        task.GetAwaiter().GetResult();
     }
     public static void SelfTest() {
         DpiAware();
@@ -242,10 +274,15 @@ public static class PortallDisplay {
         if(!ExactMode(testMode,1280,800)||ExactMode(testMode,1024,640))throw new Exception("Exact mode selection failed");
         if(CursorOrigin(new Rectangle(3200,-6,1024,640),3220,14,2,3)!=new Point(18,17))throw new Exception("Cursor hotspot mapping failed");
         if(CursorOrigin(new Rectangle(-1280,0,1280,800),-1270,20,1,2)!=new Point(9,18))throw new Exception("Negative desktop coordinate mapping failed");
-        using (var b = new Bitmap(64,32)) {
+        using (var b = new Bitmap(64,32,PixelFormat.Format24bppRgb)) {
             byte[] data = Encode(b,320,65);
             if(data[0]!=255 || data[1]!=216 || data[data.Length-1]!=217)
                 throw new Exception("JPEG encoding failed");
+            using(var decoded=new Bitmap(new MemoryStream(data)))
+                if(decoded.Width!=64||decoded.Height!=32)throw new Exception("Native JPEG dimensions changed");
+            byte[] scaled=Encode(b,32,65);
+            using(var decoded=new Bitmap(new MemoryStream(scaled)))
+                if(decoded.Width!=32||decoded.Height!=16)throw new Exception("Scaled JPEG dimensions changed");
         }
     }
     static byte[] Hash(byte[] b) { using(var h=SHA256.Create())return h.ComputeHash(b); }
@@ -518,10 +555,10 @@ public static class PortallDisplay {
         // Touches and the screen's view first; an add-on from before them
         // closes the connection without a word, and is asked again the next
         // older way: PD06, then PD05 (touches only), then PD04.
-        string[] tags=!extend?new[]{"PD02"}:InputSink!=null?new[]{"PD06","PD05","PD04"}:new[]{"PD04"};
+        string[] tags=!extend?new[]{"PD02"}:InputSink!=null?new[]{"PD07","PD06","PD05","PD04"}:new[]{"PD07","PD04"};
         for(int attempt=0;attempt<tags.Length;attempt++) {
         string tag=tags[attempt];
-        bool events=tag=="PD06"||tag=="PD05", views=tag=="PD06";
+        bool events=tag=="PD07"||tag=="PD06"||tag=="PD05", views=tag=="PD07"||tag=="PD06";
         byte[] peerPin=null;
         using (var tcp = new TcpClient()) {
             var task = tcp.ConnectAsync(host,7251);
@@ -566,7 +603,7 @@ public static class PortallDisplay {
                 fps=fps==0?profile[0]:fps;
                 width=width==0?((int)profile[1]<<8)|profile[2]:width;
                 quality=quality==0?profile[3]:quality;
-                if(fps<1||fps>30||width<320||width>1920||quality<20||quality>90)
+                if(fps<1||fps>60||width<320||width>1920||quality<20||quality>90)
                     throw new ArgumentException("Invalid display settings");
                 if(extend) {
                     byte[] geometry=Read(tls,4);
@@ -587,11 +624,17 @@ public static class PortallDisplay {
                 int videoDelay=extend ? Math.Max(0,-SyncOffset()) : 0;
                 var history=new Queue<KeyValuePair<long,byte[]>>();
                 bool allowed=!extend, paused=false;
-                int count=0; long bytes=0;
+                int count=0,discarded=0; long bytes=0;
+                double capMs=0,encMs=0,sendMs=0,ackMs=0,ageMs=0,waitMs=0;
+                double period=1000.0/fps;
+                bool pipeline=extend&&fps>=30&&videoDelay==0&&Environment.GetEnvironmentVariable("PORTALL_VIDEO_PIPELINE")!="0";
+                Console.WriteLine("Video beta.6: pipeline "+(pipeline?"ON":"OFF")+" | protocol "+tag+" | A/V video delay "+videoDelay+" ms");
+                Task<CapturedFrame> pending=null;
                 using(var bitmap=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb))
                 using(var graphics=Graphics.FromImage(bitmap)) {
-                    while(true) {
+                    try { while(true) {
                         if(extend&&!allowed) {
+                            DiscardCapture(ref pending);
                             history.Clear();lastVideo=null;
                             if(!paused){Console.WriteLine("En veille : ecran secondaire ferme, capture suspendue.");paused=true;}
                             var current=FindPortall();
@@ -604,10 +647,12 @@ public static class PortallDisplay {
                             allowed=demand==1;
                             if(!allowed){Thread.Sleep(500);continue;}
                             Console.WriteLine("Ecran secondaire actif : reprise du flux video.");
-                            paused=false;stats.Restart();count=0;bytes=0;
+                            paused=false;stats.Restart();count=0;bytes=0;discarded=0;capMs=encMs=sendMs=ackMs=ageMs=waitMs=0;
                         }
                         if(views&&ViewCode(BoardView)!=0&&ViewCode(BoardView)!=sentView) {
                             int code=ViewCode(BoardView);
+                            DiscardCapture(ref pending);
+                            history.Clear();lastVideo=null;
                             Send(tls,new byte[]{0,0,0,(byte)code});
                             int said=tls.ReadByte();
                             if(said!=0&&said!=1)throw new IOException("Portall control disconnected");
@@ -617,21 +662,20 @@ public static class PortallDisplay {
                             if(!allowed)continue;
                         }
                         var timer=System.Diagnostics.Stopwatch.StartNew();
-                        if(extend) {
-                            var current=FindPortall();
-                            if(current==null || current.DeviceName!=selectedName || current.Bounds!=bounds)
-                                throw new InvalidOperationException("Portall monitor changed or disconnected; reconnect. No other screen will be captured.");
-                        }
-                        long captured=videoClock.ElapsedMilliseconds;
-                        graphics.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
-                        if(extend) {
-                            var current=FindPortall();
-                            if(current==null||current.DeviceName!=selectedName||current.Bounds!=bounds)
-                                throw new InvalidOperationException("Portall changed during capture; frame discarded.");
-                        }
-                        DrawCursor(graphics,bounds);
-                        byte[] frame=Encode(bitmap,width,quality);
-                        if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
+                        CapturedFrame next;
+                        if(pending!=null) {
+                            var work=pending;pending=null;
+                            next=work.GetAwaiter().GetResult();
+                            // Never send an old prefetched image after a slow ACK.
+                            if(videoClock.ElapsedMilliseconds-next.At>Math.Max(50,period*2)) {
+                                discarded++;
+                                next=CaptureFrame(bitmap,graphics,bounds,selectedName,extend,width,quality,videoClock);
+                            }
+                        } else next=CaptureFrame(bitmap,graphics,bounds,selectedName,extend,width,quality,videoClock);
+                        capMs+=next.CaptureMs;encMs+=next.EncodeMs;
+                        if(extend)CheckCaptureTarget(selectedName,bounds);
+                        long captured=next.At;
+                        byte[] frame=next.Jpeg;
                         if(videoDelay>0) {
                             history.Enqueue(new KeyValuePair<long,byte[]>(captured,frame));
                             long due=videoClock.ElapsedMilliseconds-videoDelay;
@@ -642,20 +686,32 @@ public static class PortallDisplay {
                         }
                         int n=frame.Length;
                         byte[] header = new byte[]{(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n};
+                        ageMs+=videoClock.ElapsedMilliseconds-captured;
+                        // At most one private prefetched JPEG. Only this loop owns TLS.
+                        // No protocol-level extra in-flight frames, no growing queue.
+                        if(pipeline)pending=Task.Factory.StartNew(()=>CaptureFrame(bitmap,graphics,bounds,selectedName,true,width,quality,videoClock),
+                            CancellationToken.None,TaskCreationOptions.None,TaskScheduler.Default);
+                        double tSend=timer.Elapsed.TotalMilliseconds;
                         tls.Write(header,0,header.Length);
                         tls.Write(frame,0,frame.Length); tls.Flush();
+                        double tAck=timer.Elapsed.TotalMilliseconds;
                         int ack=tls.ReadByte();
                         if(ack!=1&&!(extend&&ack==0))throw new IOException("Frame rejected or disconnected");
                         if(events)ReadInput(tls);
                         allowed=ack==1;
+                        sendMs+=tAck-tSend;ackMs+=timer.Elapsed.TotalMilliseconds-tAck;
+                        if(!allowed)DiscardCapture(ref pending);
                         count++;bytes+=frame.Length;
                         if(stats.ElapsedMilliseconds>=5000) {
                             double sec=stats.Elapsed.TotalSeconds;
-                            Console.WriteLine(String.Format(CultureInfo.InvariantCulture,"{0:F1} fps | {1:F2} Mbit/s JPEG",count/sec,bytes*8/1e6/sec));
-                            stats.Restart();count=0;bytes=0;
+                            Console.WriteLine(String.Format(CultureInfo.InvariantCulture,"{0:F1} fps | {1:F2} Mbit/s JPEG | capture {2:F1} ms | encode {3:F1} ms | send {4:F1} ms | ACK/input {5:F1} ms | age {6:F1} ms | pace {7:F1} ms | stale {8}",count/sec,bytes*8/1e6/sec,capMs/count,encMs/count,sendMs/count,ackMs/count,ageMs/count,waitMs/count,discarded));
+                            stats.Restart();count=0;bytes=0;discarded=0;capMs=encMs=sendMs=ackMs=ageMs=waitMs=0;
                         }
-                        int delay=1000/fps-(int)timer.ElapsedMilliseconds;
-                        if(delay>0)Thread.Sleep(delay);
+                        int delay=(int)Math.Max(0,period-timer.Elapsed.TotalMilliseconds);
+                        if(delay>0){double before=timer.Elapsed.TotalMilliseconds;Thread.Sleep(delay);waitMs+=timer.Elapsed.TotalMilliseconds-before;}
+                    } } finally {
+                        // Join the capture before disposing its Bitmap and Graphics.
+                        if(pending!=null)try{DiscardCapture(ref pending);}catch(Exception){}
                     }
                 }
             }

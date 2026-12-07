@@ -158,7 +158,7 @@ configuration:
         description: Stream the selected Windows application’s sound to the panel speaker or its Bluetooth output. Requires the matching Windows client.
       display_fps:
         name: Frames per second (PC)
-        description: Windows client default, 1 to 30.
+        description: Target 1 to 60 FPS (beta.6 client required above 30).
       display_width:
         name: Maximum width (PC)
         description: 320 to 1920 pixels, preserving aspect ratio.
