@@ -1983,6 +1983,22 @@ void PortallBT::restart_mute_dongle_(uint32_t at) {
  *    ANSWER_LIMIT_MS is answered for. Bluedroid would wait for ever on it with
  *    its one credit spent -- every speaker, controller and remote silent until
  *    a restart, with nothing in the log after one line about a timeout. */
+const char *PortallBT::describe_controller() const {
+  if (!this->bt_enabled())
+    return "portall-hci:disabled";
+#ifdef CONFIG_BT_BLUEDROID_ENABLED
+  // These are the existing transport observations. No HCI command, USB
+  // request, inquiry, pairing, or profile change is issued by this sensor.
+  if (!this->host_stack_)
+    return "portall-hci:unsupported";
+  if (g_stack_up && g_link.up && !g_away && g_readers.load() >= 2)
+    return "portall-hci:ready";
+  return "portall-hci:not_ready";
+#else
+  return "portall-hci:unsupported";
+#endif
+}
+
 void PortallBT::transport_tick_() {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
   if (!this->stack_up_)

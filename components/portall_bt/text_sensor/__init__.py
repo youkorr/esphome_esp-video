@@ -63,6 +63,7 @@ CONF_PORTALL_BT_ID = "portall_bt_id"
 CONF_SPEAKER = "speaker"
 CONF_INPUT = "input"
 CONF_SLOT = "slot"
+CONF_CONTROLLER = "controller"
 
 _SENSOR_SCHEMA = text_sensor.text_sensor_schema(
     PortallBTTextSensor
@@ -83,18 +84,22 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_INPUT): _SENSOR_SCHEMA.extend(
             {cv.Optional(CONF_SLOT): cv.int_range(min=1, max=MAX_INPUT_SLOTS)}
         ),
+        cv.Optional(CONF_CONTROLLER): _SENSOR_SCHEMA,
     }
 )
 
 
 async def to_code(config):
     parent = await cg.get_variable(config[CONF_PORTALL_BT_ID])
-    for key, is_speaker in ((CONF_SPEAKER, True), (CONF_INPUT, False)):
+    for key, is_speaker in ((CONF_SPEAKER, True), (CONF_INPUT, False),
+                            (CONF_CONTROLLER, False)):
         if key not in config:
             continue
         var = await text_sensor.new_text_sensor(config[key])
         await cg.register_component(var, config[key])
         cg.add(var.set_parent(parent))
         cg.add(var.set_speaker(is_speaker))
+        if key == CONF_CONTROLLER:
+            cg.add(var.set_controller(True))
         if CONF_SLOT in config[key]:
             cg.add(var.set_slot(config[key][CONF_SLOT]))

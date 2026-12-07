@@ -3388,3 +3388,16 @@ Disabled by default. Provisioning adds CarPlay to Applications of the selected l
 
 
 CarPlay.2 adds a read-only prerequisite report on the CarPlay page, with visible Wi-Fi PHYs, Bluetooth controllers, AP capability from iw, system D-Bus socket visibility, and apparent read/write access to I²C device nodes. These observations are from the add-on environment and are not proof of actual controller access or MFi support. No pairing or access point is started, no I²C bus is scanned, and no new container privileges are requested. For the native path see https://developer.apple.com/videos/play/wwdc2017/717/ and https://github.com/f-io/LIVI ; an appropriate Apple authentication provider remains necessary. The receiver is still not implemented.
+
+Beta.34 separates server diagnostics from the selected ESPHome panel. To report USB HCI transport state, build the matching experimental firmware and add this optional entry under the existing `text_sensor:` list:
+
+```yaml
+  - platform: portall_bt
+    portall_bt_id: dongle
+    controller:
+      name: "Portall Bluetooth HCI"
+      entity_category: diagnostic
+      update_interval: 5s
+```
+
+The add-on uses the existing Home Assistant ESPHome integration to match the selected panel; no additional token, IP, radio operation or new container permission is required. `ready` is only an observation of the existing USB/Bluedroid transport, not proof of iAP2, Wi-Fi AP compatibility or Apple authentication. Without the sensor or a verified device association, the page reports missing or unknown telemetry.

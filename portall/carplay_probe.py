@@ -72,6 +72,40 @@ def inspect(sysroot=Path("/sys"),devroot=Path("/dev"),runroot=Path("/run"),ap_pr
             "i2c_nodes_rw":i2c,"mfi":"unverified","backend":"not_installed"}
 
 
+HCI_STATES = frozenset(("ready", "not_ready", "disabled", "unsupported"))
+
+
+def panel_hardware(states, entity_ids):
+    """Observe only a verified ESPHome config entry, not a guessed prefix.
+
+    The explicit marker comes from Portall's optional controller text sensor.
+    A remembered speaker, an enabled switch, or a peer's name is not proof of
+    a working USB transport. Never return addresses, credentials or raw states.
+    """
+    if not isinstance(entity_ids, set):
+        return {"wifi": "unknown", "hci": "unknown"}
+    mine = [s for s in states if s.get("entity_id") in entity_ids]
+    if not mine:
+        return {"wifi": "unknown", "hci": "unknown"}
+    online = any(s.get("state") not in (None, "unknown", "unavailable") for s in mine)
+    if not online:
+        return {"wifi": "offline", "hci": "unknown"}
+    reports = [s["state"].partition(":")[2] for s in mine
+               if str(s.get("entity_id", "")).startswith("sensor.")
+               and isinstance(s.get("state"), str)
+               and s["state"].startswith("portall-hci:")]
+    hci = ("not_reported" if not reports else reports[0]
+           if len(reports) == 1 and reports[0] in HCI_STATES else "unknown")
+    return {"wifi": "online", "hci": hci}
+
+
+def fresh_panel(sample, now):
+    """A stopped HA poller cannot leave a green hardware status forever."""
+    if sample is None or not 0 <= now - sample[0] <= 30:
+        return {"wifi": "unknown", "hci": "unknown"}
+    return dict(sample[1])
+
+
 class Probe:
     """Rate-limit read-only diagnostics independent of the receiver settings lock."""
     def __init__(self,inspect_fn=inspect,clock=time.monotonic):

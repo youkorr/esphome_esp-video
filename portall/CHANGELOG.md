@@ -1,3 +1,8 @@
+## 4.72.25-beta.34 — selected panel USB HCI diagnostics (experimental)
+
+- Optional `portall_bt` controller text sensor reports existing USB HCI/Bluedroid transport observations without transmitting Bluetooth packets or changing profiles. Distinguish disabled, unsupported, not ready and transport active.
+- CarPlay diagnostic separates the server hardware from the selected ESPHome panel using the existing verified Home Assistant ESPHome config entry. Fail to unknown on stale or ambiguous reports. No Apple pairing, iAP2, MFi or CarPlay receiver implemented. No audio, HID, Wi-Fi or AirPlay changes.
+
 ## 4.72.25-beta.33 — restore update version ordering
 
 - Restore the established numeric beta suffix for Home Assistant update detection. A user running beta.31 reported the update entity displayed the newer beta.32-carplay.2 but marked it up to date and disabled the update button.

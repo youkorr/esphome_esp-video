@@ -544,6 +544,7 @@ class PanelStatus:
         self.devices = dict.fromkeys(self.wanted)
         self.url, self.token = url, token
         self.state = {}
+        self.carplay_samples = {}
         self.entities = {}      # name -> set of entity ids, or a prefix str
         self._looked = {}       # name -> when it was last looked for
         self._said = set()
@@ -730,6 +731,7 @@ class PanelStatus:
                 self._said.add("read")
                 say(f"[status] could not read Home Assistant's states "
                     f"({err}) -- the launcher shows no Wi-Fi or Bluetooth")
+            self.carplay_samples.clear()
             return
         self._said.discard("read")
         for name in self.wanted:
@@ -744,6 +746,16 @@ class PanelStatus:
                     if isinstance(which, str) else
                     f"[{name}] its ESPHome device has no entity with a state")
             self.state[name] = found
+            if launcher is not None:
+                from carplay_probe import panel_hardware
+                self.carplay_samples[name] = (time.monotonic(), panel_hardware(states, which))
+
+    def get(self, name):
+        found = self.state.get(name)
+        if found is None:
+            return None
+        from carplay_probe import fresh_panel
+        return {**found, "carplay_hardware": fresh_panel(self.carplay_samples.get(name), time.monotonic())}
 
     def run(self):
         while True:
@@ -759,7 +771,7 @@ class PanelStatus:
         threading.Thread(target=self.run, name="status", daemon=True).start()
         say("Status: Wi-Fi and Bluetooth of " + ", ".join(self.wanted)
             + " shown on the launcher")
-        return self.state.get
+        return self.get
 
 
 def truthy(value):
@@ -972,6 +984,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
         if not (carplay and len(screens)==1 and str(screens[0]).strip().casefold()==carplay["panel"].casefold()):
             carplay = None
         if carplay:
+            carplay = {**carplay, "panel": str(screens[0])}
             links = [link for link in links if not isinstance(link, dict) or link.get("url") != launcher.receiver_settings.CARPLAY_PATH]
             links.append({"name":"CarPlay","url":launcher.receiver_settings.CARPLAY_PATH,"icon":"portall-carplay"})
         bridge = launcher.display_bridge.for_screens(config.get("secondary_display"), screens)

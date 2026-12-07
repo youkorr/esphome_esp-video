@@ -610,6 +610,8 @@ class PortallBT : public Component {
    * paying for. reconnect_tick_() asks this one flag instead. */
   void set_bt_enabled(bool on);
   bool bt_enabled() const { return !this->bt_off_; }
+  /// Read-only transport observation; never a CarPlay or pairing readiness claim.
+  const char *describe_controller() const;
 
   /// Forget by ROLE rather than every bond at once: the speaker, or every
   /// input device. One device at a time is forget_input(slot), for a screen

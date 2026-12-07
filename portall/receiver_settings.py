@@ -67,12 +67,16 @@ async function diagnostics(){
   const r=await fetch('/carplay/diagnostics',{cache:'no-store'});if(!r.ok)throw Error();
   const d=await r.json();
   const ap=fr?{supported:'Détecté',not_reported:'Non signalé',unknown:'Inconnu'}:{supported:'Detected',not_reported:'Not reported',unknown:'Unknown'};
+  const wifi=fr?{online:'En ligne',offline:'Hors ligne',unknown:'Inconnu'}:{online:'Online',offline:'Offline',unknown:'Unknown'};
+  const hci=fr?{ready:'Transport actif',not_ready:'Non disponible',disabled:'Désactivé',unsupported:'Non pris en charge',not_reported:'Capteur HCI à ajouter',unknown:'Inconnu'}:{ready:'Transport active',not_ready:'Not available',disabled:'Disabled',unsupported:'Unsupported',not_reported:'HCI sensor needed',unknown:'Unknown'};
   const rows=[
-   [fr?'Interfaces Wi-Fi visibles':'Visible Wi-Fi interfaces',d.wifi_phys],
-   [fr?'Contrôleurs Bluetooth visibles':'Visible Bluetooth controllers',d.bluetooth_controllers],
-   [fr?'Mode point d’accès Wi-Fi':'Wi-Fi AP mode',ap[d.wifi_ap_mode]||ap.unknown],
-   [fr?'Socket D-Bus système':'System D-Bus socket',d.system_bus_socket?(fr?'Visible':'Visible'):(fr?'Non visible':'Not visible')],
-   [fr?'Périphériques I²C accessibles (droits apparents)':'I²C nodes (apparent access)',d.i2c_nodes_rw],
+   [fr?'Écran ESPHome (réseau)':'ESPHome panel (network)',wifi[d.panel_wifi]||wifi.unknown],
+   [fr?'Écran : Bluetooth USB HCI':'Panel: USB Bluetooth HCI',hci[d.panel_hci]||hci.unknown],
+   [fr?'Serveur : interfaces Wi-Fi':'Server: Wi-Fi interfaces',d.wifi_phys],
+   [fr?'Serveur : contrôleurs Bluetooth':'Server: Bluetooth controllers',d.bluetooth_controllers],
+   [fr?'Serveur : mode point d’accès Wi-Fi':'Server: Wi-Fi AP mode',ap[d.wifi_ap_mode]||ap.unknown],
+   [fr?'Serveur : socket D-Bus':'Server: D-Bus socket',d.system_bus_socket?(fr?'Visible':'Visible'):(fr?'Non visible':'Not visible')],
+   [fr?'Serveur : I²C (droits apparents)':'Server: I²C (apparent access)',d.i2c_nodes_rw],
    [fr?'Authentification Apple MFi':'Apple MFi authentication',fr?'Non vérifiée':'Unverified'],
    [fr?'Récepteur natif':'Native receiver',fr?'Non installé':'Not installed']
   ];
@@ -80,7 +84,7 @@ async function diagnostics(){
    const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=String(value);return [dt,dd];
   }));
   box.hidden=false;
-  note.textContent=fr?'Diagnostic en lecture seule. La visibilité ne garantit pas les droits ni la compatibilité MFi.':'Read-only diagnostic. Visibility does not prove access or MFi compatibility.';
+  note.textContent=fr?'Diagnostic en lecture seule. Transport HCI actif ne signifie pas récepteur CarPlay prêt.':'Read-only diagnostic. Active HCI transport does not mean CarPlay receiver readiness.';
  }catch(_){box.hidden=true;note.textContent=fr?'Diagnostic indisponible.':'Diagnostic unavailable.';}
 }
 sync();setInterval(sync,1000);diagnostics();setInterval(diagnostics,30000);

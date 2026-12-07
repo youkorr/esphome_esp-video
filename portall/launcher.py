@@ -3834,7 +3834,16 @@ def start(links, title="", subtitle="", theme="dark",
                 if carplay_probe is None:
                     self.send_error(404)
                     return
-                self._reply(json.dumps(carplay_probe.snapshot()).encode(),"application/json")
+                report = carplay_probe.snapshot()
+                from carplay_probe import HCI_STATES
+                # Use the provisioned panel only, never a caller-selected name.
+                panel = (status(carplay["panel"]) or {}) if status is not None else {}
+                hardware = panel.get("carplay_hardware") or {}
+                wifi = hardware.get("wifi")
+                hci = hardware.get("hci")
+                report["panel_wifi"] = wifi if wifi in ("online", "offline") else "unknown"
+                report["panel_hci"] = hci if hci in HCI_STATES or hci == "not_reported" else "unknown"
+                self._reply(json.dumps(report).encode(),"application/json")
             elif self.path==receiver_settings.CARPLAY_PATH:
                 self._reply(receiver_settings.CARPLAY_PAGE.encode(),"text/html; charset=utf-8",
                     {"Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
