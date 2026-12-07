@@ -1,3 +1,10 @@
+## 4.72.25-beta.7 — PD08 bounded asynchronous ACK transport
+
+- Windows can send two JPEG frames before waiting for a credit, with an independent TLS reply reader. Capture starts after credit becomes available, keeping no growing queue of old JPEGs. Ordered acknowledgments and touch input remain intact; control messages drain the window before transmission. Standby and monitor identity checks are preserved.
+- Select ACK asynchrone (PD08) in the Windows client (default). Uncheck for PD07 A/B comparison; negative A/V offset automatically uses the legacy path for video delay. Existing audio and panel firmware are unchanged.
+- Windows logs ACK-confirmed FPS, payload rate, capture/encode/send/ACK RTT, credit wait and window occupancy. ACK is receiver acceptance, not panel presentation. No standalone link speedtest in this release.
+- Update add-on and Windows client together. Hardware performance remains to be measured.
+
 ## 4.72.25-beta.6 — Secondary display latency experiment (PD07)
 
 - Target up to 60 FPS; existing configuration values and 15 FPS default are retained. PD02–PD06 clients receive at most 30 FPS, PD07 negotiates the higher target with the same authenticated framing, touch and desktop/widgets controls.

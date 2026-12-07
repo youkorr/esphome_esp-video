@@ -114,7 +114,7 @@ def socket_checks():
         credential.write_bytes(key)
         bridge = sd.Bridge("a" * 40)
         viewer = "b" * 32
-        for mode in (b"PD07R", b"PD06R", b"PD05R", b"PD04R"):
+        for mode in (b"PD08R", b"PD07R", b"PD06R", b"PD05R", b"PD04R"):
             raw_a, raw_b = socket.socketpair()
             errors = []
 
@@ -133,11 +133,11 @@ def socket_checks():
             client.verify_mode = ssl.CERT_NONE
             with client.wrap_socket(raw_b, server_hostname="Portall") as conn:
                 conn.sendall(mode + key)
-                ok = pd.exact(conn, 1) == b"\x01" and pd.exact(conn, 8) == struct.pack("!BHBHH", 60 if mode == b"PD07R" else 30, 1280, 70, 1280, 800)
+                ok = pd.exact(conn, 1) == b"\x01" and pd.exact(conn, 8) == struct.pack("!BHBHH", 60 if mode in (b"PD08R", b"PD07R") else 30, 1280, 70, 1280, 800)
                 name = mode.decode()
                 check(f"{name}: the saved pairing is taken", ok)
                 check(f"{name}: the bridge knows whether this PC reads touches", bridge.takes_input() == (mode != b"PD04R"))
-                if mode in (b"PD07R", b"PD06R"):
+                if mode in (b"PD08R", b"PD07R", b"PD06R"):
                     for code, said in ((1, "widgets"), (2, "desktop"), (3, "none")):
                         conn.sendall(struct.pack("!I", code))
                         reply = pd.exact(conn, 3)
@@ -145,7 +145,7 @@ def socket_checks():
                               bridge.view() == said and reply[1:] == b"\x00\x00", repr(reply))
                 bridge.viewer(viewer, False)
                 conn.sendall(bytes(4))
-                if mode in (b"PD07R", b"PD06R", b"PD05R"):
+                if mode in (b"PD08R", b"PD07R", b"PD06R", b"PD05R"):
                     check(f"{name}: a heartbeat with nobody watching is answered no, and no touches",
                           pd.exact(conn, 3) == b"\x00\x00\x00")
                     bridge.viewer(viewer, True)
@@ -157,6 +157,20 @@ def socket_checks():
                           head[:1] == b"\x01" and body == b"tap 0.2500 0.7500\nswipe 4 right 0.5000 0.5000", repr(head + body))
                     conn.sendall(struct.pack("!I", len(jpeg)) + jpeg)
                     check(f"{name}: and the next one is empty again", pd.exact(conn, 3) == b"\x01\x00\x00")
+                    if mode == b"PD08R":
+                        # Send two JPEGs without reading the first ACK, then
+                        # verify ordered replies, latest-image semantics and standby.
+                        seq = bridge.latest()[1]
+                        packet = struct.pack("!I", len(jpeg)) + jpeg
+                        conn.sendall(packet + packet)
+                        check("PD08: two frames in flight receive ordered ACKs", pd.exact(conn, 6) == b"\x01\x00\x00" * 2)
+                        check("PD08: latest frame advances twice", bridge.latest()[1] == seq + 2)
+                        bridge.viewer(viewer, False)
+                        conn.sendall(packet + packet)
+                        check("PD08: both outstanding frames rejected in standby", pd.exact(conn, 6) == b"\x00\x00\x00" * 2 and bridge.latest()[0] is None)
+                        bridge.viewer(viewer, True)
+                        conn.sendall(bytes(4))
+                        check("PD08: resumes by heartbeat", pd.exact(conn, 3) == b"\x01\x00\x00")
                 else:
                     check("PD04: a heartbeat is still answered with one byte", pd.exact(conn, 1) == b"\x00")
                     bridge.viewer(viewer, True)

@@ -251,6 +251,7 @@ public static class PortallDisplay {
     }
     public static void SelfTest() {
         DpiAware();
+        CheckWindow();
         if(!IsPortallMonitorId(@"MONITOR\PTL0001\ABC") || IsPortallMonitorId(@"MONITOR\DEL1234\ABC") || IsPortallMonitorId(null)) throw new Exception("Monitor identity test failed");
         foreach(string good in new[]{"media playpause","media next","volume 4242 75","mute 7 1","master 0","master 100","mastermute 0"})
             if(!PcCommandAllowed(good))throw new Exception("PC command refused: "+good);
@@ -531,6 +532,168 @@ public static class PortallDisplay {
         foreach(string line in Encoding.ASCII.GetString(body).Split('\n'))
             if(InputAllowed(line))sink(line);
     }
+    // PD08: exactly one TLS reader and one TLS writer. Each reservation is
+    // associated with one ordered reply, including view and standby controls.
+    // The writer cannot reserve more than two frames; it captures only when
+    // credit exists, instead of accumulating an unsent image queue.
+    sealed class Flight {
+        public int Bytes;
+        public double Started;
+    }
+    sealed class WindowStats {
+        public int Accepted,Rejected,Peak;
+        public long Bytes;
+        public double AckMs;
+    }
+    sealed class AckWindow {
+        readonly object gate=new object();
+        readonly Queue<Flight> queue=new Queue<Flight>();
+        readonly System.Diagnostics.Stopwatch clock;
+        Exception failure;
+        bool stopping,active;
+        WindowStats stats=new WindowStats();
+        public AckWindow(System.Diagnostics.Stopwatch c){clock=c;}
+        void Check(){if(failure!=null)throw new IOException("PD08 receive failed",failure);if(stopping)throw new IOException("PD08 stopped");}
+        void WaitFor(Func<bool> ready) {
+            var deadline=System.Diagnostics.Stopwatch.StartNew();
+            while(!ready()){
+                Check();
+                if(deadline.ElapsedMilliseconds>=6500)throw new TimeoutException("PD08 ACK timeout");
+                Monitor.Wait(gate,100);
+            }
+            Check();
+        }
+        public bool Active {get{lock(gate){Check();return active;}}}
+        public bool WaitCredit(){lock(gate){WaitFor(()=>!active||queue.Count<2);return active;}}
+        public bool Reserve(int bytes,bool control) {
+            lock(gate){
+                Check();
+                if(control&&queue.Count!=0)throw new InvalidOperationException("PD08 control requires drained window");
+                if(!control&&(!active||queue.Count>=2))return false;
+                queue.Enqueue(new Flight{Bytes=bytes,Started=clock.Elapsed.TotalMilliseconds});
+                if(bytes>0)stats.Peak=Math.Max(stats.Peak,queue.Count);
+                Monitor.PulseAll(gate);return true;
+            }
+        }
+        public bool AwaitReply(){
+            lock(gate){
+                while(!stopping&&failure==null&&queue.Count==0)Monitor.Wait(gate);
+                return !stopping&&failure==null;
+            }
+        }
+        public void Complete(int ack){
+            lock(gate){
+                if(stopping)return;
+                Check();
+                if(queue.Count==0)throw new IOException("Unexpected PD08 ACK");
+                var f=queue.Dequeue();active=ack==1;
+                if(f.Bytes>0){
+                    if(active){stats.Accepted++;stats.Bytes+=f.Bytes;stats.AckMs+=clock.Elapsed.TotalMilliseconds-f.Started;}
+                    else stats.Rejected++;
+                }
+                Monitor.PulseAll(gate);
+            }
+        }
+        public void Drain(){lock(gate){WaitFor(()=>queue.Count==0);}}
+        public WindowStats TakeStats(){lock(gate){Check();var r=stats;stats=new WindowStats{Peak=queue.Count};return r;}}
+        public void Fail(Exception e){lock(gate){if(!stopping)failure=e;Monitor.PulseAll(gate);}}
+        public void Stop(){lock(gate){stopping=true;Monitor.PulseAll(gate);}}
+    }
+    static void CheckWindow() {
+        var w=new AckWindow(System.Diagnostics.Stopwatch.StartNew());
+        if(w.WaitCredit()||w.Reserve(100,false))throw new Exception("PD08 sent before viewer");
+        w.Reserve(0,true);w.Complete(1);
+        if(!w.WaitCredit()||!w.Reserve(100,false)||!w.Reserve(200,false)||w.Reserve(300,false))throw new Exception("PD08 window limit");
+        w.Complete(1);
+        if(!w.WaitCredit()||!w.Reserve(300,false))throw new Exception("PD08 credit");
+        w.Complete(0);
+        if(w.WaitCredit()||w.Reserve(400,false))throw new Exception("PD08 standby");
+        w.Complete(0);w.Drain();
+        var stats=w.TakeStats();
+        if(stats.Accepted!=1||stats.Rejected!=2||stats.Bytes!=100||stats.Peak!=2)throw new Exception("PD08 statistics");
+        w.Reserve(0,true);w.Complete(1);w.Drain();
+        w.Fail(new IOException("test"));bool failed=false;try{w.WaitCredit();}catch(IOException){failed=true;}
+        if(!failed)throw new Exception("PD08 failure propagation");
+        w.Stop();
+    }
+    static void RunWindowed(TcpClient tcp,SslStream tls,Rectangle bounds,string selectedName,int fps,int width,int quality) {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var window=new AckWindow(clock);
+        var reader=new Thread(()=>{
+            try{
+                while(window.AwaitReply()){
+                    int ack=tls.ReadByte();
+                    if(ack!=0&&ack!=1)throw new IOException("PD08 disconnected");
+                    ReadInput(tls);
+                    window.Complete(ack);
+                }
+            }catch(Exception e){window.Fail(e);}
+        }){IsBackground=true,Name="Portall PD08 ACK"};
+        reader.Start();
+        Console.WriteLine("Video beta.7: protocol PD08 | window 2 | asynchronous ACK | A/V video delay 0 ms");
+        double period=1000.0/fps,reportAt=clock.Elapsed.TotalMilliseconds,nextAt=0;
+        double capture=0,encode=0,send=0,age=0,credit=0;
+        int sent=0,discarded=0,sentView=0;
+        bool paused=false;
+        try{
+            using(var bitmap=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb))
+            using(var graphics=Graphics.FromImage(bitmap)){
+                while(true){
+                    if(!window.Active){
+                        window.Drain();
+                        if(!paused){Console.WriteLine("En veille : ecran secondaire ferme, capture suspendue.");paused=true;}
+                        CheckCaptureTarget(selectedName,bounds);
+                        window.Reserve(0,true);Send(tls,new byte[4]);window.Drain();
+                        if(!window.Active){Thread.Sleep(250);continue;}
+                        Console.WriteLine("Ecran secondaire actif : reprise du flux video.");
+                        paused=false;window.TakeStats();
+                        reportAt=clock.Elapsed.TotalMilliseconds;nextAt=reportAt;
+                        capture=encode=send=age=credit=0;sent=discarded=0;
+                    }
+                    int view=ViewCode(BoardView);
+                    if(view!=0&&view!=sentView){
+                        window.Drain();
+                        if(!window.Active)continue;
+                        window.Reserve(0,true);Send(tls,new byte[]{0,0,0,(byte)view});window.Drain();
+                        sentView=view;if(!window.Active)continue;
+                    }
+                    // Credit first, then a fresh capture. No old JPEG waits
+                    // behind a slow ACK. Pace capture starts, not ACK replies.
+                    double remaining=nextAt-clock.Elapsed.TotalMilliseconds;
+                    if(remaining>0)Thread.Sleep((int)Math.Ceiling(remaining));
+                    double t0=clock.Elapsed.TotalMilliseconds;
+                    if(!window.WaitCredit())continue;
+                    credit+=clock.Elapsed.TotalMilliseconds-t0;
+                    if(ViewCode(BoardView)!=0&&ViewCode(BoardView)!=sentView)continue;
+                    double start=clock.Elapsed.TotalMilliseconds;
+                    nextAt=start+period;
+                    var frame=CaptureFrame(bitmap,graphics,bounds,selectedName,true,width,quality,clock);
+                    if(!window.Active||(ViewCode(BoardView)!=0&&ViewCode(BoardView)!=sentView)){discarded++;continue;}
+                    CheckCaptureTarget(selectedName,bounds);
+                    int n=frame.Jpeg.Length;
+                    if(!window.Reserve(n,false)){discarded++;continue;}
+                    capture+=frame.CaptureMs;encode+=frame.EncodeMs;
+                    age+=clock.Elapsed.TotalMilliseconds-frame.At;
+                    double sendStart=clock.Elapsed.TotalMilliseconds;
+                    var head=new byte[]{(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n};
+                    tls.Write(head,0,head.Length);tls.Write(frame.Jpeg,0,n);tls.Flush();
+                    send+=clock.Elapsed.TotalMilliseconds-sendStart;sent++;
+                    double elapsed=clock.Elapsed.TotalMilliseconds-reportAt;
+                    if(elapsed>=5000&&sent>0){
+                        var st=window.TakeStats();double sec=elapsed/1000;
+                        Console.WriteLine(String.Format(CultureInfo.InvariantCulture,
+                            "PD08 {0:F1} fps ACK | {1:F2} Mbit/s JPEG | sent {2:F1} fps | capture {3:F1} ms | encode {4:F1} ms | send {5:F1} ms | ACK RTT {6:F1} ms | age {7:F1} ms | credit wait {8:F1} ms | window {9}/2 | discarded {10} | rejected {11}",
+                            st.Accepted/sec,st.Bytes*8/1e6/sec,sent/sec,capture/sent,encode/sent,send/sent,st.AckMs/Math.Max(1,st.Accepted),age/sent,credit/sent,st.Peak,discarded,st.Rejected));
+                        reportAt=clock.Elapsed.TotalMilliseconds;capture=encode=send=age=credit=0;sent=discarded=0;
+                    }
+                }
+            }
+        }finally{
+            window.Stop();
+            try{tcp.Client.Shutdown(SocketShutdown.Both);}catch(SocketException){}catch(ObjectDisposedException){}
+            reader.Join(7000);
+        }
+    }
     public static void Run(string host,int screen,int fps,int width,int quality,bool forget,bool extend) {
         DpiAware();
         Rectangle bounds;
@@ -555,10 +718,13 @@ public static class PortallDisplay {
         // Touches and the screen's view first; an add-on from before them
         // closes the connection without a word, and is asked again the next
         // older way: PD06, then PD05 (touches only), then PD04.
-        string[] tags=!extend?new[]{"PD02"}:InputSink!=null?new[]{"PD07","PD06","PD05","PD04"}:new[]{"PD07","PD04"};
+        bool useWindow=extend&&SyncOffset()>=0&&Environment.GetEnvironmentVariable("PORTALL_ASYNC_ACK")!="0";
+        string[] tags=!extend?new[]{"PD02"}:InputSink!=null?
+            (useWindow?new[]{"PD08","PD07","PD06","PD05","PD04"}:new[]{"PD07","PD06","PD05","PD04"}):
+            (useWindow?new[]{"PD08","PD07","PD04"}:new[]{"PD07","PD04"});
         for(int attempt=0;attempt<tags.Length;attempt++) {
         string tag=tags[attempt];
-        bool events=tag=="PD07"||tag=="PD06"||tag=="PD05", views=tag=="PD07"||tag=="PD06";
+        bool events=tag=="PD08"||tag=="PD07"||tag=="PD06"||tag=="PD05", views=tag=="PD08"||tag=="PD07"||tag=="PD06";
         byte[] peerPin=null;
         using (var tcp = new TcpClient()) {
             var task = tcp.ConnectAsync(host,7251);
@@ -618,6 +784,7 @@ public static class PortallDisplay {
                 int sentView=0;
                 var connected=OnConnected;
                 if(connected!=null)connected();
+                if(tag=="PD08"){RunWindowed(tcp,tls,bounds,selectedName,fps,width,quality);return;}
                 var stats=System.Diagnostics.Stopwatch.StartNew();
                 var videoClock=System.Diagnostics.Stopwatch.StartNew();
                 byte[] lastVideo=null;
@@ -628,7 +795,7 @@ public static class PortallDisplay {
                 double capMs=0,encMs=0,sendMs=0,ackMs=0,ageMs=0,waitMs=0;
                 double period=1000.0/fps;
                 bool pipeline=extend&&fps>=30&&videoDelay==0&&Environment.GetEnvironmentVariable("PORTALL_VIDEO_PIPELINE")!="0";
-                Console.WriteLine("Video beta.6: pipeline "+(pipeline?"ON":"OFF")+" | protocol "+tag+" | A/V video delay "+videoDelay+" ms");
+                Console.WriteLine("Video beta.7: legacy pipeline "+(pipeline?"ON":"OFF")+" | protocol "+tag+" | A/V video delay "+videoDelay+" ms");
                 Task<CapturedFrame> pending=null;
                 using(var bitmap=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb))
                 using(var graphics=Graphics.FromImage(bitmap)) {

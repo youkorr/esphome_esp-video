@@ -173,7 +173,9 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     # length is 1, 2 or 3 -- never a frame's in any version, so an older
     # add-on could not mistake it -- carries the widgets, the plain desktop
     # or no widgets at all, and is answered like a heartbeat.
-    fast = mode in (b"PD07P", b"PD07R")
+    # PD08 keeps ordered replies and the PD07 wire format. A capable PC
+    # may send a second frame before consuming the first reply.
+    fast = mode in (b"PD07P", b"PD07R", b"PD08P", b"PD08R")
     views = fast or mode in (b"PD06P", b"PD06R")
     events = views or mode in (b"PD05P", b"PD05R")
     demand = events or mode in (b"PD04P", b"PD04R")

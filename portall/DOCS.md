@@ -3291,3 +3291,8 @@ To adjust lip sync for the internal speaker or Bluetooth, set **Decalage A/V (ms
 ### Secondary display low-latency test (4.72.25-beta.6)
 
 Update both add-on and PortallSetup from the experimental branch. Existing settings remain unchanged. Set secondary_display.display_fps to 30 for a baseline, then 40 and 60, keep width/quality constant. Start with A/V offset 0; disable/re-enable the GUI Pipeline video checkbox (reconnect after each change) to compare. For each FPS setting test the same moving video for 60 seconds with audio off and on; collect Windows FPS/JPEG/capture/encode/send/ACK/age/stale lines, add-on RX timing and ESP32 Portall FPS/audio statistics. A Windows ACK is server acceptance, not displayed FPS. Never infer glass-to-glass latency from frame period alone. Do not change firmware or audio routing. The old client is limited to 30 by negotiation. DXGI and direct JPEG transport are future experiments.
+
+
+### PD08 bounded asynchronous transport (4.72.25-beta.7)
+
+Use the matching Windows installer. With the same video, width, JPEG quality and target FPS, test ACK asynchrone (PD08) enabled and disabled (PD07), reconnecting between runs. Keep A/V offset at zero. Capture occurs only when one of the two in-flight credits is available, so no queue of unsent JPEGs builds up. Collect both Windows PD08 logs and add-on RX/panel/audio logs over the same interval. Negative A/V offset uses PD07 to preserve the intentional video delay. Do not equate ACK RTT with physical display latency.
