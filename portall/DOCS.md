@@ -3404,4 +3404,4 @@ The add-on uses the existing Home Assistant ESPHome integration to match the sel
 
 #### Beta.36: iAP2 transport experiment
 
-See [the explicit Bluetooth test](../experiments/carplay/IAP2-PROBE.md). This is not a CarPlay receiver. Existing AirPlay, speaker and HID options are unchanged; no automatic pairing, radio inquiry or Wi-Fi reconfiguration is added. Only enable the optional component on a test panel and start a probe against your own phone. A successful six-byte detection response does not authenticate or establish CarPlay.
+See [the explicit Bluetooth test](https://github.com/youkorr/esphome_esp-video/blob/experimental-portall-carplay/experiments/carplay/IAP2-PROBE.md). This is not a CarPlay receiver. Existing AirPlay, speaker and HID options are unchanged; no automatic pairing, radio inquiry or Wi-Fi reconfiguration is added. Only enable the optional component on a test panel and start a probe against your own phone. A successful six-byte detection response does not authenticate or establish CarPlay.
