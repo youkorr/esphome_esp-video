@@ -563,19 +563,46 @@ JS = """<script>
         const note = document.createElement('p'); note.className='appearance-field-help';
         note.id='receiver-note-'+key;
         toggle.setAttribute('aria-describedby',note.id);
+        let changing=false;
+        const live=key==='airplay' && current.native;
         function show() {
+          const phase=current.phase;
+          const labels=fr?{starting:'Démarrage…',ready:'Prêt',connected:'Connecté',stopping:'Arrêt…',error:'Erreur',off:words.disabled}:
+                          {starting:'Starting…',ready:'Ready',connected:'Connected',stopping:'Stopping…',error:'Error',off:words.disabled};
           toggle.setAttribute('aria-checked',String(current.enabled));
-          text.textContent = current.enabled ? words.enabled : words.disabled;
-          toggle.disabled = !current.available;
+          text.textContent = live && labels[phase] ? labels[phase] : current.enabled ? words.enabled : words.disabled;
+          toggle.disabled = !current.available || changing || (live && phase==='stopping');
           note.textContent = key==='airplay' ?
             (!current.available ? (fr?'Activer AirPlay dans l’add-on et sélectionner cet écran.':'Enable AirPlay in the add-on and select this screen.') :
              (current.native ? (fr?'Récepteur natif expérimental. Choisissez Portall depuis votre iPhone.':'Experimental native receiver. Select Portall on your iPhone.') : (fr?'Laboratoire Bonjour : iOS peut ne pas afficher ce récepteur. Recopie et audio non disponibles.':'Bonjour lab: iOS may hide this receiver. Mirroring and audio are not available.'))) :
             !current.available ? (fr?'À configurer pour cet écran dans l’add-on.':'Configure this screen in the add-on first.') :
             (fr?'Application immédiate. Arrête ou autorise la réception sur cet écran.':'Applies immediately. Stops or allows reception on this screen.');
+          if(live && current.available){
+            const messages=fr?{starting:'Le récepteur démarre. Attendez l’état Prêt.',ready:'Portall est annoncé sur le réseau. Sélectionnez-le depuis votre iPhone.',connected:'Une session AirPlay est active.',stopping:'Retrait du récepteur du réseau.',error:'Le récepteur a échoué. Consultez le journal de l’add-on (Native AirPlay), puis réessayez.',off:'AirPlay est arrêté. Activez le récepteur pour le rendre visible.'}:
+              {starting:'Receiver starting. Wait for Ready.',ready:'Portall is advertised on the network. Select it from your iPhone.',connected:'An AirPlay session is active.',stopping:'Withdrawing the receiver from the network.',error:'Receiver failed. Check the add-on log (Native AirPlay), then retry.',off:'AirPlay is stopped. Enable the receiver to advertise it.'};
+            note.textContent=messages[phase]||note.textContent;
+          }
         }
         show();
+        async function sync(){
+          if(changing || !card.isConnected || generation!==receiverGeneration)return;
+          try{
+            const r=await fetch('/receiver-settings.json',{cache:'no-store',credentials:'same-origin'});
+            if(!r.ok)throw Error('state');
+            const fresh=(await r.json())[key];
+            if(changing || !card.isConnected || generation!==receiverGeneration)return;
+            if(fresh && typeof fresh.enabled==='boolean'){Object.assign(current,fresh);show();}
+          }catch(_){if(!changing && card.isConnected)note.textContent=words.loadError;}
+        }
+        if(live){
+          const timer=setInterval(()=>{
+            if(!card.isConnected || generation!==receiverGeneration){clearInterval(timer);return;}
+            sync();
+          },1000);
+        }
         toggle.addEventListener('click',async()=>{
           if (!current.available || toggle.disabled || saving) return;
+          changing=true;
           toggle.disabled=true;
           try {
             const response=await fetch('/receiver-settings.json',{
@@ -584,8 +611,10 @@ JS = """<script>
             });
             if(!response.ok)throw new Error('save');
             const saved=await response.json();
-            current.enabled=saved[key].enabled;
+            Object.assign(current,saved[key]);
+            changing=false;
             show();
+            if(live)return;
             // The page is rebuilt from the stored switch; reopen the same
             // settings tab so the user can see the new state immediately.
             try { sessionStorage.setItem('portall-receivers-reopen','1'); } catch (_) {}
@@ -595,11 +624,12 @@ JS = """<script>
               const actual=await fetch('/receiver-settings.json',{cache:'no-store',credentials:'same-origin'});
               if(actual.ok){
                 const fresh=(await actual.json())[key];
-                if(fresh && typeof fresh.enabled==='boolean') current.enabled=fresh.enabled;
+                if(fresh && typeof fresh.enabled==='boolean') Object.assign(current,fresh);
               }
             }catch(_){}
-            show();note.textContent=words.saveError;
-          }
+            changing=false;
+            show();if(!live || current.phase!=='error')note.textContent=words.saveError;
+          }finally{changing=false;}
         });
         card.append(label,toggle,note);grid.append(card);
       }

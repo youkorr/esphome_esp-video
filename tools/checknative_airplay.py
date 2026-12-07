@@ -47,9 +47,11 @@ class Fixture:
     on=False
     pin=""
     active=False
+    phase="off"
     def enabled(self):return self.on
-    def start(self):self.on=True
-    def stop(self):self.on=False;self.pin="";self.active=False
+    def start(self):self.on=True;self.phase="starting"
+    def stop(self):self.on=False;self.pin="";self.active=False;self.phase="off"
+    def status(self):return self.phase
     def state(self):
         return {"enabled":self.on,"registered":self.on,"pin":self.pin,"active":self.active}
     def frame(self):
@@ -73,6 +75,17 @@ with sync_playwright() as pw:
     toggle.tap()
     page.wait_for_function("document.querySelector('#receiver-airplay')?.getAttribute('aria-checked')==='true'")
     assert receiver.on
+    expect(toggle).to_contain_text("Démarrage")
+    receiver.phase="ready"
+    expect(toggle).to_contain_text("Prêt",timeout=3000)
+    receiver.on=False
+    receiver.phase="error"
+    expect(toggle).to_contain_text("Erreur",timeout=3000)
+    expect(toggle).to_have_attribute("aria-checked","false")
+    toggle.tap()
+    expect(toggle).to_contain_text("Démarrage",timeout=3000)
+    receiver.phase="ready"
+    expect(toggle).to_contain_text("Prêt",timeout=3000)
     assert page.locator('a[href="/airplay-native"]').count()==0
     # The real background watcher must see the actual receiver state from
     # a panel-qualified launcher URL, not a synthetic pending=True flag.

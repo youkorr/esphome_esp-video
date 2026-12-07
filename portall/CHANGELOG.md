@@ -1,3 +1,7 @@
+## 4.72.25-beta.24 — live native AirPlay switch state
+
+- Distinguish starting, registered/ready, connected, stopping, failed and off in Connections. Keep native controls on the same page and poll actual add-on state every second. Log explicit dashboard ON/OFF requests without secrets. Test asynchronous transition and receiver failure in the browser fixture.
+
 ## 4.72.25-beta.23 — native runtime stability and diagnostics
 
 - Limit FFmpeg capture to one encoder/filter thread; retry only isolated capture exits (at most twice), retaining active receiver and pending PIN. Name the failing child, exit status and allowlisted error category without logging sensitive UxPlay output.

@@ -38,11 +38,15 @@ class Settings:
 
     def snapshot(self):
         with self.lock:
+            airplay={"available": self.airplay is not None,
+                     "enabled": self.airplay.enabled() if self.airplay else False,
+                     "native": bool(getattr(self.airplay,"native",False))}
+            if airplay["native"]:
+                status=getattr(self.airplay,"status",None)
+                airplay["phase"]=status() if status else ("ready" if airplay["enabled"] else "off")
             return {"secondary_display": {"available": self.bridge is not None,
                                           "enabled": self.enabled},
-                    "airplay": {"available": self.airplay is not None,
-                                "enabled": self.airplay.enabled() if self.airplay else False,
-                                "native": bool(getattr(self.airplay,"native",False))}}
+                    "airplay": airplay}
 
     def _save(self, enabled):
         if self.path is None:

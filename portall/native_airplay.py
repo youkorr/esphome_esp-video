@@ -40,6 +40,7 @@ class Receiver:
         self.process=None
         self.cleanup=None
         self.last_exit=None
+        self.start_error=False
         atexit.register(self.stop)
 
     def enabled(self):
@@ -58,14 +59,21 @@ class Receiver:
                 return
             if self.cleanup and self.cleanup.is_alive():
                 raise OSError("AirPlay is stopping; retry shortly")
-            bind,_=select_lan(self.config,self.route_host)
-            if str(route_source("224.0.0.251"))!=bind:
-                raise OSError("multicast route does not match selected panel LAN")
-            env=dict(os.environ,PORTALL_AIRPLAY_EMBEDDED="1",
-                     REFERENCE_NAME=self.config["name"],REFERENCE_SINK=self.sink)
+            self.start_error=False
             self.last_exit=None
-            self.process=subprocess.Popen([sys.executable,"-u",str(self.worker)],
-                                          env=env,start_new_session=True)
+            print("Native AirPlay: ON request received from dashboard",flush=True)
+            try:
+                bind,_=select_lan(self.config,self.route_host)
+                if str(route_source("224.0.0.251"))!=bind:
+                    raise OSError("multicast route does not match selected panel LAN")
+                env=dict(os.environ,PORTALL_AIRPLAY_EMBEDDED="1",
+                         REFERENCE_NAME=self.config["name"],REFERENCE_SINK=self.sink)
+                self.process=subprocess.Popen([sys.executable,"-u",str(self.worker)],
+                                              env=env,start_new_session=True)
+            except (OSError,ValueError):
+                self.start_error=True
+                print("Native AirPlay: startup request failed (LAN selection or process launch)",flush=True)
+                raise OSError("native AirPlay startup failed") from None
             print("Native AirPlay: starting on selected panel LAN",flush=True)
 
     @staticmethod
@@ -81,7 +89,9 @@ class Receiver:
         with self.lock:
             process,self.process=self.process,None
             self.last_exit=None
+            self.start_error=False
             if process is not None:
+                print("Native AirPlay: OFF request received from dashboard",flush=True)
                 if process.poll() is None:
                     try:process.terminate()
                     except ProcessLookupError:pass
@@ -98,6 +108,22 @@ class Receiver:
                     "pin":str(data["pin"])[:1024],"active":bool(data["active"])}
         except (OSError,ValueError,TypeError,KeyError):
             return {"enabled":True,"registered":False,"pin":"","active":False}
+
+    def status(self):
+        # No PIN, client details or raw process output in settings state.
+        with self.lock:
+            if self.cleanup and self.cleanup.is_alive():
+                return "stopping"
+            if self.start_error:
+                return "error"
+            if not self.enabled():
+                return "error" if self.last_exit is not None else "off"
+            state=self.state()
+            if state["active"]:
+                return "connected"
+            if state["registered"]:
+                return "ready"
+            return "starting"
 
     def frame(self):
         if not self.enabled():
