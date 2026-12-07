@@ -272,6 +272,7 @@ public static class PortallDisplay {
             using(var g=new GpuCapture("auto")){
                 g.Load();
                 var primary=Screen.PrimaryScreen;
+                if(primary==null)return;
                 var b=primary.Bounds;
                 IntPtr rejected;uint vendor;
                 int hr=g.open(primary.DeviceName,b.Left,b.Top,b.Width,b.Height,0,out rejected,new StringBuilder(128),128,out vendor);
@@ -301,7 +302,7 @@ public static class PortallDisplay {
                     Console.WriteLine("Capture GPU WGC/D3D11 : "+brand+" | "+adapter+" | JPEG CPU");
                 }
                 int result;
-                var data=bitmap.LockBits(new Rectangle(0,0,bitmap.Width,bitmap.Height),ImageLockMode.WriteOnly,PixelFormat.Format24bppRgb);
+                var data=bitmap.LockBits(new Rectangle(0,0,bitmap.Width,bitmap.Height),ImageLockMode.ReadWrite,PixelFormat.Format24bppRgb);
                 try{result=read(handle,data.Scan0,data.Stride,bitmap.Width,bitmap.Height);}
                 finally{bitmap.UnlockBits(data);}
                 if(result<0){Fallback("WGC frame "+result);return -1;}
