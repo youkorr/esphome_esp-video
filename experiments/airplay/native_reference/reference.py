@@ -212,6 +212,33 @@ def lan_interface():
     return matches[0]
 
 
+# Classify errors without exposing raw UxPlay logs, client addresses,
+# keys, passwords or PINs. The process name and exit status are always logged.
+ERROR_MARKERS=(
+    ("resource temporarily unavailable","resource unavailable"),
+    ("cannot allocate memory","out of memory"),
+    ("out of memory","out of memory"),
+    ("permission denied","permission denied"),
+    ("address already in use","port already in use"),
+    ("cannot open display","cannot open X display"),
+    ("unable to open display","cannot open X display"),
+    ("failed to open display","cannot open X display"),
+    ("no element","missing GStreamer element"),
+    ("no such element","missing GStreamer element"),
+    ("not-negotiated","GStreamer negotiation failed"),
+    ("internal data stream error","GStreamer stream error"),
+    ("error initializing","initialization failed"),
+    ("failed to configure","configuration failed"),
+    ("broken pipe","broken pipe"),
+    ("connection refused","connection refused"),
+    ("segmentation fault","segmentation fault"),
+    ("assertion","assertion failure"),
+    ("xio:","X server connection lost"),
+)
+def diagnostic_kind(line):
+    lower=line.lower()
+    return next((label for needle,label in ERROR_MARKERS if needle in lower),None)
+
 def run():
     embedded=os.environ.get("PORTALL_AIRPLAY_EMBEDDED")=="1"
     config=pathlib.Path("/data/options.json")
@@ -222,6 +249,7 @@ def run():
         raise ValueError("invalid receiver name")
     state=State(name)
     children=[]
+    names={}
     done=threading.Event()
     for sig in (signal.SIGTERM,signal.SIGINT):
         signal.signal(sig,lambda *_:done.set())
@@ -229,17 +257,37 @@ def run():
     if not embedded:
         env["HOME"]="/tmp/portall-reference"
         pathlib.Path(env["HOME"]).mkdir(mode=0o700,exist_ok=True)
-    def spawn(args,**kw):
-        child=subprocess.Popen(args,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**kw)
+    def track(child,name,diagnostic_stream=None):
         children.append(child)
+        names[child]=name
+        print(f"Native AirPlay: started {name}",flush=True)
+        if diagnostic_stream is not None:
+            def drain():
+                seen=set()
+                for line in diagnostic_stream:
+                    if isinstance(line,bytes):
+                        line=line.decode("utf-8","replace")
+                    label=diagnostic_kind(line)
+                    if label and label not in seen:
+                        seen.add(label)
+                        print(f"Native AirPlay: {name}: {label}",flush=True)
+            threading.Thread(target=drain,daemon=True).start()
         return child
+    def spawn(args,**kw):
+        child=subprocess.Popen(args,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,**kw)
+        return track(child,args[0],child.stderr)
+    def failed():
+        return [(child,names[child],child.poll()) for child in children if child.poll() is not None]
+    def failure_message(exits):
+        return ", ".join(f"{name} exited with status {code}" for _,name,code in exits)
     def wait_ready(predicate,seconds=8):
         end=time.monotonic()+seconds
         while time.monotonic()<end:
             if predicate():
                 return
-            if any(child.poll() is not None for child in children):
-                raise RuntimeError("reference service exited during startup")
+            exits=failed()
+            if exits:
+                raise RuntimeError("Native AirPlay startup: "+failure_message(exits))
             time.sleep(.1)
         raise RuntimeError("reference startup deadline")
     server=None
@@ -291,25 +339,51 @@ def run():
                              "-s",f"{WIDTH}x{HEIGHT}@30","-fps","30","-vs","ximagesink","-fs",
                              "-as","pulsesink","-nofreeze","-d"],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                             text=True,errors="replace")
-        children.append(ux)
+        track(ux,"UxPlay")
         def read_ux():
+            seen=set()
             for line in ux.stdout:
                 state.line(line)
+                label=diagnostic_kind(line)
+                if label and label not in seen:
+                    seen.add(label)
+                    print(f"Native AirPlay: UxPlay: {label}",flush=True)
         threading.Thread(target=read_ux,daemon=True).start()
-        capture=subprocess.Popen(["ffmpeg","-nostdin","-loglevel","error","-f","x11grab","-framerate",str(FPS),
-            "-video_size",f"{WIDTH}x{HEIGHT}","-i",env["DISPLAY"],"-an","-c:v","mjpeg","-q:v","5",
-            "-f","image2pipe","pipe:1"],env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
-        children.append(capture)
-        def read_frames():
-            for frame in jpeg_frames(capture.stdout):
-                state.push(frame)
-        threading.Thread(target=read_frames,daemon=True).start()
+        def start_capture():
+            # The shared HA host already runs Chromium and Portall senders.
+            # Avoid FFmpeg's automatic per-core encoder/filter thread pools.
+            capture=subprocess.Popen(["ffmpeg","-nostdin","-loglevel","error","-filter_threads","1",
+                "-f","x11grab","-framerate",str(FPS),"-video_size",f"{WIDTH}x{HEIGHT}",
+                "-i",env["DISPLAY"],"-an","-c:v","mjpeg","-threads","1","-q:v","5",
+                "-f","image2pipe","pipe:1"],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            track(capture,"FFmpeg capture",capture.stderr)
+            def read_frames():
+                for frame in jpeg_frames(capture.stdout):
+                    state.push(frame)
+            threading.Thread(target=read_frames,daemon=True).start()
+            return capture
+        capture=start_capture()
+        capture_retries=0
         wait_ready(lambda:state.seq>0 and state.snapshot()["registered"],seconds=20)
         print(f"Native reference started on {iface}; local viewer http://127.0.0.1:{VIEW_PORT}/",flush=True)
         print("Trusted LAN only; stop receiver when not testing.",flush=True)
         while not done.wait(.5):
-            if any(child.poll() is not None for child in children):
-                raise RuntimeError("reference child exited; stopping all services")
+            exits=failed()
+            if exits and all(child is capture for child,_,_ in exits) and capture_retries<2:
+                # A failed capture is recoverable without invalidating the
+                # receiver/PIN. Never restart UxPlay silently or lose pairing.
+                print("Native AirPlay: "+failure_message(exits)+"; retry capture",flush=True)
+                children.remove(capture)
+                names.pop(capture,None)
+                capture.wait()
+                with state.lock:
+                    state.frame=None
+                capture_retries+=1
+                if done.wait(.5):
+                    break
+                capture=start_capture()
+            elif exits:
+                raise RuntimeError("Native AirPlay: "+failure_message(exits)+"; stopping receiver")
     finally:
         if server:
             server.shutdown()

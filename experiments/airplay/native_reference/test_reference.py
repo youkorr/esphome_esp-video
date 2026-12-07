@@ -1,6 +1,6 @@
 import io
 import unittest
-from reference import State,jpeg_frames
+from reference import State,jpeg_frames,diagnostic_kind
 
 class Tests(unittest.TestCase):
     def test_pin_lifecycle(self):
@@ -29,6 +29,10 @@ class Tests(unittest.TestCase):
         self.assertTrue(state.snapshot()["active"])
         state.line("Open connections: 0")
         self.assertFalse(state.snapshot()["active"])
+    def test_diagnostics(self):
+        self.assertEqual(diagnostic_kind("Error: Resource temporarily unavailable"),"resource unavailable")
+        self.assertEqual(diagnostic_kind("Cannot open display :33"),"cannot open X display")
+        self.assertIsNone(diagnostic_kind('*** CLIENT MUST NOW ENTER PIN = "0042" AS AIRPLAY PASSWORD'))
     def test_jpeg_parser(self):
         a=b"\xff\xd8one\xff\xd9"
         b=b"\xff\xd8two\xff\xd9"

@@ -1,3 +1,8 @@
+## 4.72.25-beta.23 — native runtime stability and diagnostics
+
+- Limit FFmpeg capture to one encoder/filter thread; retry only isolated capture exits (at most twice), retaining active receiver and pending PIN. Name the failing child, exit status and allowlisted error category without logging sensitive UxPlay output.
+- Validate actual published Portall image with shared PulseAudio sink and native RTSP PIN request on both architectures. Verify native adapter and worker source hashes.
+
 ## 4.72.25-beta.22 — native PIN lifetime and dashboard fallback
 
 - Preserve a pending PIN across the initial RTSP connection closing; clear after pairing, replacement, expiry or receiver stop.

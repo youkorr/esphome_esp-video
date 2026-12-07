@@ -216,7 +216,7 @@ jobs:
           set -eu
           image="$IMAGE:$VERSION"
           docker pull "$image"
-          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py portall/portall_display.py portall/portall_audio.py portall/secondary_display.py portall/receiver_settings.py; do
+          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py portall/portall_display.py portall/portall_audio.py portall/secondary_display.py portall/receiver_settings.py portall/native_airplay.py; do
             expected=$(sha256sum "$source" | cut -d ' ' -f 1)
             actual=$(docker run --rm --entrypoint sha256sum "$image" "/app/$(basename "$source")" | cut -d ' ' -f 1)
             if [ "$expected" != "$actual" ]; then
@@ -229,6 +229,9 @@ jobs:
             actual=$(docker run --rm --entrypoint sha256sum "$image" "/app/airplay_lab/$(basename "$source")" | cut -d ' ' -f 1)
             test "$expected" = "$actual"
           done
+          expected=$(sha256sum experiments/airplay/native_reference/reference.py | cut -d ' ' -f 1)
+          actual=$(docker run --rm --entrypoint sha256sum "$image" /app/native_airplay_worker.py | cut -d ' ' -f 1)
+          test "$expected" = "$actual"
           test "$(docker run --rm --entrypoint cat "$image" /app/BUNDLE)" = "$VERSION"
 
       - name: Check what the published image carries
@@ -238,3 +241,11 @@ jobs:
           docker run --rm --platform "${{ matrix.platform }}" \
             -v "$PWD/tools/checkimage.py:/checkimage.py:ro" \
             "$IMAGE:$VERSION" python /checkimage.py
+
+      - name: Test native receiver inside actual add-on image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker run --rm --platform "${{ matrix.platform }}" \
+            -v "$PWD/tools/checknative_airplay_image.py:/checknative_airplay_image.py:ro" \
+            --entrypoint python "$IMAGE:$VERSION" /checknative_airplay_image.py

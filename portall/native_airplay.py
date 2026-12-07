@@ -39,11 +39,18 @@ class Receiver:
         self.lock=threading.RLock()
         self.process=None
         self.cleanup=None
+        self.last_exit=None
         atexit.register(self.stop)
 
     def enabled(self):
         with self.lock:
-            return self.process is not None and self.process.poll() is None
+            if self.process is None:
+                return False
+            code=self.process.poll()
+            if code is not None and self.last_exit is None:
+                self.last_exit=code
+                print(f"Native AirPlay: worker stopped with status {code}; see process diagnostic above",flush=True)
+            return code is None
 
     def start(self):
         with self.lock:
@@ -56,6 +63,7 @@ class Receiver:
                 raise OSError("multicast route does not match selected panel LAN")
             env=dict(os.environ,PORTALL_AIRPLAY_EMBEDDED="1",
                      REFERENCE_NAME=self.config["name"],REFERENCE_SINK=self.sink)
+            self.last_exit=None
             self.process=subprocess.Popen([sys.executable,"-u",str(self.worker)],
                                           env=env,start_new_session=True)
             print("Native AirPlay: starting on selected panel LAN",flush=True)
@@ -72,6 +80,7 @@ class Receiver:
     def stop(self):
         with self.lock:
             process,self.process=self.process,None
+            self.last_exit=None
             if process is not None:
                 if process.poll() is None:
                     try:process.terminate()
