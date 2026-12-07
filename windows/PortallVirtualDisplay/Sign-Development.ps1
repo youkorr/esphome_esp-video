@@ -14,7 +14,8 @@ $client = Join-Path $Destination 'PortallDisplay.ps1'
 $helper = Join-Path $Destination 'PortallMonitor.exe'
 $installer = Join-Path $Destination 'Install-Portall.ps1'
 $app = Join-Path $Destination 'PortallDisplay.exe'
-foreach ($file in @($catalog,$inf,$dll,$client,$helper,$installer,$app)) {
+$gpu = Join-Path $Destination 'PortallCapture.dll'
+foreach ($file in @($catalog,$inf,$dll,$client,$helper,$installer,$app,$gpu)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
 }
 $sdk = Join-Path $PSScriptRoot 'packages\Microsoft.Windows.SDK.CPP.10.0.28000.3231'
@@ -38,7 +39,7 @@ try {
         Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null
     }
     # Preserve the already-generated catalog's INF/DLL hashes: do NOT modify the DLL.
-    foreach ($file in @($catalog,$helper,$app)) {
+    foreach ($file in @($catalog,$helper,$app,$gpu)) {
         & $signTool.FullName sign /fd SHA256 /s My /sha1 $thumb /v $file
         if ($LASTEXITCODE -ne 0) { throw "SignTool signing failed: $file" }
     }
@@ -46,7 +47,7 @@ try {
         $signature = Set-AuthenticodeSignature -FilePath $file -Certificate $cert -HashAlgorithm SHA256
         if ($signature.Status -ne 'Valid') { throw "Script signature failed: $file $($signature.Status)" }
     }
-    foreach ($file in @($catalog,$client,$helper,$installer,$app)) {
+    foreach ($file in @($catalog,$client,$helper,$installer,$app,$gpu)) {
         $signature = Get-AuthenticodeSignature -FilePath $file
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $thumb) {
             throw "Unexpected signature: $file $($signature.Status)"
@@ -59,7 +60,7 @@ try {
     # Build a self-contained GUI installer from the exact signed payload.
     $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $resources = @()
-    foreach ($name in @('PortallDevelopment.cer','PortallVirtualDisplay.cat','PortallVirtualDisplay.inf','PortallVirtualDisplay.dll','PortallMonitor.exe','PortallDisplay.exe','LICENSE-MS-PL.txt',
+    foreach ($name in @('PortallDevelopment.cer','PortallVirtualDisplay.cat','PortallVirtualDisplay.inf','PortallVirtualDisplay.dll','PortallMonitor.exe','PortallDisplay.exe','PortallCapture.dll','LICENSE-MS-PL.txt',
                         'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','LICENSE-WebView2.txt')) {
         $path = Join-Path $Destination $name
         $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash

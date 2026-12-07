@@ -232,15 +232,100 @@ public static class PortallDisplay {
         if(current==null||current.DeviceName!=name||current.Bounds!=bounds)
             throw new InvalidOperationException("Portall monitor changed or disconnected; reconnect. No other screen will be captured.");
     }
+    // Optional native backend. Load only the exact companion beside the
+    // installed executable, never a DLL discovered through the working directory.
+    sealed class GpuCapture : IDisposable {
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern IntPtr LoadLibraryEx(string path,IntPtr file,uint flags);
+        [DllImport("kernel32.dll",CharSet=CharSet.Ansi,ExactSpelling=true)]
+        static extern IntPtr GetProcAddress(IntPtr module,string name);
+        [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Abi();
+        [UnmanagedFunctionPointer(CallingConvention.StdCall,CharSet=CharSet.Unicode)]
+        delegate int Open(string name,int left,int top,int width,int height,int cursor,out IntPtr handle,
+            [Out] StringBuilder adapter,int chars,out uint vendor);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate int ReadFrame(IntPtr handle,IntPtr dest,int stride,int width,int height);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void Close(IntPtr handle);
+        IntPtr module,handle;
+        Open open;ReadFrame read;Close close;
+        readonly string mode;
+        bool disabled,hasFrame,baked;
+        long opened,lastFrame;
+        public string Backend {get{return handle!=IntPtr.Zero?"WGC/D3D11":"GDI";}}
+        public GpuCapture(string selected){mode=selected;disabled=mode=="cpu";}
+        static string LibraryPath(){return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PortallCapture.dll");}
+        T Export<T>(string name) where T:class {
+            IntPtr address=GetProcAddress(module,name);
+            if(address==IntPtr.Zero)throw new IOException("Missing GPU export "+name);
+            return Marshal.GetDelegateForFunctionPointer(address,typeof(T)) as T;
+        }
+        void Load(){
+            if(module!=IntPtr.Zero)return;
+            module=LoadLibraryEx(LibraryPath(),IntPtr.Zero,0x00000100|0x00000800);
+            if(module==IntPtr.Zero)throw new IOException("PortallCapture.dll unavailable ("+Marshal.GetLastWin32Error()+")");
+            if(Export<Abi>("PortallCaptureAbi")()!=1)throw new IOException("GPU ABI mismatch");
+            open=Export<Open>("PortallCaptureOpen");read=Export<ReadFrame>("PortallCaptureRead");close=Export<Close>("PortallCaptureClose");
+        }
+        public static void SelfTest(){
+            if(!File.Exists(LibraryPath()))return; // PowerShell-only deployment.
+            using(var g=new GpuCapture("auto")){
+                g.Load();
+                var primary=Screen.PrimaryScreen;
+                var b=primary.Bounds;
+                IntPtr rejected;uint vendor;
+                int hr=g.open(primary.DeviceName,b.Left,b.Top,b.Width,b.Height,0,out rejected,new StringBuilder(128),128,out vendor);
+                if(rejected!=IntPtr.Zero){g.close(rejected);throw new Exception("GPU accepted physical screen");}
+                if(hr>=0)throw new Exception("GPU did not reject primary screen");
+            }
+        }
+        void Fallback(string reason){
+            Pause();disabled=true;
+            Console.WriteLine("Capture GPU -> GDI : "+reason);
+        }
+        public void Pause(){
+            if(handle!=IntPtr.Zero){close(handle);handle=IntPtr.Zero;}
+            hasFrame=false;
+        }
+        // -1 uses existing GDI, 0 skips unchanged frame, 1 supplies BGR24.
+        public int Capture(Bitmap bitmap,Rectangle bounds,string name,bool cursor,long now){
+            if(disabled)return -1;
+            try{
+                if(handle!=IntPtr.Zero&&baked!=cursor)Pause();
+                if(handle==IntPtr.Zero){
+                    Load();var adapter=new StringBuilder(128);uint vendor;
+                    int hr=open(name,bounds.Left,bounds.Top,bounds.Width,bounds.Height,cursor?1:0,out handle,adapter,adapter.Capacity,out vendor);
+                    if(hr<0||handle==IntPtr.Zero){Fallback("WGC 0x"+unchecked((uint)hr).ToString("X8"));return -1;}
+                    opened=now;lastFrame=now;baked=cursor;hasFrame=false;
+                    string brand=vendor==0x10DE?"NVIDIA":vendor==0x1002||vendor==0x1022?"AMD":vendor==0x8086?"Intel":"Autre";
+                    Console.WriteLine("Capture GPU WGC/D3D11 : "+brand+" | "+adapter+" | JPEG CPU");
+                }
+                int result;
+                var data=bitmap.LockBits(new Rectangle(0,0,bitmap.Width,bitmap.Height),ImageLockMode.WriteOnly,PixelFormat.Format24bppRgb);
+                try{result=read(handle,data.Scan0,data.Stride,bitmap.Width,bitmap.Height);}
+                finally{bitmap.UnlockBits(data);}
+                if(result<0){Fallback("WGC frame "+result);return -1;}
+                if(result==1){hasFrame=true;lastFrame=now;return 1;}
+                if(!hasFrame&&now-opened>750){Fallback("aucune premiere image");return -1;}
+                // Do not re-encode unchanged content except for a low-rate
+                // keepalive, so the receiver's stale-frame timeout stays valid.
+                if(hasFrame&&now-lastFrame>=500){lastFrame=now;return 1;}
+                return 0;
+            }catch(Exception e){Fallback(e.Message);return -1;}
+        }
+        public void Dispose(){Pause();if(module!=IntPtr.Zero){FreeLibrary(module);module=IntPtr.Zero;}}
+    }
     static CapturedFrame CaptureFrame(Bitmap bitmap,Graphics graphics,Rectangle bounds,string name,bool extend,
-            int width,int quality,System.Diagnostics.Stopwatch clock,MemoryStream scratch=null,bool bakedCursor=true) {
+            int width,int quality,System.Diagnostics.Stopwatch clock,MemoryStream scratch=null,bool bakedCursor=true,GpuCapture gpu=null) {
         if(!AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),PerMonitorV2))DpiAware();
         var timer=System.Diagnostics.Stopwatch.StartNew();
         if(extend)CheckCaptureTarget(name,bounds);
         long captured=clock.ElapsedMilliseconds;
-        graphics.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
+        int result=gpu==null?-1:gpu.Capture(bitmap,bounds,name,bakedCursor,captured);
+        if(result==0){if(extend)CheckCaptureTarget(name,bounds);return null;}
+        if(result<0)graphics.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
         if(extend)CheckCaptureTarget(name,bounds);
-        if(bakedCursor)DrawCursor(graphics,bounds);
+        if(result<0&&bakedCursor)DrawCursor(graphics,bounds);
         double capture=timer.Elapsed.TotalMilliseconds;
         byte[] frame=Encode(bitmap,width,quality,scratch);
         if(frame.Length>2097152)throw new Exception("JPEG too large: lower quality");
@@ -255,6 +340,7 @@ public static class PortallDisplay {
         DpiAware();
         CheckWindow();
         CheckLatest();
+        GpuCapture.SelfTest();
         if(!IsPortallMonitorId(@"MONITOR\PTL0001\ABC") || IsPortallMonitorId(@"MONITOR\DEL1234\ABC") || IsPortallMonitorId(null)) throw new Exception("Monitor identity test failed");
         foreach(string good in new[]{"media playpause","media next","volume 4242 75","mute 7 1","master 0","master 100","mastermute 0"})
             if(!PcCommandAllowed(good))throw new Exception("PC command refused: "+good);
@@ -718,6 +804,12 @@ public static class PortallDisplay {
                 generation=epoch;return !stopped&&failure==null;
             }
         }
+        public bool WaitCapture(out int generation,out bool watching){
+            lock(gate){
+                if(!active&&!stopped&&failure==null)Monitor.Wait(gate,100);
+                generation=epoch;watching=active;return !stopped&&failure==null;
+            }
+        }
         public bool Publish(CapturedFrame frame,int generation){
             lock(gate){
                 if(!active||stopped||generation!=epoch)return false;
@@ -863,16 +955,19 @@ public static class PortallDisplay {
                 DpiAware();
                 using(var bitmap=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb))
                 using(var graphics=Graphics.FromImage(bitmap))
-                using(var scratch=new MemoryStream(256*1024)){
-                    double due=0;int generation;
-                    while(mailbox.WaitActive(out generation)){
+                using(var scratch=new MemoryStream(256*1024))
+                using(var gpu=new GpuCapture(Environment.GetEnvironmentVariable("PORTALL_CAPTURE_MODE")??"auto")){
+                    double due=0;int generation;bool watching;
+                    while(mailbox.WaitCapture(out generation,out watching)){
+                        if(!watching){gpu.Pause();due=0;continue;}
                         PaceUntil(clock,due);
                         int view=ViewCode(BoardView);
                         double start=clock.Elapsed.TotalMilliseconds;
-                        var frame=CaptureFrame(bitmap,graphics,bounds,selectedName,true,width,Volatile.Read(ref currentQuality),clock,scratch,!cursor.Enabled);
+                        var frame=CaptureFrame(bitmap,graphics,bounds,selectedName,true,width,Volatile.Read(ref currentQuality),clock,scratch,!cursor.Enabled,gpu);
+                        due=start+period;
+                        if(frame==null)continue;
                         frame.View=view;
                         if(view==ViewCode(BoardView))mailbox.Publish(frame,generation);
-                        due=start+period;
                     }
                 }
             }catch(Exception e){mailbox.Fail(e);window.Fail(e);}
@@ -889,7 +984,7 @@ public static class PortallDisplay {
             }catch(Exception e){window.Fail(e);mailbox.Stop();}
         }){IsBackground=true,Name="Portall PD09 ACK"};
         producer.Start();reader.Start();
-        Console.WriteLine("Video beta.9: protocol "+tag+" | window "+limit+" | latest JPEG | TCP send buffer "+tcp.SendBufferSize/1024+" KiB | adaptive JPEG "+(adaptive?"ON":"OFF"));
+        Console.WriteLine("Video beta.10: protocol "+tag+" | window "+limit+" | latest JPEG | TCP send buffer "+tcp.SendBufferSize/1024+" KiB | adaptive JPEG "+(adaptive?"ON":"OFF"));
         double reportAt=clock.Elapsed.TotalMilliseconds,send=0,capture=0,encode=0,age=0,credit=0;
         int sent=0,stale=0,sentView=0;
         bool paused=false;

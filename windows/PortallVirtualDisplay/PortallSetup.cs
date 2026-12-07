@@ -15,7 +15,7 @@ using System.Collections.Generic;
 internal static class Setup {
     static readonly string Target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Portall Display");
     static readonly string SystemDir = Environment.SystemDirectory;
-    static readonly string[] Names = {"PortallDevelopment.cer","PortallVirtualDisplay.cat","PortallVirtualDisplay.inf","PortallVirtualDisplay.dll","PortallMonitor.exe","PortallDisplay.exe","LICENSE-MS-PL.txt",
+    static readonly string[] Names = {"PortallDevelopment.cer","PortallVirtualDisplay.cat","PortallVirtualDisplay.inf","PortallVirtualDisplay.dll","PortallMonitor.exe","PortallDisplay.exe","PortallCapture.dll","LICENSE-MS-PL.txt",
                                       "Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE-WebView2.txt"};
     static string ReadOutput(Process p) {
         string s = p.StandardOutput.ReadToEnd();
@@ -133,7 +133,7 @@ internal static class Setup {
                     using(var key=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PortallDisplay")) {
                         key.SetValue("DisplayName","Portall Display (test)");
                         key.SetValue("Publisher","Portall");
-                        key.SetValue("DisplayVersion","4.72.25-beta.9");
+                        key.SetValue("DisplayVersion","4.72.25-beta.10");
                         key.SetValue("DisplayIcon",Path.Combine(Target,"PortallDisplay.exe"));
                         key.SetValue("UninstallString",Quote(setupPath)+" --uninstall");
                         key.SetValue("NoModify",1);key.SetValue("NoRepair",1);

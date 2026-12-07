@@ -1,3 +1,10 @@
+## 4.72.25-beta.10 — vendor-neutral GPU capture preview
+
+- Optional Windows Graphics Capture / D3D11 native backend, with automatic hardware adapter selection for NVIDIA, AMD and Intel and GDI fallback. The installer embeds and signs the new PortallCapture.dll. No CUDA runtime or vendor SDK needed.
+- Three GUI capture settings: Auto, CPU (GDI), GPU (WGC/D3D11). Auto and GPU both safely fall back to GDI. Applies to latest-JPEG PD09/PD10 only; legacy PD07/PD08 remain unchanged. Actual selected adapter is logged, not inferred from installed GPUs.
+- Native capture targets only the independently verified non-primary PTL0001 monitor, preserves Windows capture indicators, and stops in standby. Unchanged GPU frames skip JPEG encoding apart from a 500 ms keepalive. Existing monitor checks before/after capture and send remain.
+- GPU staging readback and BGR24 conversion remain CPU-side; JPEG is still the existing software encoder. nvJPEG, NVENC, direct P4 relay and TCP raw test are deferred. No wire protocol, audio, widgets or firmware change. GPU/virtual monitor support and performance require physical tests.
+
 ## 4.72.25-beta.9 — PD10 independent cursor (experimental)
 
 - Separate Windows cursor hotspot and common shape ID from JPEG capture. A dedicated pinned TLS PC10 connection (LAN port 7254) uses a short-lived capability issued only to the authenticated PD10 video session. Up to 120 Hz sampling target, changed coordinates plus periodic keepalive; no input injection or physical-screen coordinates. Standard shapes are vector approximations; custom cursors use a generic arrow.
