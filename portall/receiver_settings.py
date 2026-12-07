@@ -69,9 +69,11 @@ async function diagnostics(){
   const ap=fr?{supported:'Détecté',not_reported:'Non signalé',unknown:'Inconnu'}:{supported:'Detected',not_reported:'Not reported',unknown:'Unknown'};
   const wifi=fr?{online:'En ligne',offline:'Hors ligne',unknown:'Inconnu'}:{online:'Online',offline:'Offline',unknown:'Unknown'};
   const hci=fr?{ready:'Transport actif',not_ready:'Non disponible',disabled:'Désactivé',unsupported:'Non pris en charge',not_reported:'Capteur HCI à ajouter',unknown:'Inconnu'}:{ready:'Transport active',not_ready:'Not available',disabled:'Disabled',unsupported:'Unsupported',not_reported:'HCI sensor needed',unknown:'Unknown'};
+  const iap2=fr?{idle:'En attente du test',waiting_hci:'HCI indisponible',bad_peer:'Adresse invalide',initializing:'Initialisation',searching:'Recherche SDP',not_found:'Service non trouvé',ambiguous:'Service ambigu',connecting:'Connexion RFCOMM',rfcomm_open:'RFCOMM ouvert',detect_ok:'Réponse iAP2 reçue (test terminé)',bad_reply:'Réponse inattendue',failed:'Échec',timeout:'Délai dépassé',blocked:'Redémarrage requis',cancelled:'Annulé',unknown:'Module non signalé'}:{idle:'Waiting for test',waiting_hci:'HCI unavailable',bad_peer:'Invalid address',initializing:'Initializing',searching:'SDP search',not_found:'Service not found',ambiguous:'Ambiguous service',connecting:'RFCOMM connection',rfcomm_open:'RFCOMM open',detect_ok:'iAP2 reply received (test ended)',bad_reply:'Unexpected reply',failed:'Failed',timeout:'Timed out',blocked:'Restart required',cancelled:'Cancelled',unknown:'Module not reported'};
   const rows=[
    [fr?'Écran ESPHome (réseau)':'ESPHome panel (network)',wifi[d.panel_wifi]||wifi.unknown],
    [fr?'Écran : Bluetooth USB HCI':'Panel: USB Bluetooth HCI',hci[d.panel_hci]||hci.unknown],
+   [fr?'Écran : test iAP2':'Panel: iAP2 test',iap2[d.panel_iap2]||iap2.unknown],
    [fr?'Serveur : interfaces Wi-Fi':'Server: Wi-Fi interfaces',d.wifi_phys],
    [fr?'Serveur : contrôleurs Bluetooth':'Server: Bluetooth controllers',d.bluetooth_controllers],
    [fr?'Serveur : mode point d’accès Wi-Fi':'Server: Wi-Fi AP mode',ap[d.wifi_ap_mode]||ap.unknown],

@@ -3835,7 +3835,7 @@ def start(links, title="", subtitle="", theme="dark",
                     self.send_error(404)
                     return
                 report = carplay_probe.snapshot()
-                from carplay_probe import HCI_STATES
+                from carplay_probe import HCI_STATES, IAP2_STATES
                 # Use the provisioned panel only, never a caller-selected name.
                 panel = (status(carplay["panel"]) or {}) if status is not None else {}
                 hardware = panel.get("carplay_hardware") or {}
@@ -3843,6 +3843,8 @@ def start(links, title="", subtitle="", theme="dark",
                 hci = hardware.get("hci")
                 report["panel_wifi"] = wifi if wifi in ("online", "offline") else "unknown"
                 report["panel_hci"] = hci if hci in HCI_STATES or hci == "not_reported" else "unknown"
+                iap2 = hardware.get("iap2")
+                report["panel_iap2"] = iap2 if iap2 in IAP2_STATES else "unknown"
                 self._reply(json.dumps(report).encode(),"application/json")
             elif self.path==receiver_settings.CARPLAY_PATH:
                 self._reply(receiver_settings.CARPLAY_PAGE.encode(),"text/html; charset=utf-8",

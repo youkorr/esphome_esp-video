@@ -3401,3 +3401,7 @@ Beta.34 separates server diagnostics from the selected ESPHome panel. To report 
 ```
 
 The add-on uses the existing Home Assistant ESPHome integration to match the selected panel; no additional token, IP, radio operation or new container permission is required. `ready` is only an observation of the existing USB/Bluedroid transport, not proof of iAP2, Wi-Fi AP compatibility or Apple authentication. Without the sensor or a verified device association, the page reports missing or unknown telemetry.
+
+#### Beta.36: iAP2 transport experiment
+
+See [the explicit Bluetooth test](../experiments/carplay/IAP2-PROBE.md). This is not a CarPlay receiver. Existing AirPlay, speaker and HID options are unchanged; no automatic pairing, radio inquiry or Wi-Fi reconfiguration is added. Only enable the optional component on a test panel and start a probe against your own phone. A successful six-byte detection response does not authenticate or establish CarPlay.

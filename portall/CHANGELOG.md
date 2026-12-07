@@ -1,3 +1,8 @@
+## 4.72.25-beta.36 — experimental outbound iAP2 transport probe
+
+- Optional `portall_carplay` ESPHome component reuses the panel's USB HCI stack for one explicitly selected Bluetooth peer: SDP search for phone-side iAP2, authenticated/encrypted RFCOMM, six-byte iAP2 detection and bounded disconnect. No background inquiry, CarPlay EIR advertisement, authentication emulation, Wi-Fi credentials or full receiver. Failed or late operations cannot be reused for another peer. Existing configurations remain unchanged unless the component is selected.
+- Read-only selected-panel iAP2 test status in the add-on; no connection claim. Compile fixture enables A2DP and HID with the probe; host test checks peer parsing and fragmented detection responses.
+
 ## 4.72.25-beta.35 — firmware compilation and diagnostic isolation (experimental)
 
 - Compile a standalone ESP32-P4 ESPHome configuration with the USB Bluetooth controller diagnostic, A2DP and HID. Browser regression verifies the selected panel's transport status without claiming CarPlay connection. The add-on treats the diagnostic module as optional when reading panel status.

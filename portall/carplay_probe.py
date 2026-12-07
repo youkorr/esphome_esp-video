@@ -73,6 +73,7 @@ def inspect(sysroot=Path("/sys"),devroot=Path("/dev"),runroot=Path("/run"),ap_pr
 
 
 HCI_STATES = frozenset(("ready", "not_ready", "disabled", "unsupported"))
+IAP2_STATES = frozenset(("idle", "waiting_hci", "bad_peer", "initializing", "searching", "not_found", "ambiguous", "connecting", "rfcomm_open", "detect_ok", "bad_reply", "failed", "timeout", "blocked", "cancelled"))
 
 
 def panel_hardware(states, entity_ids):
@@ -96,7 +97,14 @@ def panel_hardware(states, entity_ids):
                and s["state"].startswith("portall-hci:")]
     hci = ("not_reported" if not reports else reports[0]
            if len(reports) == 1 and reports[0] in HCI_STATES else "unknown")
-    return {"wifi": "online", "hci": hci}
+    iap2 = [s["state"].partition(":")[2] for s in mine
+            if str(s.get("entity_id", "")).startswith("sensor.")
+            and isinstance(s.get("state"), str)
+            and s["state"].startswith("portall-iap2:")]
+    result = {"wifi": "online", "hci": hci}
+    if iap2:
+        result["iap2"] = iap2[0] if len(iap2) == 1 and iap2[0] in IAP2_STATES else "unknown"
+    return result
 
 
 def fresh_panel(sample, now):

@@ -42,6 +42,17 @@ class TestProbe(unittest.TestCase):
         self.assertEqual(panel_hardware([entity("sensor.panel_hci","unavailable"),other],ids),{"wifi":"offline","hci":"unknown"})
         self.assertEqual(panel_hardware(states+[entity("sensor.panel_hci","portall-hci:ready"),entity("sensor.panel_speaker","portall-hci:disabled")],ids)["hci"],"unknown")
 
+    def test_iap2_report(self):
+        def entity(eid, value):
+            return {"entity_id": eid, "state": value}
+        ids={"sensor.panel_iap2"}
+        states=[entity("sensor.other","portall-iap2:detect_ok"),entity("sensor.panel_iap2","portall-iap2:searching")]
+        self.assertEqual(panel_hardware(states,ids)["iap2"],"searching")
+        states[1]["state"]="portall-iap2:secret"
+        self.assertEqual(panel_hardware(states,ids)["iap2"],"unknown")
+        states[1]["state"]="portall-iap2:detect_ok"
+        self.assertEqual(panel_hardware(states,ids)["iap2"],"detect_ok")
+
     def test_panel_freshness(self):
         sample=(10,{"wifi":"online","hci":"ready"})
         self.assertEqual(fresh_panel(sample,40)["hci"],"ready")

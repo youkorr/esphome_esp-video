@@ -612,6 +612,8 @@ class PortallBT : public Component {
   bool bt_enabled() const { return !this->bt_off_; }
   /// Read-only transport observation; never a CarPlay or pairing readiness claim.
   const char *describe_controller() const;
+  /// An optional outbound accessory probe must not run during a normal pairing scan.
+  bool accessory_probe_allowed() const { return this->profiles_up_ && !this->bt_off_ && !this->reconnect_paused_; }
 
   /// Forget by ROLE rather than every bond at once: the speaker, or every
   /// input device. One device at a time is forget_input(slot), for a screen
