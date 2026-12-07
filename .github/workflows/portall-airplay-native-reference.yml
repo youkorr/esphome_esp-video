@@ -1,0 +1,32 @@
+name: Portall native AirPlay reference
+on:
+  push:
+    branches: [experimental-portall-airplay]
+    paths:
+      - 'experiments/airplay/native_reference/**'
+      - '.github/workflows/portall-airplay-native-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-reference:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 experiments/airplay/native_reference/test_reference.py
+      - run: docker build -t portall-airplay-reference experiments/airplay/native_reference
+      - name: Verify native runtime and Bonjour services
+        run: |
+          set -eu
+          docker run -d --name native-reference portall-airplay-reference
+          trap 'docker logs native-reference; docker rm -f native-reference' EXIT
+          docker exec native-reference uxplay -v
+          docker exec native-reference sh -c 'for i in $(seq 1 60); do if python3 -c "import urllib.request; print(urllib.request.urlopen(\"http://127.0.0.1:7262/state\",timeout=1).status)" 2>/dev/null; then exit 0; fi; sleep 1; done; exit 1'
+          docker exec native-reference sh -c 'apt-get update -qq && apt-get install -y -qq avahi-utils'
+          docker exec native-reference sh -c 'timeout 25 avahi-browse -rt _airplay._tcp > /tmp/airplay.txt && grep -F Portall-reference /tmp/airplay.txt'
+          docker exec native-reference sh -c 'timeout 25 avahi-browse -rt _raop._tcp > /tmp/raop.txt && grep -F Portall-reference /tmp/raop.txt'

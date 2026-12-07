@@ -1,0 +1,15 @@
+name: Portall AirPlay Reference
+version: "0.1.0"
+slug: portall_airplay_reference
+description: Independent native AirPlay compatibility experiment (not the Portall production receiver)
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: manual
+host_network: true
+init: false
+options:
+  name: Portall-reference
+schema:
+  name: str
