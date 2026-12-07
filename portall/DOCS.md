@@ -3324,13 +3324,19 @@ est conservé indépendamment du thème, sans redémarrage. AirPlay possède sa
 propre ligne, indisponible jusqu'à l'intégration du récepteur authentifié.
 Cette branche ne publie pas d'image d'add-on et ne modifie pas main.
 
-### AirPlay Lab — beta.16
+### AirPlay Lab — beta.17
 
 The optional diagnostic receiver is not yet a screen mirroring receiver.
-Configure `airplay_lab` in the add-on: enabled true, exact target panel name,
-Bonjour name, actual private IPv4 address of Home Assistant (bind), and actual
-private IPv4 of the test iPhone (peer). Restart the add-on, then on that
-screen open Réglages / Settings → Connexions / Connections and enable AirPlay.
+Configure only `airplay_lab.enabled: true`, the target panel name and the
+Bonjour name. Leave the old bind and peer overrides empty or omit them.
+Portall selects the actual local IPv4 interface by the route to that panel
+and restricts diagnostic connections to its actual private IPv4 subnet.
+It never binds every interface or authorizes a device by IP alone.
+Restart the add-on, then on that screen open Réglages / Settings →
+Connexions / Connections and enable AirPlay. Manual overrides remain
+optional for advanced diagnostics. If the panel is on another routed subnet
+or the interface cannot be selected unambiguously, activation fails closed
+and reports the reason in the add-on journal.
 The AirPlay (Lab) application offers the local pairing page. Enable only on a
 trusted LAN; no port forwarding. TCP 7260 and Bonjour discovery are used only
 while enabled; the switch always starts off after restart. The receiver advertises

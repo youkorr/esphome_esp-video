@@ -1,3 +1,9 @@
+## 4.72.25-beta.17 — automatic AirPlay LAN detection
+
+- No manual Home Assistant or iPhone IP required. Detect the private interface and real subnet on the route to the selected panel; advertise Bonjour only on that interface. Reject off-subnet peers. Legacy bind and peer fields are optional diagnostic overrides; blank or absent values use automatic mode.
+- Pairing still requires the local time-limited PIN and cryptographic identity verification. Discovery and diagnostic handshake only, no iOS mirroring or audio yet. AirPlay still starts OFF after restart.
+- Log routing and bind failures rather than silently requiring IP configuration. Windows client and firmware unchanged.
+
 ## 4.72.25-beta.16 — optional AirPlay discovery and pairing laboratory
 
 - Dashboard Settings > Connections: independent Windows receiver switch and opt-in AirPlay diagnostic switch. AirPlay requires explicit panel, HA LAN IPv4 and test phone IPv4. Off by default and after restart; off closes the diagnostic TCP listener and withdraws Bonjour. One allowed peer, local pairing window and private Ed25519 identity storage.

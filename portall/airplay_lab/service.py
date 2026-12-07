@@ -8,16 +8,98 @@ from .control import handle, service_properties, SERVICE
 PATH="/airplay-lab"
 PAIR=PATH+"/pairing"
 PORT=7260
+PRIVATE_NETS=tuple(ipaddress.IPv4Network(n) for n in
+                   ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+
+def private_ip(value):
+    ip=ipaddress.IPv4Address(value)
+    if not any(ip in net for net in PRIVATE_NETS):
+        raise ValueError("expected private LAN IPv4")
+    return ip
+
+def local_networks():
+    # ifaddr is a dependency of the already shipped zeroconf library.
+    import ifaddr
+    for adapter in ifaddr.get_adapters():
+        for entry in adapter.ips:
+            if not isinstance(entry.ip,str):
+                continue
+            try:
+                ip=private_ip(entry.ip)
+                net=ipaddress.IPv4Network((ip,entry.network_prefix),strict=False)
+            except ValueError:
+                continue
+            if (net.prefixlen<=30 and any(net.subnet_of(n) for n in PRIVATE_NETS)
+                    and ip not in (net.network_address,net.broadcast_address)):
+                yield ip,net
+
+def route_source(target):
+    # UDP connect is a route lookup; no application datagram is transmitted.
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
+        probe.connect((str(target),9))
+        return private_ip(probe.getsockname()[0])
+
+def select_lan(config,route_host):
+    """Use the route to the selected Portall panel, not the default VPN route.
+
+    Only bind an actual interface inside an RFC1918 subnet. No wildcard
+    listener, public address or inferred /24. Explicit legacy overrides may
+    constrain the interface/peer but are never required for ordinary use.
+    """
+    interfaces=list(local_networks())
+    requested=config.get("bind")
+    if requested:
+        source=private_ip(requested)
+        targets=[]
+    else:
+        if not route_host:
+            raise OSError("no target panel address for LAN detection")
+        try:
+            targets=list(dict.fromkeys(private_ip(item[4][0])
+                for item in socket.getaddrinfo(route_host,None,socket.AF_INET,socket.SOCK_DGRAM)
+                if any(ipaddress.IPv4Address(item[4][0]) in n for n in PRIVATE_NETS)))
+        except (ValueError,OSError) as exc:
+            raise OSError("cannot resolve selected panel's LAN IPv4") from exc
+        candidates=set()
+        for target in targets:
+            try:
+                ip=route_source(target)
+            except (OSError,ValueError):
+                continue
+            candidates.update((local,net) for local,net in interfaces
+                              if local==ip and target in net and target!=local)
+        if len(candidates)!=1:
+            raise OSError("no unique private interface on the panel's LAN")
+        source,network=candidates.pop()
+    if requested:
+        matches={net for local,net in interfaces if local==source}
+        if len(matches)!=1:
+            raise OSError("configured LAN IPv4 is not on a unique local interface")
+        network=matches.pop()
+    peer=config.get("peer")
+    if peer and (private_ip(peer) not in network or peer==str(source)):
+        raise OSError("optional peer is outside the selected LAN")
+    return str(source),network
+
+def peer_allowed(address,local,network,restriction=""):
+    try:
+        ip=ipaddress.IPv4Address(address)
+        return (ip in network and ip not in (network.network_address,
+                network.broadcast_address,ipaddress.IPv4Address(local))
+                and (not restriction or ip==ipaddress.IPv4Address(restriction)))
+    except ValueError:
+        return False
 
 def options(value):
     value=value if isinstance(value,dict) else {}
     if value.get("enabled") is not True:
         return None
     try:
-        bind=ipaddress.IPv4Address(str(value.get("bind") or ""))
-        peer=ipaddress.IPv4Address(str(value.get("peer") or ""))
-        nets=tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
-        if not all(any(ip in net for net in nets) for ip in (bind,peer)) or bind==peer:
+        bind=str(value.get("bind") or "").strip()
+        peer=str(value.get("peer") or "").strip()
+        bind=str(private_ip(bind)) if bind else ""
+        peer=str(private_ip(peer)) if peer else ""
+        if bind and bind==peer:
             return None
         name=str(value.get("name") or "Portall AirPlay Lab").strip()
         panel=str(value.get("panel") or "").strip()
@@ -28,9 +110,12 @@ def options(value):
         return None
 
 class Receiver:
-    def __init__(self,config,path,*,port=PORT,advertise=True):
+    def __init__(self,config,path,*,port=PORT,advertise=True,route_host=None):
         from .enrollment import KeyStore,Enrollment
         self.config=config
+        self.route_host=route_host
+        self.bound_ip=None
+        self.network=None
         self.store=KeyStore(path)
         self.enrollment=Enrollment(self.store)
         ident=hashlib.sha256(self.store.identity).digest()[:5]
@@ -60,20 +145,28 @@ class Receiver:
             info=None
             try:
                 listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-                listener.bind((self.config["bind"],self.port))
+                if not self.advertise and self.config.get("bind")=="127.0.0.1":
+                    # Local test harness only; never reachable through the
+                    # validated add-on options.
+                    bind="127.0.0.1"
+                    network=ipaddress.IPv4Network("127.0.0.0/8")
+                else:
+                    bind,network=select_lan(self.config,self.route_host)
+                listener.bind((bind,self.port))
                 listener.listen(2)
                 listener.settimeout(.25)
                 if self.advertise:
                     from zeroconf import Zeroconf,ServiceInfo,IPVersion
                     name=self.config["name"]
                     info=ServiceInfo(SERVICE,name+"."+SERVICE,
-                        addresses=[ipaddress.IPv4Address(self.config["bind"]).packed],
+                        addresses=[ipaddress.IPv4Address(bind).packed],
                         port=listener.getsockname()[1],
                         properties=service_properties(name,self.identity),
                         server="portall-lab-"+self.identity.replace(":","").lower()+".local.")
-                    zc=Zeroconf(interfaces=[self.config["bind"]],ip_version=IPVersion.V4Only)
+                    zc=Zeroconf(interfaces=[bind],ip_version=IPVersion.V4Only)
                     zc.register_service(info)
                 self.stop_event.clear()
+                self.bound_ip,self.network=bind,network
                 self.listener=listener
                 self.zc,self.info=zc,info
                 self.thread=threading.Thread(target=self._serve,args=(listener,),
@@ -84,8 +177,11 @@ class Receiver:
                 listener.close()
                 if zc is not None:
                     zc.close()
+                # Log the failure class and local routing/bind diagnostics,
+                # never a PIN, private identity or authentication payload.
+                print(f"AirPlay lab: cannot start ({type(exc).__name__}: {exc})",flush=True)
                 raise OSError("AirPlay diagnostic listener unavailable") from exc
-        print("AirPlay lab: discovery enabled; no playback advertised",flush=True)
+        print(f"AirPlay lab: Bonjour on {bind} ({network}); no playback advertised",flush=True)
 
     def _serve(self,listener):
         try:
@@ -98,7 +194,11 @@ class Receiver:
                     break
                 with conn:
                     with self.lock:
-                        if self.stop_event.is_set() or addr[0]!=self.config["peer"]:
+                        restriction=self.config.get("peer","")
+                        allowed=peer_allowed(addr[0],self.bound_ip,self.network,restriction)
+                        if not self.advertise and self.bound_ip=="127.0.0.1":
+                            allowed=addr[0]=="127.0.0.1" and restriction in ("","127.0.0.1")
+                        if self.stop_event.is_set() or not allowed:
                             continue
                         self.connection=conn
                         verifier=self.store.verifier()

@@ -568,7 +568,7 @@ JS = """<script>
           text.textContent = current.enabled ? words.enabled : words.disabled;
           toggle.disabled = !current.available;
           note.textContent = key==='airplay' ?
-            (!current.available ? (fr?'Activer le laboratoire dans l’add-on.':'Provision the lab in the add-on first.') :
+            (!current.available ? (fr?'Activer AirPlay dans l’add-on et sélectionner cet écran.':'Enable AirPlay in the add-on and select this screen.') :
              (fr?'Découverte et appairage de test uniquement. Pas de recopie ni de son.':'Discovery and pairing diagnostics only. No mirroring or audio.')) :
             !current.available ? (fr?'À configurer pour cet écran dans l’add-on.':'Configure this screen in the add-on first.') :
             (fr?'Application immédiate. Arrête ou autorise la réception sur cet écran.':'Applies immediately. Stops or allows reception on this screen.');

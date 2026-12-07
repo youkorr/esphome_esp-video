@@ -1,5 +1,7 @@
 """Actual listener and dashboard test (loopback fixture, no Bonjour claims)."""
 import json
+import ipaddress
+from unittest.mock import patch
 import pathlib
 import re
 import socket
@@ -8,14 +10,46 @@ import tempfile
 import urllib.request
 import urllib.error
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"portall"))
-from airplay_lab.service import Receiver,options,PATH,PAIR
+from airplay_lab.service import Receiver,options,PATH,PAIR,select_lan,peer_allowed
 import launcher
 from playwright.sync_api import sync_playwright, expect
 
 assert options({"enabled":True,"panel":"p","bind":"127.0.0.1","peer":"127.0.0.2"}) is None
 assert options({"enabled":True,"panel":"p","bind":"192.168.1.1","peer":"192.168.1.2"}) is not None
+auto=options({"enabled":True,"panel":"p","name":"Portall"})
+assert auto is not None and auto["bind"]==auto["peer"]==""
+assert options({"enabled":True,"panel":"p","bind":"","peer":""}) is not None
+ip=ipaddress.IPv4Address
+net=ipaddress.IPv4Network
+interfaces=[(ip("192.168.1.40"),net("192.168.1.0/24")),
+            (ip("172.30.0.1"),net("172.30.0.0/24"))]
+with patch("airplay_lab.service.local_networks",return_value=interfaces), \
+        patch("airplay_lab.service.route_source",return_value=ip("192.168.1.40")):
+    bound,lan=select_lan(auto,"192.168.1.15")
+    assert bound=="192.168.1.40" and lan==net("192.168.1.0/24")
+    assert peer_allowed("192.168.1.30",bound,lan)
+    assert peer_allowed("192.168.1.31",bound,lan)
+    assert not peer_allowed("192.168.2.31",bound,lan)
+    assert not peer_allowed("100.64.0.20",bound,lan)
+    assert not peer_allowed("192.168.1.255",bound,lan)
+    assert not peer_allowed("192.168.1.31",bound,lan,"192.168.1.30")
+    assert select_lan({**auto,"bind":"192.168.1.40"},None)==(bound,lan)
+    try:
+        select_lan(auto,"192.168.2.15")
+    except OSError:
+        pass
+    else:
+        raise AssertionError("off-subnet panel incorrectly accepted")
+with patch("airplay_lab.service.local_networks",return_value=interfaces), \
+        patch("airplay_lab.service.route_source",return_value=ip("172.30.0.1")):
+    try:
+        select_lan(auto,"192.168.1.15")
+    except OSError:
+        pass
+    else:
+        raise AssertionError("wrong route incorrectly accepted")
 with tempfile.TemporaryDirectory() as folder:
-    service=Receiver({"bind":"127.0.0.1","peer":"127.0.0.1","name":"Lab","panel":"p"},
+    service=Receiver({"bind":"127.0.0.1","peer":"","name":"Lab","panel":"p"},
                      pathlib.Path(folder)/"keys",port=0,advertise=False)
     assert not service.enabled()
     url=launcher.start([{"name":"Test","url":"https://example.test/"},

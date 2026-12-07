@@ -353,11 +353,10 @@ def check_reaches_sender(folder):
     if "airplay_lab" in schema:
         from unittest.mock import patch
         try:
-            lab = {"enabled": True, "panel": "probe", "name": "Portall Lab",
-                   "bind": "192.168.10.2", "peer": "192.168.10.3"}
+            lab = {"enabled": True, "panel": "probe", "name": "Portall Lab"}
             emitted({"panels": [panel], "airplay_lab": lab})
             actual = run.launcher.airplay_lab.options(run._config.get("airplay_lab"))
-            expected = {key: lab[key] for key in ("panel", "name", "bind", "peer")}
+            expected = {"panel": lab["panel"], "name": lab["name"], "bind": "", "peer": ""}
             if actual != expected:
                 faults.append("airplay_lab options lost in configuration loader")
             for invalid in ({**lab, "enabled": False}, {**lab, "bind": "0.0.0.0"},

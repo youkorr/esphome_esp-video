@@ -149,9 +149,11 @@ configuration:
       name:
         name: Bonjour name
       bind:
-        name: Home Assistant LAN IPv4
+        name: LAN IPv4 (optional diagnostic override)
+        description: Leave empty for automatic detection using the selected panel.
       peer:
-        name: Test iPhone IPv4
+        name: iPhone IPv4 (optional diagnostic override)
+        description: Leave empty. Local devices must still pair.
   secondary_display:
     name: 🖥️ Secondary display
     description: Optional Portall Display application. Extended Windows desktop, encrypted local connection and automatic standby.

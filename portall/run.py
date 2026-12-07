@@ -982,7 +982,8 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
         if ap and len(screens)==1 and str(screens[0]).casefold()==ap["panel"].casefold():
             try:
                 airplay_receiver=launcher.airplay_lab.Receiver(
-                    ap, appearance_file(label)+".airplay-private")
+                    ap, appearance_file(label)+".airplay-private",
+                    route_host=_SCREENS.get(str(screens[0]).lower(),{}).get("host"))
                 links.append({"name":"AirPlay (Lab)","url":launcher.airplay_lab.PATH,
                               "icon":"portall-airplay"})
             except (OSError,ValueError,ImportError):
@@ -1215,6 +1216,9 @@ def start_launchers(config, panels):
         if len(matches)==1:
             ap_target=screen_key(matches[0])
     if ap_target is None:
+        raw=config.get("airplay_lab")
+        if isinstance(raw,dict) and raw.get("enabled") is True:
+            say("AirPlay lab: select one enabled launcher screen and a valid Bonjour name; IP overrides are optional")
         config={**config,"airplay_lab":{"enabled":False}}
     entries = own_launchers(config, panels)
     house = config.get("links") or []

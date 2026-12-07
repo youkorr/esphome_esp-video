@@ -129,8 +129,8 @@ def reply(req, name, identity):
 
 
 def handle(sock, name, identity, verifier=None, enrollment=None):
-    # Only the test harness supplies a preauthorized verifier. Public lab
-    # discovery still advertises no media feature or pairing support.
+    # Discoverable LAN diagnostic; enrollment still requires a local PIN
+    # window, and Pair Verify requires a previously enrolled identity.
     from .pairing import SecureSocket, PairError
     reader = Reader(sock)
     secure = False

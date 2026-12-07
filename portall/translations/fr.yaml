@@ -152,9 +152,11 @@ configuration:
       name:
         name: Nom Bonjour
       bind:
-        name: IPv4 locale de Home Assistant
+        name: IPv4 locale (diagnostic facultatif)
+        description: Laisser vide pour la détection automatique du réseau de l’écran.
       peer:
-        name: IPv4 de l’iPhone de test
+        name: IPv4 de l’iPhone (diagnostic facultatif)
+        description: Laisser vide. Les appareils du réseau local doivent être appairés.
   secondary_display:
     name: 🖥️ Écran secondaire
     description: Application optionnelle Portall Display. Bureau Windows étendu, connexion locale chiffrée et mise en veille automatique.
