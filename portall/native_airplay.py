@@ -105,7 +105,10 @@ class Receiver:
             with OPENER.open(BASE+"/state",timeout=.4) as response:
                 data=json.loads(response.read(4096))
             return {"enabled":True,"registered":bool(data["registered"]),
-                    "pin":str(data["pin"])[:1024],"active":bool(data["active"])}
+                    "pin":str(data["pin"])[:1024],"active":bool(data["active"]),
+                    "session":bool(data.get("session")),
+                    "media":data.get("media") if data.get("media") in ("video","audio") else "",
+                    "frame_ready":bool(data.get("frame_ready"))}
         except (OSError,ValueError,TypeError,KeyError):
             return {"enabled":True,"registered":False,"pin":"","active":False}
 
@@ -156,10 +159,11 @@ async function state(){
  if(busy)return;busy=true;
  try{
   const r=await fetch('/airplay-native/state',{cache:'no-store'});if(!r.ok)throw Error();
-  const s=await r.json();pin.textContent=s.pin||'';active=!!s.active&&!s.pin;
-  wait.hidden=active;frame.hidden=!active;
+  const s=await r.json();pin.textContent=s.pin||'';active=!!s.active&&!s.pin&&s.media!=='audio';
+  const visible=active&&!!frame.getAttribute('src');
+  wait.hidden=visible;frame.hidden=!visible;
   if(!active){const old=frame.src;frame.removeAttribute('src');if(old.startsWith('blob:'))URL.revokeObjectURL(old);}
-  status.textContent=s.pin?'Saisissez ces quatre chiffres comme mot de passe AirPlay sur votre iPhone.':s.registered?'En attente de connexion':'Démarrage AirPlay…';
+  status.textContent=s.pin?'Saisissez ces quatre chiffres comme mot de passe AirPlay sur votre iPhone.':s.media==='audio'?'Audio AirPlay · aucune vidéo reçue':s.session?'Connexion établie · en attente de la vidéo…':s.registered?'En attente de connexion':'Démarrage AirPlay…';
  }catch(_){active=false;wait.hidden=false;frame.hidden=true;frame.removeAttribute('src');pin.textContent='';status.textContent='AirPlay indisponible';}
  finally{busy=false;}
 }
@@ -171,6 +175,7 @@ async function picture(){
   const blob=await r.blob();if(!active)return;
   const url=URL.createObjectURL(blob),old=frame.src;
   frame.src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);
+  wait.hidden=true;frame.hidden=false;
  }catch(_){}finally{frameBusy=false;}
 }
 state();setInterval(state,350);setInterval(picture,67);
@@ -183,28 +188,52 @@ PROMPT="""<style>
 #native-airplay-prompt::backdrop{background:#070b18bb}
 #native-airplay-prompt h2{margin:0 0 16px;font-size:26px}
 #native-airplay-code{font:bold clamp(44px,12vw,110px)/1.15 system-ui;letter-spacing:.14em;margin:20px 0}
+#native-airplay-prompt.video{width:100vw;height:100vh;max-width:100vw;max-height:100vh;padding:0;border:0;border-radius:0;background:#101827}
+#native-airplay-picture{width:100%;height:100%;object-fit:contain;display:block}
+#native-airplay-picture[hidden],#native-airplay-copy[hidden]{display:none}
 </style><dialog id="native-airplay-prompt" aria-labelledby="native-airplay-title">
-<h2 id="native-airplay-title">AirPlay · Portall</h2>
-<p id="native-airplay-hint"></p><div id="native-airplay-code"></div>
+<div id="native-airplay-copy"><h2 id="native-airplay-title">AirPlay · Portall</h2>
+<p id="native-airplay-hint"></p><div id="native-airplay-code"></div></div>
+<img id="native-airplay-picture" hidden alt="AirPlay">
 </dialog><script>
 (()=>{
  const dialog=document.getElementById('native-airplay-prompt'), code=document.getElementById('native-airplay-code');
  const fr=(navigator.language||'').toLowerCase().startsWith('fr');
- document.getElementById('native-airplay-hint').textContent=fr?'Saisissez ce code comme mot de passe AirPlay sur votre iPhone.':'Enter this code as the AirPlay password on your iPhone.';
- let busy=false;
- function hide(){if(dialog.open)dialog.close();code.textContent='';}
+ const hint=document.getElementById('native-airplay-hint'),picture=document.getElementById('native-airplay-picture'),copy=document.getElementById('native-airplay-copy');
+ let busy=false,frameBusy=false,video=false;
+ function clearPicture(){
+  const old=picture.src;picture.removeAttribute('src');if(old.startsWith('blob:'))URL.revokeObjectURL(old);
+  picture.hidden=true;copy.hidden=false;dialog.classList.remove('video');
+ }
+ function hide(){video=false;clearPicture();if(dialog.open)dialog.close();code.textContent='';}
  async function refresh(){
   if(busy)return;busy=true;
   try{
    const r=await fetch('/airplay-native/state',{cache:'no-store',credentials:'same-origin'});
    if(!r.ok){hide();return;}
-   const s=await r.json();
-   if(!s.enabled||!/^[0-9]{4}$/.test(s.pin||'')||s.active){hide();return;}
-   code.textContent=s.pin;
+   const s=await r.json(),hasPin=/^[0-9]{4}$/.test(s.pin||'');
+   if(!s.enabled||!(hasPin||s.session||s.active)){hide();return;}
+   video=!!s.active&&!hasPin&&s.media!=='audio';
+   if(!video)clearPicture();
+   code.textContent=hasPin?s.pin:'';
+   hint.textContent=hasPin?(fr?'Saisissez ce code comme mot de passe AirPlay sur votre iPhone.':'Enter this code on your iPhone.'):
+      s.media==='audio'?(fr?'Audio AirPlay · aucune vidéo reçue':'AirPlay audio · no video received'):
+      (fr?'Connexion établie · en attente de la vidéo…':'Connected · waiting for video…');
    if(!dialog.open)dialog.showModal();
   }catch(_){hide();}finally{busy=false;}
  }
+ async function draw(){
+  if(!video||frameBusy)return;frameBusy=true;
+  try{
+   const r=await fetch('/airplay-native/frame',{cache:'no-store'});
+   if(!r.ok||!video)return;
+   const blob=await r.blob();if(!video)return;
+   const old=picture.src;picture.src=URL.createObjectURL(blob);
+   if(old.startsWith('blob:'))URL.revokeObjectURL(old);
+   picture.hidden=false;copy.hidden=true;dialog.classList.add('video');
+  }catch(_){}finally{frameBusy=false;}
+ }
  dialog.addEventListener('cancel',e=>e.preventDefault());
- refresh();setInterval(refresh,350);
+ refresh();setInterval(refresh,350);setInterval(draw,67);
 })();
 </script>"""

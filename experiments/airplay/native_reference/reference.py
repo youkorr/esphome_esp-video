@@ -75,6 +75,9 @@ class State:
         self.pin=""
         self.until=0
         self.active=False
+        self.media=""
+        self.negotiating_until=0
+        self.frame_reported=False
         self.registered=False
         self.frame=None
         self.seq=0
@@ -107,34 +110,65 @@ class State:
                 print("Native AirPlay: pairing request received",flush=True)
             if "registered new client:" in line or "Client authentication success" in line:
                 self.pin=""
-                print("Native AirPlay: client authenticated",flush=True)
-            if "raop_rtp_mirror starting mirroring" in line or "ct=" in line and "audioFormat=" in line:
+                self.negotiating_until=self.clock()+25
+                print("Native AirPlay: client authenticated; waiting for media",flush=True)
+            if "raop_rtp_mirror starting mirroring" in line or "Mirroring initialized successfully" in line:
                 self.pin=""
+                if self.media!="video":
+                    print("Native AirPlay: mirroring stream requested",flush=True)
+                    self.frame_reported=False
+                self.media="video"
                 self.active=True
-            if ("Open connections: 0" in line or "lost connection with client" in line
-                    or "video stream is stopping" in line or "raop_rtp_mirror stopping" in line):
+            elif "ct=" in line and "audioFormat=" in line:
+                self.pin=""
+                if not self.active:
+                    self.media="audio"
+                    print("Native AirPlay: audio stream requested",flush=True)
+                self.active=True
+            if ("Open connections: 0" in line or "lost connection with client" in line):
                 # The sender can close the initial RTSP connection while
                 # its password dialog is open, then reconnect for pair-setup.
                 # A pending code is not a media session. Keep it until expiry,
                 # a replacement code, successful pairing or receiver shutdown.
+                if self.active:
+                    print("Native AirPlay: media session ended",flush=True)
+                    self.negotiating_until=0
                 self.active=False
+                self.media=""
+                self.frame_reported=False
                 self.frame=None
+            elif "video_reset: type = RTP_Shutdown" in line or "raop_rtp_mirror stopping" in line:
+                # A renderer reset can happen during a stream transition.
+                if self.media=="video":
+                    self.media=""
+                    self.active=False
+                    self.negotiating_until=self.clock()+8
 
     def snapshot(self):
         with self.lock:
             if self.pin and self.clock()>=self.until:
                 self.pin=""
-            return {"name":self.name,"pin":self.pin,"active":self.active,"registered":self.registered}
+            return {"name":self.name,"pin":self.pin,"active":self.active,"registered":self.registered,
+                    "session":bool(self.pin or self.active or self.clock()<self.negotiating_until),
+                    "media":self.media,
+                    "frame_ready":bool(self.active and self.media=="video" and self.frame
+                                       and self.clock()-self.last_frame<3)}
 
     def push(self,frame):
         with self.lock:
             self.frame=frame
             self.seq+=1
             self.last_frame=self.clock()
+            if self.active and self.media=="video" and not self.frame_reported:
+                self.frame_reported=True
+                print("Native AirPlay: local JPEG capture available",flush=True)
 
 def jpeg_frames(stream,limit=2_000_000):
     data=bytearray()
-    while chunk:=stream.read(65536):
+    # BufferedReader.read(n) can wait for 64 KiB even when several small
+    # JPEGs are already available (e.g. an idle or mostly black X display).
+    read=getattr(stream,"read1",stream.read)
+    while chunk:=read(65536):
         data.extend(chunk)
         while True:
             start=data.find(b"\xff\xd8")
@@ -187,7 +221,8 @@ def local_server(state):
                 body,mime=json.dumps(state.snapshot()).encode(),"application/json"
             elif self.path=="/frame":
                 with state.lock:
-                    body=state.frame if state.active and not state.pin else None
+                    body=(state.frame if state.active and state.media=="video" and not state.pin
+                          and state.clock()-state.last_frame<3 else None)
                 if body is None:
                     self.send_error(404)
                     return

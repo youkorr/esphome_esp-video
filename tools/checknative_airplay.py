@@ -39,7 +39,7 @@ assert s.request(False,viewer,viewer)==previous
 assert s.request(True,home,viewer)==viewer
 assert s.request(False,previous,viewer) is None
 assert s.request(True,home,viewer,manual=True) is None
-assert s.request(True,home,viewer) is None
+assert s.request(True,home,viewer)==viewer
 assert s.request(False,home,viewer) is None
 
 class Fixture:
@@ -48,12 +48,15 @@ class Fixture:
     pin=""
     active=False
     phase="off"
+    session=False
+    media=""
     def enabled(self):return self.on
     def start(self):self.on=True;self.phase="starting"
-    def stop(self):self.on=False;self.pin="";self.active=False;self.phase="off"
+    def stop(self):self.on=False;self.pin="";self.active=False;self.session=False;self.media="";self.phase="off"
     def status(self):return self.phase
     def state(self):
-        return {"enabled":self.on,"registered":self.on,"pin":self.pin,"active":self.active}
+        return {"enabled":self.on,"registered":self.on,"pin":self.pin,"active":self.active,
+                "session":self.session,"media":self.media,"frame_ready":self.active}
     def frame(self):
         if not self.active:return None
         buf=io.BytesIO()
@@ -104,10 +107,19 @@ with sync_playwright() as pw:
     nav=Session()
     destination=nav.request(watch.pending,url,watch.url)
     assert destination==base+native_airplay.PATH
-    page.goto(destination)
-    expect(page.locator("#pin")).to_have_text("0042")
+    # Test the independent dashboard path without a synthetic page.goto.
     receiver.pin=""
+    receiver.session=True
+    expect(page.locator("#native-airplay-hint")).to_contain_text("en attente de la vidéo")
+    page.wait_for_timeout(3500)
+    assert watch.pending,"authentication-to-media transition lost"
     receiver.active=True
+    receiver.media="audio"
+    expect(page.locator("#native-airplay-hint")).to_contain_text("Audio AirPlay")
+    receiver.media="video"
+    expect(page.locator("#native-airplay-picture")).to_be_visible(timeout=5000)
+    page.wait_for_function("document.querySelector('#native-airplay-picture').naturalWidth===64")
+    page.goto(destination)
     expect(page.locator("#wait")).not_to_be_visible()
     page.wait_for_function("document.querySelector('#frame').naturalWidth===64")
     receiver.stop()

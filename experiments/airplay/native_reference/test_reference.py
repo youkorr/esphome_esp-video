@@ -45,6 +45,30 @@ class Tests(unittest.TestCase):
         self.assertNotIn("secret",output.getvalue())
         self.assertNotIn("private-client-id",output.getvalue())
         self.assertEqual(state.last_stage,"SETUP other")
+    def test_session_media_lifecycle(self):
+        now=[0]
+        state=State("Reference",clock=lambda:now[0])
+        state.line("Client authentication success")
+        self.assertTrue(state.snapshot()["session"])
+        self.assertFalse(state.snapshot()["active"])
+        now[0]=10
+        self.assertTrue(state.snapshot()["session"])
+        state.line("ct=2 spf=352 usingScreen=0 isMedia=1  audioFormat=0x1")
+        self.assertEqual(state.snapshot()["media"],"audio")
+        state.line("raop_rtp_mirror starting mirroring")
+        self.assertEqual(state.snapshot()["media"],"video")
+        state.push(b"jpeg")
+        self.assertTrue(state.snapshot()["frame_ready"])
+        state.line("This packet indicates video stream is stopping")
+        self.assertTrue(state.snapshot()["active"])
+        now[0]=14
+        self.assertFalse(state.snapshot()["frame_ready"])
+        state.line("Open connections: 0")
+        self.assertFalse(state.snapshot()["session"])
+        self.assertFalse(state.snapshot()["active"])
+        state.line("Client authentication success")
+        now[0]=40
+        self.assertFalse(state.snapshot()["session"])
     def test_jpeg_parser(self):
         a=b"\xff\xd8one\xff\xd9"
         b=b"\xff\xd8two\xff\xd9"

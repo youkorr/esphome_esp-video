@@ -2499,7 +2499,7 @@ class NativeAirplayWatch:
                 now=time.monotonic()
                 if not state.get("enabled"):
                     last=0.0
-                elif state.get("pin") or state.get("active"):
+                elif state.get("pin") or state.get("session") or state.get("active"):
                     last=now
                 # Preserve the viewer between PIN confirmation and media setup.
                 pending=last>0 and now-last<3.0
@@ -2525,8 +2525,9 @@ class NativeAirplaySession:
             self.handled=False
             return previous if allowed and not manual and here==viewer else None
         if manual:
-            self.handled=True
-            self.previous=None
+            if self.handled:
+                self.previous=None
+            return None
         if self.handled or not allowed:
             return None
         self.handled=True
@@ -10654,8 +10655,7 @@ def main():
                         destination=native_airplay_session.request(
                             native_airplay.pending,page.url,native_airplay.url,
                             allowed=awake and not (alert is not None and alert.on),
-                            manual=bool(asked_home or asked_open is not None or
-                                        (asked_any and not native_airplay_session.handled)))
+                            manual=bool(asked_home or asked_open is not None))
                         if destination:
                             if saver is not None and saver.on:
                                 saver.hide("AirPlay")
@@ -10665,6 +10665,7 @@ def main():
                                 last_shot=composed_look=None
                                 if injector is not None:
                                     injector.release()
+                            print("Native AirPlay: "+("opening local viewer" if destination==native_airplay.url else "restoring previous page"),flush=True)
                             asked_open=destination
                         if native_airplay.pending:
                             idle_since=started

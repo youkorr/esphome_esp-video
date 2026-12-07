@@ -1,3 +1,9 @@
+## 4.72.25-beta.27 — keep authenticated AirPlay viewer alive
+
+- Retain the authenticated negotiation phase for up to 25 seconds; distinguish audio-only from mirroring, log capture readiness and navigation. Do not interpret video transition packets as a disconnected session. Read available FFmpeg JPEG bytes without waiting for a full 64 KiB buffer.
+- Dashboard fallback now displays the actual local JPEG relay fullscreen, not only the PIN. Keep dedicated viewer navigation for other pages. Browser test covers auth-to-media gap and dashboard frame without manually opening the viewer.
+- Keep direct YouTube HLS disabled until authenticated HLS path is validated; mirror mode and direct app streaming are distinct.
+
 ## 4.72.25-beta.26 — avoid legacy PIN/Digest mismatch during SETUP
 
 - Use upstream random-password mode `-pw` (no fixed password) instead of `-pin`. In pinned UxPlay 1.74, the legacy PIN callback returns NULL and length -2, but the SETUP Digest path treats any nonzero length as a password; a client sending Authorization can reach strlen(NULL). This is a plausible cause of the observed SIGSEGV, not a confirmed native backtrace. Keep authentication mandatory and show a newly generated four-digit code for each connection. Digest MD5 is weaker than Apple legacy pairing; use only on a trusted LAN.
