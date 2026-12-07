@@ -3301,3 +3301,8 @@ Use the matching Windows installer. With the same video, width, JPEG quality and
 ### PD09 low-latency transport (4.72.25-beta.8)
 
 With video disconnected, use Debit PC -> HA after pairing. The fixed 8 MiB TLS upload measures the same TCP port as video but does not publish images. Then reconnect with PD09 selected, window 2, TCP 256 KiB, adaptive JPEG off and A/V offset zero. Compare with PD08 by unchecking Dernier JPEG, and optionally try window 3 or 4 and 64/512 KiB socket buffers one variable at a time. Larger windows can increase latency. Replaced frames are intentional unsent-frame drops; compare ACK FPS with add-on and panel FPS. Enable adaptive JPEG only after the fixed-quality baseline. Existing audio and panel firmware are unchanged.
+
+
+### Independent cursor (4.72.25-beta.9)
+
+Install matching add-on and Windows client. Keep Dernier JPEG and ACK asynchrone enabled, window 2, TCP 256 KiB, A/V offset zero. Check Curseur independant (PD10); the client logs PC10 and cursor updates/s. The additional authenticated TLS listener uses TCP 7254 on the same LAN address as the video receiver. No manual Internet exposure is required. If unavailable, the client retains the baked cursor. Uncheck and reconnect to compare PD09 with the same video and audio. The overlay is composed in Chromium, not yet directly in the ESP32-P4 framebuffer; 120 Hz is the coordinate sampling target, not a physical display refresh claim. Custom cursor artwork and raw TCP benchmarking are not part of this release.

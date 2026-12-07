@@ -24,6 +24,7 @@ import portall_files
 from windows_discovery import lan_ipv4, route_ip
 
 PORT = 7251
+CURSOR_PORT = 7254
 MAGIC = b"PD02"
 SPEEDTEST_BYTES = 8 * 1024 * 1024
 
@@ -179,6 +180,63 @@ def receive_speedtest(conn, log=None):
     return True
 
 
+def receive_cursor(conn, bridge):
+    # A short-lived random capability, delivered only over the authenticated
+    # video connection. No reusable pairing credential on this channel.
+    if exact(conn, 4, 3) != b"PC10":
+        return False
+    token = exact(conn, 32, 3)
+    if not bridge.attach_cursor(token):
+        conn.sendall(b"\x00")
+        return False
+    try:
+        conn.sendall(b"\x01")
+        while True:
+            shape, x, y = struct.unpack("!BHH", exact(conn, 5, 2))
+            if not bridge.update_cursor(token, shape, x, y):
+                return False
+    finally:
+        bridge.detach_cursor(token)
+
+
+def start_cursor(address, context, bridge, stop, log):
+    """One bounded independent LAN listener; failure keeps the baked cursor."""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind((address, CURSOR_PORT))
+        server.listen(1)
+        server.settimeout(0.5)
+    except OSError as error:
+        server.close()
+        log(f"Portall Cursor unavailable: {error}")
+        return
+    bridge.cursor_port = CURSOR_PORT
+
+    def serve():
+        try:
+            with server:
+                while not stop.is_set():
+                    try:
+                        raw, peer = server.accept()
+                    except socket.timeout:
+                        continue
+                    with raw:
+                        if not lan_ipv4(peer[0]):
+                            continue
+                        try:
+                            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                            raw.settimeout(3)
+                            with context.wrap_socket(raw, server_side=True) as conn:
+                                receive_cursor(conn, bridge)
+                        except (OSError, EOFError, ValueError):
+                            pass
+        finally:
+            bridge.cursor_port = 0
+    threading.Thread(target=serve, name="portall-cursor", daemon=True).start()
+    log(f"Portall Cursor PC10 TLS: {address}:{CURSOR_PORT}")
+
+
 def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0, 0), audio_gate=None, log=None):
     mode = exact(conn, 5)
     if mode == b"PT09R":
@@ -195,7 +253,8 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     # or no widgets at all, and is answered like a heartbeat.
     # PD08 keeps ordered replies and the PD07 wire format. A capable PC
     # may send a second frame before consuming the first reply.
-    fast = mode in (b"PD07P", b"PD07R", b"PD08P", b"PD08R", b"PD09P", b"PD09R")
+    separate_cursor = mode in (b"PD10P", b"PD10R")
+    fast = separate_cursor or mode in (b"PD07P", b"PD07R", b"PD08P", b"PD08R", b"PD09P", b"PD09R")
     views = fast or mode in (b"PD06P", b"PD06R")
     events = views or mode in (b"PD05P", b"PD05R")
     demand = events or mode in (b"PD04P", b"PD04R")
@@ -208,12 +267,19 @@ def receive(conn, bridge, pairing, pin, credential_file, profile, dimensions=(0,
     conn.sendall(struct.pack("!BHB", profile[0] if fast else min(30, profile[0]), *profile[1:]))
     if native:
         conn.sendall(struct.pack("!HH", *dimensions))
-    ticket = audio_gate.begin() if demand and audio_gate is not None else None
-    if events:
-        bridge.input_session(True)
+    cursor_token = None
+    ticket = None
     try:
+        if separate_cursor:
+            cursor_token = bridge.begin_cursor()
+            conn.sendall(struct.pack("!H", bridge.cursor_port) + cursor_token)
+        ticket = audio_gate.begin() if demand and audio_gate is not None else None
+        if events:
+            bridge.input_session(True)
         return receive_video(conn, bridge, demand, native, events, views, log)
     finally:
+        if cursor_token is not None:
+            bridge.end_cursor(cursor_token)
         if events:
             bridge.input_session(False)
         if ticket is not None:
@@ -301,6 +367,7 @@ def start(bridge, panel_host, log, *, panel_name, profile, dimensions=(0, 0), au
                 if audio_gate is not None:
                     portall_audio.start(address, context, credential_file, audio_gate,
                                         audio_sink, exact, lan_ipv4, stop, log)
+                start_cursor(address, context, bridge, stop, log)
                 if files_root:
                     portall_files.start(address, context, credential_file, files_root,
                                         exact, lan_ipv4, stop, log)

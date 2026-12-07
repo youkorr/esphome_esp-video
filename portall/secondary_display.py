@@ -24,6 +24,8 @@ FRAME = PATH + "/frame"
 PAIR = PATH + "/pair"
 VIEW = PATH + "/view"
 INPUT = PATH + "/input"
+CURSOR = PATH + "/cursor"
+CURSOR_TTL = 0.8
 VIEW_TTL = 2.0
 # Touches on the picture, held for the PC until its next frame is answered.
 # The PC answers about thirty frames a second, so a short queue is plenty;
@@ -161,6 +163,95 @@ class Bridge:
         self._input = collections.deque(maxlen=INPUT_HELD)
         self._input_sessions = 0
         self._view = None
+        self.cursor_port = 0
+        self._cursor_token = None
+        self._cursor_attached = False
+        self._cursor_state = (0, 0, 0)
+        self._cursor_received = 0.0
+        self._cursor_stream = None
+        self._cursor_changed = threading.Condition(self._lock)
+
+    def begin_cursor(self):
+        with self._cursor_changed:
+            self._cursor_token = secrets.token_bytes(32)
+            self._cursor_attached = False
+            self._cursor_state = (0, 0, 0)
+            self._cursor_changed.notify_all()
+            return self._cursor_token
+
+    def end_cursor(self, token):
+        with self._cursor_changed:
+            if self._cursor_token == token:
+                self._cursor_token = None
+                self._cursor_attached = False
+                self._cursor_state = (0, 0, 0)
+                self._cursor_changed.notify_all()
+
+    def cursor_enabled(self):
+        with self._lock:
+            return self._cursor_token is not None
+
+    def attach_cursor(self, token):
+        with self._lock:
+            if self._cursor_token is None or self._cursor_attached or not hmac.compare_digest(token, self._cursor_token):
+                return False
+            self._cursor_attached = True
+            return True
+
+    def update_cursor(self, token, shape, x, y):
+        if not (0 <= shape <= 10 and 0 <= x <= 65535 and 0 <= y <= 65535):
+            return False
+        with self._cursor_changed:
+            if self._cursor_token != token or not self._cursor_attached:
+                return False
+            state = (shape, x, y) if self._viewer is not None and self._clock() < self._viewer_until else (0, 0, 0)
+            self._cursor_received = self._clock()
+            if state != self._cursor_state:
+                self._cursor_state = state
+                self._cursor_changed.notify_all()
+            return True
+
+    def detach_cursor(self, token):
+        with self._cursor_changed:
+            if self._cursor_token == token:
+                self._cursor_attached = False
+                self._cursor_state = (0, 0, 0)
+                self._cursor_changed.notify_all()
+
+    def _cursor_now(self, viewer):
+        # Called with the bridge lock held. A cursor stream never renews the
+        # viewer lease; only the real video page can do that.
+        if (self._cursor_token is None or not self._cursor_attached or viewer != self._viewer
+                or self._clock() >= self._viewer_until or self._clock() - self._cursor_received > CURSOR_TTL):
+            return (0, 0, 0)
+        return self._cursor_state
+
+    def cursor_state(self, viewer):
+        with self._lock:
+            return self._cursor_now(viewer)
+
+    def claim_cursor_stream(self, viewer):
+        with self._lock:
+            if self._cursor_token is None or viewer != self._viewer or self._clock() >= self._viewer_until or self._cursor_stream is not None:
+                return None
+            self._cursor_stream = object()
+            return self._cursor_stream
+
+    def next_cursor(self, viewer, claim, previous):
+        with self._cursor_changed:
+            if self._cursor_stream != claim or self._cursor_token is None or viewer != self._viewer or self._clock() >= self._viewer_until:
+                return None
+            state = self._cursor_now(viewer)
+            if state == previous:
+                self._cursor_changed.wait(0.1)
+            if self._cursor_stream != claim or self._cursor_token is None or viewer != self._viewer or self._clock() >= self._viewer_until:
+                return None
+            return self._cursor_now(viewer)
+
+    def release_cursor_stream(self, claim):
+        with self._cursor_changed:
+            if self._cursor_stream == claim:
+                self._cursor_stream = None
 
     def set_view(self, code):
         """What the PC says it shows on the Portall screen (PD06): 1 its
@@ -221,6 +312,8 @@ class Bridge:
                 self._viewer_until = 0.0
                 self._frame = None
                 self._input.clear()
+                self._cursor_state = (0, 0, 0)
+                self._cursor_changed.notify_all()
             return True
 
     def viewer_active(self):
@@ -230,6 +323,8 @@ class Bridge:
             self._viewer = None
             self._frame = None
             self._input.clear()
+            self._cursor_state = (0, 0, 0)
+            self._cursor_changed.notify_all()
             return False
 
     def authorized(self, value):
@@ -283,6 +378,9 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#111827;color:#f8fafc;font:18px system-ui}
 #frame{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#remoteCursor{position:fixed;left:0;top:0;width:25px;height:25px;z-index:2;pointer-events:none;will-change:transform;overflow:visible}
+#remoteCursor[hidden]{display:none}
+#remoteCursor path{fill:#fff;stroke:#111;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
 #status{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px}
 #status[hidden],#frame[hidden],#home[hidden]{display:none}
 a{position:fixed;top:12px;left:12px;z-index:2;background:#172033dd;color:white;
@@ -295,7 +393,7 @@ background:#1e293b;color:#f8fafc;font:600 18px system-ui;text-decoration:none;cu
 #dock svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 small{max-width:38em;color:#cbd5e1}#code{font-size:clamp(36px,8vw,72px);letter-spacing:.16em;margin:8px}button{font:inherit;padding:12px 24px;margin:6px;border-radius:12px;cursor:pointer}#confirm{background:#166534;color:white}#reject{background:#7f1d1d;color:white}#pairbox[hidden]{display:none}
 </style></head><body>
-<img id="frame" hidden alt=""><section id="status"><h1 id="heading">Écran secondaire</h1>
+<img id="frame" hidden alt=""><svg id="remoteCursor" viewBox="0 0 24 24" hidden aria-hidden="true"><path id="cursorShape"/></svg><section id="status"><h1 id="heading">Écran secondaire</h1>
 <p id="receiver">PORTALL_RECEIVER_NAME</p>
 <p id="waiting">En attente du pont vidéo expérimental</p>
 <small id="detail">Miracast et Windows + K ne sont pas disponibles. Utilisez le client Portall Display.</small>
@@ -333,6 +431,47 @@ async function pairPoll(){
 async function decide(allow){if(!pending)return;const id=pending.id;pending=null;pairbox.hidden=true;try{await fetch('/secondary-display/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,allow})});}catch(e){}}
 document.getElementById('confirm').onclick=()=>decide(true);document.getElementById('reject').onclick=()=>decide(false);
 const img=document.getElementById('frame'), status=document.getElementById('status'), home=document.getElementById('home');
+const remoteCursor=document.getElementById('remoteCursor'), cursorShape=document.getElementById('cursorShape');
+// Common Windows cursor families; these are local vector approximations,
+// not a transfer of arbitrary custom cursor bitmaps.
+const CURSORS={
+ 1:['M2 1L2 20 7 15 11 23 14 21 10 13 18 13Z',2,1],
+ 2:['M7 2H17V4H13V20H17V22H7V20H11V4H7Z',12,12],
+ 3:['M7 2H17V5L14 12 17 19V22H7V19L10 12 7 5Z',12,12],
+ 4:['M10 1H14V10H23V14H14V23H10V14H1V10H10Z',12,12],
+ 5:['M8 11V3Q10 0 12 3V10L15 9 18 11 21 13V18L17 23H9L3 15Q2 12 5 12L8 15Z',10,3],
+ 6:['M1 12L7 6V10H17V6L23 12 17 18V14H7V18Z',12,12],
+ 7:['M12 1L6 7H10V17H6L12 23 18 17H14V7H18Z',12,12],
+ 8:['M3 3H10L7 6 18 17 21 14V21H14L17 18 6 7 3 10Z',12,12],
+ 9:['M21 3V10L18 7 7 18 10 21H3V14L6 17 17 6 14 3Z',12,12],
+ 10:['M12 1L18 7H14V10H17V6L23 12 17 18V14H14V17H18L12 23 6 17H10V14H7V18L1 12 7 6V10H10V7H6Z',12,12]};
+let cursorEvents=null,cursorState=[0,0,0],cursorShapeId=0,cursorSeen=0;
+function hideCursor(){cursorState=[0,0,0];remoteCursor.setAttribute('hidden','');}
+function stopCursor(){if(cursorEvents){cursorEvents.close();cursorEvents=null;}hideCursor();}
+function paintCursor(){
+ const [shape,x,y]=cursorState,c=CURSORS[shape],nw=img.naturalWidth,nh=img.naturalHeight;
+ if(!alive||img.hidden||!c||!nw||!nh||performance.now()-cursorSeen>1100){remoteCursor.setAttribute('hidden','');return;}
+ const s=Math.min(innerWidth/nw,innerHeight/nh),w=nw*s,h=nh*s;
+ // Coordinates describe the normalized native monitor hotspot. Keep the
+ // overlay within the letterboxed image and underneath the touch dock.
+ const size=Math.max(16,Math.min(40,24*s)), px=(innerWidth-w)/2+x*w/65535,py=(innerHeight-h)/2+y*h/65535;
+ if(cursorShapeId!==shape){cursorShape.setAttribute('d',c[0]);cursorShapeId=shape;}
+ remoteCursor.style.width=size+'px';remoteCursor.style.height=size+'px';
+ remoteCursor.style.transform='translate3d('+(px-c[1]*size/24)+'px,'+(py-c[2]*size/24)+'px,0)';
+ remoteCursor.removeAttribute('hidden');
+}
+function startCursor(){
+ if(cursorEvents||!alive)return;
+ const source=new EventSource('/secondary-display/cursor?viewer='+viewer);
+ cursorEvents=source;
+ source.onmessage=e=>{if(cursorEvents!==source||!alive)return;try{
+ const state=JSON.parse(e.data);
+ if(Array.isArray(state)&&state.length===3&&state.every(Number.isInteger)&&state[0]>=0&&state[0]<=10&&state[1]>=0&&state[1]<=65535&&state[2]>=0&&state[2]<=65535){
+ cursorState=state;cursorSeen=performance.now();paintCursor();
+ }}catch(err){hideCursor();}};
+ source.onerror=()=>{if(cursorEvents===source)hideCursor();};
+}
+addEventListener('resize',paintCursor);
 let homeTimer=null, takesInput=false, view='', asked=null, askedFrom='', askedAt=0, dockUntil=0, dockTimer=null;
 // The dock, where Accueil always was: at the top, for a few seconds after
 // any touch and when the picture arrives. Home, and beside it the plain
@@ -416,7 +555,7 @@ addEventListener('wheel',(e)=>{
   send({k:'swipe',g:moving.g,d:moving.sx<0?'left':'right',x:moving.x,y:moving.y});
  }
 },{passive:false});
-function clear(){img.hidden=true;status.hidden=false;home.hidden=false;clearTimeout(homeTimer);img.removeAttribute('src');
+function clear(){stopCursor();img.hidden=true;status.hidden=false;home.hidden=false;clearTimeout(homeTimer);img.removeAttribute('src');
 if(previous){URL.revokeObjectURL(previous);previous=null;}}
 async function poll(){
  if(!alive)return;
@@ -427,6 +566,7 @@ async function poll(){
   if(!alive||g!==generation)return;
   takesInput=response.headers.get('X-Input')==='1';
   view=response.headers.get('X-View')||'';
+  if(response.headers.get('X-Cursor')==='1'&&!img.hidden)startCursor();else if(response.headers.get('X-Cursor')!=='1')stopCursor();
   if(takesInput&&!img.hidden){home.hidden=true;clearTimeout(homeTimer);}
   if(response.headers.get('X-Frame-Stale')==='1'){idle=true;clear();}
   else if(response.status===200){
@@ -437,12 +577,13 @@ async function poll(){
    if(!alive||g!==generation){URL.revokeObjectURL(next);return;}
    if(img.hidden)home.hidden=true;
    img.src=next;img.hidden=false;status.hidden=true;
+   if(response.headers.get('X-Cursor')==='1')startCursor();
    if(takesInput){home.hidden=true;if(!shownOnce){shownOnce=true;reveal();}}
    if(previous)URL.revokeObjectURL(previous);
    previous=next;seq=Number(response.headers.get('X-Frame-Sequence'))||0;
   }else if(response.status!==204){clear();}
  }catch(e){idle=true;if(alive&&g===generation)clear();}
- drawDock();
+ paintCursor();drawDock();
  // One request/decode at a time; pace from request start, not after decoding.
  // Back off without a frame, but keep the viewer lease alive.
  if(alive&&g===generation)timer=setTimeout(poll,idle?100:Math.max(4,pollPeriod-(performance.now()-started)));
@@ -458,7 +599,7 @@ def handle(handler, bridge, post=False):
     """Called only for the two reserved paths on the loopback launcher."""
     from urllib.parse import parse_qs, urlsplit
     path = urlsplit(handler.path)
-    if path.path not in (PATH, FRAME, PAIR, VIEW, INPUT):
+    if path.path not in (PATH, FRAME, PAIR, VIEW, INPUT, CURSOR):
         return False
     if bridge is None:
         handler.send_error(404)
@@ -468,6 +609,43 @@ def handle(handler, bridge, post=False):
             or handler.headers.get("Origin") not in (None, "http://" + expected)
             or handler.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
         handler.send_error(403)
+        return True
+    if path.path == CURSOR:
+        viewer = (parse_qs(path.query).get("viewer") or [""])[0]
+        if post or not re.fullmatch(r"[a-f0-9]{32}", viewer):
+            handler.send_error(403)
+            return True
+        claim = bridge.claim_cursor_stream(viewer)
+        if claim is None:
+            # EventSource retries a normally closed stream; no new viewer
+            # lease or unbounded additional stream can be established here.
+            handler._reply(b"retry: 250\n\n", "text/event-stream")
+            return True
+        try:
+            handler.connection.settimeout(1.0)
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream")
+            handler.send_header("Cache-Control", "no-store")
+            handler.send_header("Connection", "close")
+            handler.end_headers()
+            handler.close_connection = True
+            handler.wfile.write(b"retry: 150\n\n")
+            previous = None
+            last = 0.0
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                state = bridge.next_cursor(viewer, claim, previous)
+                if state is None:
+                    break
+                now = time.monotonic()
+                if state != previous or now - last >= 0.25:
+                    handler.wfile.write(("data: " + json.dumps(state, separators=(",", ":")) + "\n\n").encode("ascii"))
+                    handler.wfile.flush()
+                    previous, last = state, now
+        except OSError:
+            pass
+        finally:
+            bridge.release_cursor_stream(claim)
         return True
     if path.path == VIEW:
         if (not post or path.query or handler.headers.get("Origin") != "http://" + expected
@@ -593,9 +771,10 @@ def handle(handler, bridge, post=False):
         frame, seq, stale = bridge.latest(after)
         takes = "1" if bridge.takes_input() else "0"
         view = bridge.view() or ""
+        cursor = "1" if bridge.cursor_enabled() else "0"
         if frame is not None:
             handler._reply(frame, "image/jpeg", {"X-Frame-Sequence": str(seq),
-                                                  "X-Input": takes, "X-View": view,
+                                                  "X-Input": takes, "X-View": view, "X-Cursor": cursor,
                                                   "X-Content-Type-Options": "nosniff"})
         else:
             handler.send_response(204)
@@ -603,5 +782,6 @@ def handle(handler, bridge, post=False):
             handler.send_header("X-Frame-Stale", "1" if stale else "0")
             handler.send_header("X-Input", takes)
             handler.send_header("X-View", view)
+            handler.send_header("X-Cursor", cursor)
             handler.end_headers()
     return True

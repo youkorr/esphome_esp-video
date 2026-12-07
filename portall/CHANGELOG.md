@@ -1,3 +1,9 @@
+## 4.72.25-beta.9 — PD10 independent cursor (experimental)
+
+- Separate Windows cursor hotspot and common shape ID from JPEG capture. A dedicated pinned TLS PC10 connection (LAN port 7254) uses a short-lived capability issued only to the authenticated PD10 video session. Up to 120 Hz sampling target, changed coordinates plus periodic keepalive; no input injection or physical-screen coordinates. Standard shapes are vector approximations; custom cursors use a generic arrow.
+- One latest cursor state in the add-on; a loopback, viewer-scoped event stream updates an overlay in Chromium without waiting for the next Windows JPEG. Standby, disconnect, stale state and viewer changes hide the overlay. If the cursor connection fails, the Windows client resumes JPEG cursor composition; a short transition may show both.
+- Checkbox Curseur independant (PD10) allows direct comparison with PD09. Audio, firmware, widgets and video window settings unchanged. The final Chromium capture and ESP32-P4 display rate still limit visible cursor motion. No direct P4 composition or raw TCP benchmark yet.
+
 ## 4.72.25-beta.8 — PD09 latest-frame transport and TLS link test
 
 - Separate capture/encode, TLS writer and ordered ACK reader. A one-slot latest-JPEG mailbox replaces unsent frames instead of accumulating them. Keep monitor identity checks, standby generation invalidation, view controls and existing audio. Reuse the encoder MemoryStream; JPEG payload arrays remain immutable per frame.

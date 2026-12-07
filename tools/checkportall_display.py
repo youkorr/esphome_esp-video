@@ -136,3 +136,70 @@ with tempfile.TemporaryDirectory() as folder:
         assert not thread.is_alive() and not errors, errors
         assert bridge.latest()[0] is None and not bridge.viewer_active()
 print("PT09 authenticated TLS upload: passed")
+
+
+# Independent cursor capability is bound to the active authenticated video
+# session. Old credentials cannot be reused as cursor capabilities.
+with tempfile.TemporaryDirectory() as folder:
+    context, pin = pd.make_context(folder)
+    credential = pathlib.Path(folder) / "paired-pc.key"
+    key = b"k" * 32
+    credential.write_bytes(key)
+    bridge = Bridge("a" * 40)
+    bridge.cursor_port = pd.CURSOR_PORT
+    viewer = "b" * 32
+    assert bridge.viewer(viewer, True)
+    client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client.check_hostname = False
+    client.verify_mode = ssl.CERT_NONE
+    errors = []
+    def launch(fn):
+        raw_a, raw_b = socket.socketpair()
+        def server():
+            try:
+                with context.wrap_socket(raw_a, server_side=True) as conn:
+                    fn(conn)
+            except EOFError:
+                pass
+            except Exception as error:
+                errors.append(error)
+        thread = threading.Thread(target=server)
+        thread.start()
+        return client.wrap_socket(raw_b, server_hostname="Portall"), thread
+
+    video, video_thread = launch(lambda conn: pd.receive(conn, bridge, pd.Pairing(), pin, credential, (60, 1280, 65), (1280, 800)))
+    with video:
+        video.sendall(b"PD10R" + key)
+        assert pd.exact(video, 1) == b"\x01"
+        assert pd.exact(video, 8) == struct.pack("!BHBHH", 60, 1280, 65, 1280, 800)
+        assert pd.exact(video, 2) == struct.pack("!H", pd.CURSOR_PORT)
+        capability = pd.exact(video, 32)
+        assert capability != key and bridge.cursor_enabled()
+        invalid, invalid_thread = launch(lambda conn: pd.receive_cursor(conn, bridge))
+        with invalid:
+            invalid.sendall(b"PC10" + key)
+            assert pd.exact(invalid, 1) == b"\x00"
+        invalid_thread.join(5)
+        cur, cur_thread = launch(lambda conn: pd.receive_cursor(conn, bridge))
+        with cur:
+            cur.sendall(b"PC10" + capability)
+            assert pd.exact(cur, 1) == b"\x01"
+            cur.sendall(struct.pack("!BHH", 2, 32768, 12345))
+            for _ in range(100):
+                if bridge.cursor_state(viewer) == (2, 32768, 12345):
+                    break
+                time.sleep(.005)
+            assert bridge.cursor_state(viewer) == (2, 32768, 12345)
+            assert bridge.cursor_state("c" * 32) == (0, 0, 0)
+            claim = bridge.claim_cursor_stream(viewer)
+            assert claim is not None and bridge.claim_cursor_stream(viewer) is None
+            assert bridge.next_cursor(viewer, claim, None) == (2, 32768, 12345)
+            bridge.release_cursor_stream(claim)
+            bridge.viewer(viewer, False)
+            assert bridge.cursor_state(viewer) == (0, 0, 0)
+            assert bridge.next_cursor(viewer, claim, None) is None
+        cur_thread.join(5)
+        assert bridge.cursor_state(viewer) == (0, 0, 0)
+    video_thread.join(5)
+    assert not bridge.cursor_enabled() and not errors
+print("PD10 independent cursor session: passed")
