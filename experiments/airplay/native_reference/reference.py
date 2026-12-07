@@ -184,27 +184,22 @@ def local_server(state):
 
 def lan_interface():
     # Use the actual default route, not a user-entered address.
-    # The CI bridge override is for a dedicated, isolated network only.
-    # An installed add-on uses the automatic default route.
-    override=os.environ.get("REFERENCE_TEST_INTERFACE")
-    if override:
-        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}",override) or override=="lo":
-            raise RuntimeError("invalid test interface")
-        addresses=json.loads(subprocess.check_output(["ip","-j","-4","addr","show","dev",override]))
-        if len(addresses)!=1 or not addresses[0].get("addr_info"):
-            raise RuntimeError("test interface has no IPv4 address")
-        return override
-    routes=json.loads(subprocess.check_output(["ip","-j","-4","route","show","default"]))
-    if not routes:
-        raise RuntimeError("no IPv4 default route")
-    best=min(int(r.get("metric",0)) for r in routes)
-    choices={r.get("dev") for r in routes if int(r.get("metric",0))==best}
-    if len(choices)!=1:
-        raise RuntimeError("ambiguous default route")
-    iface=choices.pop()
-    if not iface or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}",iface) or iface=="lo":
-        raise RuntimeError("invalid LAN interface")
-    return iface
+    # Match the upstream mDNS responder's IPv4 multicast route selection.
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as route:
+        route.connect(("224.0.0.251",5353))
+        source=route.getsockname()[0]
+    import ipaddress
+    ip=ipaddress.IPv4Address(source)
+    if not any(ip in ipaddress.IPv4Network(n) for n in
+               ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):
+        raise RuntimeError("mDNS default route is not a private IPv4 LAN")
+    addresses=json.loads(subprocess.check_output(["ip","-j","-4","addr","show"]))
+    matches=[i["ifname"] for i in addresses
+             if any(a.get("local")==source for a in i.get("addr_info",[]))]
+    if len(matches)!=1 or matches[0]=="lo":
+        raise RuntimeError("no unique multicast interface")
+    return matches[0]
+
 
 def run():
     config=pathlib.Path("/data/options.json")
@@ -234,30 +229,9 @@ def run():
     server=None
     try:
         iface=lan_interface()
-        # This is a private container D-Bus instance; never touch host D-Bus.
-        pathlib.Path("/run/dbus").mkdir(exist_ok=True)
-        subprocess.run(["dbus-uuidgen","--ensure=/etc/machine-id"],check=True)
-        spawn(["dbus-daemon","--system","--nofork","--nopidfile"])
-        wait_ready(lambda:pathlib.Path("/run/dbus/system_bus_socket").exists())
-        avahi=pathlib.Path("/tmp/portall-avahi.conf")
-        avahi.write_text("[server]\nuse-ipv4=yes\nuse-ipv6=no\nallow-interfaces="+iface+
-                         "\nuse-iff-running=no\nenable-dbus=yes\ndisallow-other-stacks=no\n[wide-area]\nenable-wide-area=no\n[publish]\ndisable-publishing=no\ndisable-user-service-publishing=no\npublish-addresses=yes\npublish-hinfo=no\npublish-workstation=no\n")
-        avahi_process=subprocess.Popen(["avahi-daemon","--no-chroot","--debug","--file="+str(avahi)],
-            env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace")
-        children.append(avahi_process)
-        def read_avahi():
-            # Only startup/interface diagnostics, never remote service names.
-            for line in avahi_process.stdout:
-                if ("Joining mDNS multicast group on interface "+iface+"." in line
-                    or "New relevant interface "+iface+"." in line
-                    or "Network interface enumeration completed" in line
-                    or "Server startup complete" in line
-                    or "Failed to" in line and "socket" in line):
-                    print("Avahi:",line.strip(),flush=True)
-        threading.Thread(target=read_avahi,daemon=True).start()
-        wait_ready(lambda:subprocess.run(["avahi-daemon","--check"],env=env,
-            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
-            and pathlib.Path("/run/avahi-daemon/socket").exists())
+        # UxPlay 1.74 owns its mDNS socket directly. No Avahi or system
+        # D-Bus daemon is required for DNS-SD; do not start either service.
+        print(f"Native reference: internal mDNS on route {iface}",flush=True)
         # Allocate an isolated X display; never use the host desktop.
         read_fd,write_fd=os.pipe()
         try:

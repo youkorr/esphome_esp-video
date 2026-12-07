@@ -1,11 +1,10 @@
-# Portall native AirPlay reference 0.1
+# Portall native AirPlay reference 0.2
 
-Independent, local-only experiment. UxPlay (Debian trixie package, GPL-3.0-or-later)
+Independent, local-only experiment. UxPlay (pinned upstream 1.74 experimental commit, GPLv3)
 provides the real AirPlay/RAOP server, native random four-digit PIN and media
 decoding. Portall's own MIT code is not replaced or linked against UxPlay.
 No UxPlay source or binary is vendored here. This Docker image is built locally
-for testing, not published. Debian package source:
-https://packages.debian.org/source/trixie/uxplay
+for testing, not published. Upstream source: https://github.com/FDH2/UxPlay/tree/dcbeb072d537521037d9a3f99e9ce00cf0a93b71
 
 ## Test with Home Assistant
 
@@ -34,7 +33,7 @@ docker run --rm --network host --name portall-airplay-reference portall-airplay-
 Open http://127.0.0.1:7262/ on that Linux machine or in a Portall browser
 running on the same host. Stop the container after the test.
 
-The reference uses the unique lowest-metric IPv4 default interface for Avahi;
+The internal responder uses the OS IPv4 multicast route;
 the UxPlay process itself may listen on wildcard addresses. Use only a trusted
 LAN with host firewall restrictions; do not forward ports or expose to VPN,
 guest networks or Internet. TCP/UDP 35000-35002 and mDNS UDP 5353 are used.
@@ -50,6 +49,6 @@ authorization events, JPEG/audio routing and restoration on disconnect.
 
 ## Discovery troubleshooting
 
-The CI now uses host networking for the reference receiver and a separate observer on a disposable bridge. It first inspects Avahi's actual records, then checks multicast and TCP reachability from the peer. The bridge-only multicast-snooping adjustment is a CI fixture and is not applied on Home Assistant. The alternative experimental UxPlay 1.74 internal mDNS responder is documented upstream, but this experiment retains Debian's 1.71 package to isolate the networking change.
+The Avahi experiments failed to publish records visible to a client. Version 0.2 builds upstream UxPlay 1.74 with its internal responder, without starting Avahi. The CI uses a dedicated bridge with a single receiver interface and a separate DNS-SD observer. The bridge-only multicast-snooping adjustment is a CI fixture and is not applied on Home Assistant. HA uses host networking, whose actual multicast route must be verified on hardware. This experimental upstream snapshot is pinned rather than following master. The image is built locally, not distributed.
 
 References: https://github.com/FDH2/UxPlay/blob/master/README.md (Avahi/DNS_SD troubleshooting), https://docs.docker.com/engine/network/drivers/host/ and https://github.com/DaCHack/UxPlay-docker (host-network example).
