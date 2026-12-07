@@ -1,3 +1,9 @@
+## 4.72.25-beta.31 — automatic YouTube TV handoff
+
+- Auto-transfer a recognized active HLS video once the first frame is ready and the Portall sender binding is available. Use the existing configured TV root plus the experimental `#/watch?v=` route; preserve the normal browser profile, user agent and per-link settings.
+- No automatic stop when the video ID is absent, the configured link is ambiguous, or the sender binding is unavailable. Keep manual confirmed handoff and HLS fallback. Native AirPlay is stopped during a successful transfer to avoid competing audio; it must be enabled again afterwards.
+- Test automatic and missing-ID routes and failed-transfer retry suppression in Chromium. Real iPhone metadata and actual YouTube TV playback remain unverified.
+
 ## 4.72.25-beta.30 — experimental YouTube TV handoff
 
 - Discover the existing unambiguous HTTPS YouTube TV root automatically; preserve the browser profile and normal per-link settings. Offer the exact TV deep link when the authenticated YouTube sender supplies an explicit valid video ID. Otherwise keep HLS playing, with an optional confirmed switch to the TV app for standard phone pairing.

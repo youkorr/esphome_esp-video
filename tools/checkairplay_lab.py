@@ -214,7 +214,7 @@ import time
 root="https://www.youtube.com/tv"
 tv_links=[{"name":"YouTube","url":root,"quality":90,"fps":60,"user_agent":"TV"}]
 assert youtube_tv_url(tv_links)==root
-assert youtube_tv_url(tv_links,"AbCdEf123_-")==root+"?launch=launcher&v=AbCdEf123_-"
+assert youtube_tv_url(tv_links,"AbCdEf123_-")==root+"#/watch?v=AbCdEf123_-"
 assert youtube_tv_url(tv_links,"x&v=notgood") is None
 assert youtube_tv_url([{"url":"https://www.youtube.com.evil/tv"}]) is None
 assert youtube_tv_url([{"url":"https://www.youtube.com@evil.test/tv"}]) is None
@@ -226,7 +226,7 @@ receiver.handoff_busy=False
 receiver.handoff_until=0
 receiver.cleanup=None
 with patch.object(receiver,"state",return_value={"active":True,"media":"hls","video_id":"AbCdEf123_-"}),patch.object(receiver,"stop") as stop:
-    assert receiver.handoff_youtube(tv_links,True)==root+"?launch=launcher&v=AbCdEf123_-"
+    assert receiver.handoff_youtube(tv_links,True)==root+"#/watch?v=AbCdEf123_-"
     stop.assert_called_once()
 assert receiver.handoff_until>time.monotonic()
 receiver.handoff_until=0
@@ -249,3 +249,46 @@ with patch.object(receiver,"state",return_value={"active":True,"media":"video"})
         raise AssertionError("mirror must never be handed off")
     stop.assert_not_called()
 print("YouTube TV handoff: configured root, exact ID, missing ID, unsafe links, mirror fallback validated")
+
+
+# Beta.31: exercise the actual viewer script with isolated loopback fixtures.
+from native_airplay import PAGE as NATIVE_PAGE
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(args=["--no-sandbox"])
+    for mode in ("exact","missing","failed","mirror","no-binding"):
+        ctx=browser.new_context()
+        page=ctx.new_page()
+        posts=[]
+        followed=[]
+        if mode!="no-binding":
+            page.expose_function("__udispFollow",lambda url: followed.append(url))
+        def fixture(route):
+            request=route.request
+            if request.url.endswith("/state"):
+                route.fulfill(json={"active":True,"enabled":True,"media":"video" if mode=="mirror" else "hls","frame_ready":True,"youtube_tv":True,"youtube_video":mode!="missing","pin":""})
+            elif request.url.endswith("/youtube"):
+                posts.append(request.post_data_json)
+                if mode=="failed":
+                    route.fulfill(status=409,body="unavailable")
+                else:
+                    route.fulfill(json={"url":root+"#/watch?v=AbCdEf123_-"})
+            elif request.url.endswith("/frame"):
+                route.fulfill(status=404,body="")
+            else:
+                route.fulfill(content_type="text/html",body=NATIVE_PAGE)
+        page.route("http://127.0.0.1:31999/**",fixture)
+        page.goto("http://127.0.0.1:31999/airplay-native")
+        if mode=="exact":
+            page.wait_for_function("document.querySelector('#youtube').hidden")
+            deadline=time.monotonic()+3
+            while not followed and time.monotonic()<deadline:
+                page.wait_for_timeout(50)
+            assert followed==[root+"#/watch?v=AbCdEf123_-"]
+        page.wait_for_timeout(1400)
+        if mode in ("exact","failed"):
+            assert posts==[{"require_video":True}],(mode,posts)
+        else:
+            assert posts==[],(mode,posts)
+        ctx.close()
+    browser.close()
+print("YouTube TV viewer: one automatic exact transfer, no guessing, no mirror transfer, no unbound transfer, no repeated failed POST")
