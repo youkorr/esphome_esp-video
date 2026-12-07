@@ -12,6 +12,8 @@ class Tests(unittest.TestCase):
             state.line('*** CLIENT MUST NOW ENTER PIN = "0042" AS AIRPLAY PASSWORD\n')
         self.assertNotIn("0042",output.getvalue())
         self.assertEqual(state.snapshot()["pin"],"0042")
+        state.line("Open connections: 0")
+        self.assertEqual(state.snapshot()["pin"],"0042")
         state.line('*** CLIENT MUST NOW ENTER PIN = "99" AS AIRPLAY PASSWORD')
         self.assertEqual(state.snapshot()["pin"],"0042")
         state.line("registered new client: ignored")

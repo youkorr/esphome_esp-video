@@ -140,3 +140,36 @@ async function picture(){
 }
 state();setInterval(state,350);setInterval(picture,67);
 </script></html>"""
+
+# Independent fallback on the selected launcher's own dashboard/saver.
+# No PIN is embedded in the HTML or written to storage; only local state.
+PROMPT="""<style>
+#native-airplay-prompt{position:fixed;inset:0;z-index:2147483640;margin:auto;width:min(88vw,580px);max-height:88vh;box-sizing:border-box;border:1px solid #7188b5;border-radius:22px;padding:24px;background:#172238;color:#fff;text-align:center;box-shadow:0 12px 70px #0008;font:inherit}
+#native-airplay-prompt::backdrop{background:#070b18bb}
+#native-airplay-prompt h2{margin:0 0 16px;font-size:26px}
+#native-airplay-code{font:bold clamp(44px,12vw,110px)/1.15 system-ui;letter-spacing:.14em;margin:20px 0}
+</style><dialog id="native-airplay-prompt" aria-labelledby="native-airplay-title">
+<h2 id="native-airplay-title">AirPlay · Portall</h2>
+<p id="native-airplay-hint"></p><div id="native-airplay-code"></div>
+</dialog><script>
+(()=>{
+ const dialog=document.getElementById('native-airplay-prompt'), code=document.getElementById('native-airplay-code');
+ const fr=(navigator.language||'').toLowerCase().startsWith('fr');
+ document.getElementById('native-airplay-hint').textContent=fr?'Saisissez ce code comme mot de passe AirPlay sur votre iPhone.':'Enter this code as the AirPlay password on your iPhone.';
+ let busy=false;
+ function hide(){if(dialog.open)dialog.close();code.textContent='';}
+ async function refresh(){
+  if(busy)return;busy=true;
+  try{
+   const r=await fetch('/airplay-native/state',{cache:'no-store',credentials:'same-origin'});
+   if(!r.ok){hide();return;}
+   const s=await r.json();
+   if(!s.enabled||!/^[0-9]{4}$/.test(s.pin||'')||s.active){hide();return;}
+   code.textContent=s.pin;
+   if(!dialog.open)dialog.showModal();
+  }catch(_){hide();}finally{busy=false;}
+ }
+ dialog.addEventListener('cancel',e=>e.preventDefault());
+ refresh();setInterval(refresh,350);
+})();
+</script>"""

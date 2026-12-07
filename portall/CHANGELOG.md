@@ -1,3 +1,9 @@
+## 4.72.25-beta.22 — native PIN lifetime and dashboard fallback
+
+- Preserve a pending PIN across the initial RTSP connection closing; clear after pairing, replacement, expiry or receiver stop.
+- Show a local four-digit PIN dialog directly on the selected dashboard/saver, independent of automatic sender navigation.
+- Add a real RTSP pair-pin-start request against the compiled upstream receiver in both CI architectures, including socket-close survival. No PIN values enter logs.
+
 ## 4.72.25-beta.21 — native PIN display fix
 
 - Canonicalize the selected launcher URL with panel status query before starting the AirPlay watcher; the previous guard rejected real panel-qualified URLs.

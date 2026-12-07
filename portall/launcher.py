@@ -3367,8 +3367,11 @@ def start(links, title="", subtitle="", theme="dark",
                 look=saver_layout, layout=look_preferences["layout"], settings=True,
                 speedtest=tester is not None, prism_state=composition,
                 security_cameras=security_cameras).encode()
-            if airplay_receiver is not None and not getattr(airplay_receiver,"native",False):
-                from airplay_lab.panel import PROMPT
+            if airplay_receiver is not None:
+                if getattr(airplay_receiver,"native",False):
+                    from native_airplay import PROMPT
+                else:
+                    from airplay_lab.panel import PROMPT
                 body = body.replace(b"</body>", PROMPT.encode()+b"</body>", 1)
             held = cache[which] = (key, body)
         return held[1]

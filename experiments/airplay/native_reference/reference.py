@@ -89,14 +89,20 @@ class State:
                 print("Native reference: UxPlay reports DNS-SD registration",flush=True)
             if any(marker in line for marker in ("dnssd_register_raop failed","dnssd_register_airplay failed","No DNS-SD Server found","kDNSServiceErr_NameConflict","Could not initialize dnssd library")):
                 print("Native reference: UxPlay DNS-SD registration error",flush=True)
+            if "client sent PAIR-PIN-START request" in line:
+                print("Native AirPlay: pairing request received",flush=True)
             if "registered new client:" in line:
                 self.pin=""
+                print("Native AirPlay: client paired",flush=True)
             if "raop_rtp_mirror starting mirroring" in line or "ct=" in line and "audioFormat=" in line:
                 self.pin=""
                 self.active=True
             if ("Open connections: 0" in line or "lost connection with client" in line
                     or "video stream is stopping" in line or "raop_rtp_mirror stopping" in line):
-                self.pin=""
+                # The sender can close the initial RTSP connection while
+                # its password dialog is open, then reconnect for pair-setup.
+                # A pending code is not a media session. Keep it until expiry,
+                # a replacement code, successful pairing or receiver shutdown.
                 self.active=False
                 self.frame=None
 

@@ -2502,7 +2502,10 @@ class NativeAirplayWatch:
                 elif state.get("pin") or state.get("active"):
                     last=now
                 # Preserve the viewer between PIN confirmation and media setup.
-                self.pending=last>0 and now-last<3.0
+                pending=last>0 and now-last<3.0
+                if pending and not self.pending:
+                    print("Native AirPlay: local viewer requested",flush=True)
+                self.pending=pending
             except (OSError,ValueError,TypeError,AttributeError):
                 self.pending=last>0 and time.monotonic()-last<3.0
             time.sleep(.35)

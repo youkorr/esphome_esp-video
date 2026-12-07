@@ -33,3 +33,5 @@ jobs:
           docker run --rm --network native-airplay-ci \
             -v "$PWD/experiments/airplay/native_reference/verify_discovery.py:/verify_discovery.py:ro" \
             portall-airplay-reference python3 /verify_discovery.py --address "$receiver_ip"
+          docker cp experiments/airplay/native_reference/verify_pairing_prompt.py native-reference:/verify_pairing_prompt.py
+          docker exec native-reference python3 /verify_pairing_prompt.py

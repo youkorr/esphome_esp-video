@@ -78,6 +78,12 @@ with sync_playwright() as pw:
     # a panel-qualified launcher URL, not a synthetic pending=True flag.
     watch=ns["NativeAirplayWatch"](canonical(url+"?panel=salon"))
     receiver.pin="0042"
+    # Dashboard must show the PIN independently of the sender watcher.
+    expect(page.locator("#native-airplay-prompt")).to_be_visible(timeout=3000)
+    expect(page.locator("#native-airplay-code")).to_have_text("0042")
+    receiver.pin=""
+    expect(page.locator("#native-airplay-prompt")).not_to_be_visible(timeout=3000)
+    receiver.pin="0042"
     deadline=time.monotonic()+3
     while not watch.pending and time.monotonic()<deadline:
         time.sleep(.05)
