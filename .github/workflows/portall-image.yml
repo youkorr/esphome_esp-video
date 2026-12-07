@@ -40,6 +40,7 @@ on:
       - "components/portall/udisp_send.py"
       - ".github/workflows/portall-image.yml"
       - "tools/checkimage.py"
+      - "tools/checkaddon.py"
       - "tools/checkdiagnostics.py"
       - "tools/checklayoutmigration.py"
       - "tools/checkprism*.py"

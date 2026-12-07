@@ -348,6 +348,42 @@ def check_reaches_sender(folder):
              "width": 800, "height": 1280, "rotate": "0",
              "touch": {"rotate": "0"}}
     faults = []
+    # AirPlay is an add-on receiver, not an ESP32 sender option. Verify its
+    # actual configuration route instead of inventing --bind/--peer flags.
+    if "airplay_lab" in schema:
+        from unittest.mock import patch
+        try:
+            lab = {"enabled": True, "panel": "probe", "name": "Portall Lab",
+                   "bind": "192.168.10.2", "peer": "192.168.10.3"}
+            emitted({"panels": [panel], "airplay_lab": lab})
+            actual = run.launcher.airplay_lab.options(run._config.get("airplay_lab"))
+            expected = {key: lab[key] for key in ("panel", "name", "bind", "peer")}
+            if actual != expected:
+                faults.append("airplay_lab options lost in configuration loader")
+            for invalid in ({**lab, "enabled": False}, {**lab, "bind": "0.0.0.0"},
+                            {**lab, "peer": "8.8.8.8"}, {**lab, "panel": ""}):
+                if run.launcher.airplay_lab.options(invalid) is not None:
+                    faults.append("airplay_lab accepted invalid or disabled configuration")
+            # Exercise the real launcher provisioning without opening sockets
+            # or writing private keys; the browser CI tests the real listener.
+            config = {"links": [{"name": "Test", "url": "https://example.test/"}],
+                      "airplay_lab": lab}
+            with patch.object(run.launcher.airplay_lab, "Receiver") as receiver, \
+                    patch.object(run.launcher, "start", return_value="http://127.0.0.1:8124/") as start:
+                run.start_launcher(config, screens=("probe",))
+                if receiver.call_count != 1 or receiver.call_args.args[0] != expected:
+                    faults.append("airplay_lab config did not reach receiver")
+                if start.call_args.kwargs.get("airplay_receiver") is not receiver.return_value:
+                    faults.append("airplay_lab receiver did not reach launcher")
+                receiver.reset_mock()
+                run.start_launcher(config, screens=("other",))
+                run.start_launcher(config, screens=("probe", "other"))
+                run.start_launcher({**config, "airplay_lab": {**lab, "enabled": False}},
+                                   screens=("probe",))
+                if receiver.called:
+                    faults.append("airplay_lab provisioned an unauthorized launcher")
+        except Exception as err:
+            faults.append(f"airplay_lab configuration routing: {type(err).__name__}: {err}")
     for path, spec in leaves(schema):
         # The launcher's appearance is the PAGE's, built here and served from
         # 127.0.0.1; no sender ever sees it. links: and a panel's identity are
@@ -358,7 +394,7 @@ def check_reaches_sender(folder):
         # alerts: are run.py's as well: it follows their sensors and hands a
         # sender an `alert` line, never a flag -- tools/checkalerts.py drives
         # that from the form's own shape to the camera on a fake panel.
-        if path[0] in ("launcher", "links", "launchers", "alerts", "security_cameras", "secondary_display") \
+        if path[0] in ("launcher", "links", "launchers", "alerts", "security_cameras", "secondary_display", "airplay_lab") \
                 or path[-1] in ITS_OWN:
             continue
         flag = "--" + flat_name(path).replace("_", "-")
@@ -393,7 +429,7 @@ def check_reaches_sender(folder):
         for fault in faults:
             print(f"         {fault}")
         return 1
-    print(f"  ok     {folder}/run.py  (every option reaches the sender)")
+    print(f"  ok     {folder}/run.py  (sender options and AirPlay receiver routing verified)")
     return 0
 
 
