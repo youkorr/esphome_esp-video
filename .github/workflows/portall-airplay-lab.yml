@@ -4,6 +4,8 @@ on:
     branches: [experimental-portall-airplay]
     paths:
       - 'experiments/airplay/**'
+      - 'portall/**'
+      - 'tools/checkreceiver_settings.py'
       - '.github/workflows/portall-airplay-lab.yml'
   workflow_dispatch:
 permissions:
@@ -23,3 +25,18 @@ jobs:
       - run: python experiments/airplay/test_lab.py
 
       - run: python experiments/airplay/test_phase2.py
+
+  receiver-settings-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 pyyaml zeroconf==0.148.0 cryptography
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m py_compile portall/*.py
+      - run: python tools/checkreceiver_settings.py
+      - run: python tools/checksecondarydisplay.py
+      - run: python tools/checkprism_browser.py

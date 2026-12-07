@@ -160,6 +160,7 @@ class Bridge:
         self._received = 0.0
         self._viewer = None
         self._viewer_until = 0.0
+        self._enabled = True
         self._input = collections.deque(maxlen=INPUT_HELD)
         self._input_sessions = 0
         self._view = None
@@ -170,6 +171,24 @@ class Bridge:
         self._cursor_received = 0.0
         self._cursor_stream = None
         self._cursor_changed = threading.Condition(self._lock)
+
+    def enabled(self):
+        with self._lock:
+            return self._enabled
+
+    def set_enabled(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError("receiver enabled must be boolean")
+        with self._cursor_changed:
+            self._enabled = enabled
+            if not enabled:
+                self._viewer = None
+                self._viewer_until = 0.0
+                self._frame = None
+                self._input.clear()
+                self._cursor_state = (0, 0, 0)
+                self._cursor_received = 0.0
+                self._cursor_changed.notify_all()
 
     def begin_cursor(self):
         with self._cursor_changed:
@@ -304,6 +323,8 @@ class Bridge:
         if not isinstance(viewer_id, str) or not re.fullmatch(r"[a-f0-9]{32}", viewer_id):
             return False
         with self._lock:
+            if active and not self._enabled:
+                return False
             if active:
                 self._viewer = viewer_id
                 self._viewer_until = self._clock() + VIEW_TTL
@@ -323,13 +344,15 @@ class Bridge:
         if not isinstance(viewer_id, str) or not re.fullmatch(r"[a-f0-9]{32}", viewer_id):
             return False
         with self._lock:
+            if not self._enabled:
+                return False
             if self._viewer == viewer_id and self._clock() < self._viewer_until:
                 self._viewer_until = self._clock() + VIEW_TTL
             return True
 
     def viewer_active(self):
         with self._lock:
-            if self._viewer is not None and self._clock() < self._viewer_until:
+            if self._enabled and self._viewer is not None and self._clock() < self._viewer_until:
                 return True
             if self._viewer is not None:
                 print("Portall secondary: viewer heartbeat expired", flush=True)
@@ -367,6 +390,8 @@ class Bridge:
         except (OSError, ValueError, Image.DecompressionBombError):
             return False
         with self._lock:
+            if not self._enabled:
+                return require_viewer  # acknowledge/drop in-flight PC frames; never store
             if require_viewer and (self._viewer is None or self._clock() >= self._viewer_until):
                 # Valid but obsolete frame already in flight; never store it.
                 self._frame = None
@@ -621,7 +646,7 @@ def handle(handler, bridge, post=False):
     path = urlsplit(handler.path)
     if path.path not in (PATH, FRAME, PAIR, VIEW, INPUT, CURSOR):
         return False
-    if bridge is None:
+    if bridge is None or not bridge.enabled():
         handler.send_error(404)
         return True
     expected = f"127.0.0.1:{handler.server.server_address[1]}"

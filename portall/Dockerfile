@@ -228,6 +228,7 @@ COPY run.py /app/run.py
 COPY kiosk.py /app/kiosk.py
 COPY launcher.py /app/launcher.py
 COPY secondary_display.py /app/secondary_display.py
+COPY receiver_settings.py /app/receiver_settings.py
 COPY windows_discovery.py /app/windows_discovery.py
 COPY portall_display.py /app/portall_display.py
 COPY portall_audio.py /app/portall_audio.py

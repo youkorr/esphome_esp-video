@@ -30,6 +30,7 @@ is allowed to be fetched at all.
 import html
 import prism_ui
 import secondary_display as display_bridge
+import receiver_settings
 import http.server
 import json
 import math
@@ -3149,6 +3150,8 @@ def start(links, title="", subtitle="", theme="dark",
                     "prism": (appearance_file + ".prism-avatar" if appearance_file
                               else avatar_file + ".prism" if avatar_file else None)}
     prism_store = prism_ui.Store(links, appearance_file + ".prism.json" if appearance_file else None)
+    receivers = receiver_settings.Settings(
+        secondary_display, appearance_file + ".receivers.json" if appearance_file else None)
     security_cameras = prism_ui.cameras(security_cameras)
     camera_ids = {camera["entity"] for camera in security_cameras}
     # Allow a short overlap while switching: old Chromium image is cancelled.
@@ -3318,7 +3321,9 @@ def start(links, title="", subtitle="", theme="dark",
         # the face where it was left, drawn there from the first frame rather
         # than jumping there after a script has run.
         composition = prism_store.snapshot() if look_preferences["layout"] == "prism" and not saver else None
+        visible_links = receivers.visible_links(links, display_bridge.PATH)
         key = (weather_block(state) if state else None, spot,
+               receivers.snapshot()["secondary_display"]["enabled"],
                wall_rev["n"], json.dumps(look_preferences, sort_keys=True),
                json.dumps(composition, sort_keys=True))
         which = "saver" if saver else "page"
@@ -3326,7 +3331,7 @@ def start(links, title="", subtitle="", theme="dark",
         if held is None or held[0] != key:
             shown = saver_weather if saver else True
             body = render(
-                links, title, subtitle, look_preferences["theme"], color,
+                visible_links, title, subtitle, look_preferences["theme"], color,
                 background, look_preferences["background_blur"],
                 look_preferences["background_dim"], look_preferences["columns"],
                 (saver_clock or saver_date) if saver else look_preferences["clock"],
@@ -3650,7 +3655,44 @@ def start(links, title="", subtitle="", theme="dark",
             finally:
                 camera_slots.release()
 
+        def _receiver_settings(self, post=False):
+            expected = f"127.0.0.1:{self.server.server_address[1]}"
+            if (self.path != receiver_settings.PATH or
+                    self.headers.get("Host") != expected or
+                    self.headers.get("Origin") not in (None, "http://" + expected) or
+                    self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
+                self.send_error(403)
+                return
+            if not post:
+                self._reply(json.dumps(receivers.snapshot()).encode(), "application/json")
+                return
+            if (self.headers.get("Origin") != "http://" + expected or
+                    self.headers.get_content_type() != "application/json" or
+                    self.headers.get("Transfer-Encoding") or
+                    len(self.headers.get_all("Content-Length", [])) != 1):
+                self.send_error(403)
+                return
+            try:
+                length = int(self.headers["Content-Length"])
+                if not 0 < length <= 256:
+                    raise ValueError("invalid size")
+                self.connection.settimeout(2)
+                payload = json.loads(self.rfile.read(length))
+                with look_lock:
+                    result = receivers.update(payload)
+                    cache.clear()
+            except (ValueError, TypeError, UnicodeError):
+                self.send_error(400, "Invalid or unavailable receiver")
+                return
+            except OSError:
+                self.send_error(500, "Could not save receiver settings")
+                return
+            self._reply(json.dumps(result).encode(), "application/json")
+
         def do_GET(self):
+            if self.path.split("?")[0] == receiver_settings.PATH:
+                self._receiver_settings()
+                return
             if display_bridge.handle(self, secondary_display):
                 return
             if self.path.split("?")[0] == prism_ui.CAMERA_PATH:
@@ -3863,6 +3905,9 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(404)
 
         def do_POST(self):
+            if self.path.split("?")[0] == receiver_settings.PATH:
+                self._receiver_settings(post=True)
+                return
             if display_bridge.handle(self, secondary_display, post=True):
                 return
             if self.path == prism_ui.PATH:
@@ -3884,7 +3929,22 @@ def start(links, title="", subtitle="", theme="dark",
                         if preferences.snapshot()["layout"] != "prism":
                             self.send_error(403)
                             return
+                        # A disabled receiver is absent from the editable
+                        # grid, not deleted from the user's saved composition.
+                        if isinstance(requested, dict) and isinstance(requested.get("tiles"), list):
+                            hidden = {key for key, _ in prism_ui.entries(links)} - {
+                                key for key, _ in prism_ui.entries(receivers.visible_links(links, display_bridge.PATH))}
+                            if hidden:
+                                if any(isinstance(item, dict) and item.get("id") in hidden
+                                       for item in requested["tiles"]):
+                                    raise ValueError("Hidden receiver tile")
+                                requested = {**requested, "tiles": requested["tiles"] + [
+                                    item for item in prism_store.snapshot()["tiles"] if item["id"] in hidden]}
                         result = prism_store.save(requested)
+                        visible_ids = {key for key, _ in prism_ui.entries(
+                            receivers.visible_links(links, display_bridge.PATH))}
+                        result = {**result, "tiles": [item for item in result["tiles"]
+                                                     if item["id"] in visible_ids]}
                         cache.clear()
                 except (ValueError, TypeError, UnicodeError):
                     self.send_error(400, "Invalid Prism composition")

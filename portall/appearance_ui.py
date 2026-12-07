@@ -272,6 +272,9 @@ JS = """<script>
     {key: 'background', fr: 'Fond d’écran', en: 'Background',
      description: fr ? 'Créez l’ambiance avec une image, une vidéo et une lumière adaptées.' : 'Set the mood with a background image, video, and the right brightness.',
      icon: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>'},
+    {key: 'receivers', fr: 'Connexions', en: 'Connections',
+     description: fr ? 'Choisissez les récepteurs de cet écran.' : 'Choose this screen’s receivers.',
+     icon: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'},
     {key: 'navigation', fr: 'Navigation', en: 'Navigation',
      description: fr ? 'Choisissez comment revenir à cette page depuis un lien.' : 'Choose how to come back to this page from a link.',
      icon: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4M12 14V7m-3 3 3-3 3 3"/>'}
@@ -526,6 +529,76 @@ JS = """<script>
       card.append(note); grid.append(card); records.set(field.key, record); record.update();
     });
     updateAvailability();
+    renderReceivers();
+  }
+  let receiverGeneration = 0;
+  async function renderReceivers() {
+    const grid = panels.querySelector('#appearance-panel-receivers .appearance-fields');
+    const generation = ++receiverGeneration;
+    const message = document.createElement('p');
+    message.className = 'appearance-field-help';
+    message.textContent = fr ? 'Chargement…' : 'Loading…';
+    grid.replaceChildren(message);
+    try {
+      const response = await fetch('/receiver-settings.json', {cache:'no-store', credentials:'same-origin'});
+      if (!response.ok) throw new Error('load');
+      const state = await response.json();
+      if (generation !== receiverGeneration || !grid.isConnected) return;
+      grid.replaceChildren();
+      for (const [key,title] of [['secondary_display',fr?'Écran secondaire':'Secondary display'],['airplay','AirPlay']]) {
+        const current = state[key];
+        if (!current || typeof current.available !== 'boolean' || typeof current.enabled !== 'boolean') throw new Error('state');
+        const card = document.createElement('div'); card.className = 'appearance-field';
+        const label = document.createElement('label');
+        label.className = 'appearance-field-label';
+        label.id = 'receiver-label-'+key;
+        label.textContent = title;
+        const toggle = button('', 'appearance-switch');
+        toggle.id = 'receiver-'+key;
+        toggle.setAttribute('role','switch');
+        toggle.setAttribute('aria-labelledby',label.id);
+        const text = document.createElement('span'), track = document.createElement('span');
+        track.className='appearance-switch-track'; track.setAttribute('aria-hidden','true');
+        toggle.append(text,track);
+        const note = document.createElement('p'); note.className='appearance-field-help';
+        note.id='receiver-note-'+key;
+        toggle.setAttribute('aria-describedby',note.id);
+        function show() {
+          toggle.setAttribute('aria-checked',String(current.enabled));
+          text.textContent = current.enabled ? words.enabled : words.disabled;
+          toggle.disabled = !current.available;
+          note.textContent = key==='airplay' ?
+            (fr?'En développement — pas encore disponible.':'In development — not available yet.') :
+            !current.available ? (fr?'À configurer pour cet écran dans l’add-on.':'Configure this screen in the add-on first.') :
+            (fr?'Application immédiate. Arrête ou autorise la réception sur cet écran.':'Applies immediately. Stops or allows reception on this screen.');
+        }
+        show();
+        toggle.addEventListener('click',async()=>{
+          if (!current.available || toggle.disabled || saving) return;
+          toggle.disabled=true;
+          try {
+            const response=await fetch('/receiver-settings.json',{
+              method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({secondary_display:!current.enabled})
+            });
+            if(!response.ok)throw new Error('save');
+            const saved=await response.json();
+            current.enabled=saved.secondary_display.enabled;
+            show();
+            // The page is rebuilt from the stored switch; reopen the same
+            // settings tab so the user can see the new state immediately.
+            sessionStorage.setItem('portall-receivers-reopen','1');
+            location.reload();
+          }catch(_){show();note.textContent=words.saveError;}
+        });
+        card.append(label,toggle,note);grid.append(card);
+      }
+    } catch (_) {
+      if(generation===receiverGeneration){
+        message.textContent=words.loadError;
+        grid.replaceChildren(message);
+      }
+    }
   }
   function updateAvailability() {
     records.forEach(record => {
@@ -555,7 +628,10 @@ JS = """<script>
         response.headers.get('X-Portall-Previous-Appearance') !== 'available';
       const values = await response.json();
       if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('values');
-      initial = {...values}; draft = {...values}; renderFields(); selectSection('layout');
+      initial = {...values}; draft = {...values}; renderFields();
+      let reopen=false;
+      try { reopen=sessionStorage.getItem('portall-receivers-reopen')==='1';sessionStorage.removeItem('portall-receivers-reopen'); }catch(_){}
+      selectSection(reopen?'receivers':'layout');
       dialog.showModal();
       const firstChoice = panels.querySelector('[role="tabpanel"]:not([hidden]) .appearance-choice button[aria-checked="true"]') || panels.querySelector('[role="tabpanel"]:not([hidden]) button:not(:disabled), [role="tabpanel"]:not([hidden]) input:not(:disabled)');
       (firstChoice || document.getElementById('appearance-close')).focus();
@@ -611,6 +687,7 @@ JS = """<script>
   });
   document.getElementById('appearance-reset').addEventListener('click', () => save({reset: true}));
   document.getElementById('appearance-previous').addEventListener('click', () => save({restore_previous: true}));
+  try { if(sessionStorage.getItem('portall-receivers-reopen')==='1') open.click(); }catch(_){}
 })();
 </script>"""
 

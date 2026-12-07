@@ -3311,3 +3311,15 @@ Install matching add-on and Windows client. Keep Dernier JPEG and ACK asynchrone
 ### Windows GPU capture preview (4.72.25-beta.10)
 
 Use the new signed setup on Windows 11 x64. With ACK asynchrone and Dernier JPEG enabled (PD09/PD10), choose Capture: Auto (GPU / GDI), CPU (GDI), or GPU (WGC / D3D11). Auto and GPU use the same hardware D3D11 implementation and fall back to GDI on failure; CPU is the reference. The log identifies the actual adapter and any fallback. No NVIDIA/AMD/Intel-specific runtime is required. In a multi-GPU system Windows chooses the D3D11 adapter; an explicit adapter picker is not implemented. Windows capture indicators remain enabled. Capture stops in standby; a stationary GPU image is refreshed every 500 ms. Compare with identical video, width, quality, window and audio; use moving content when measuring capture FPS. GPU-to-CPU readback and CPU JPEG remain, so network throughput is not expected to rise automatically. No firmware or protocol change. CUDA/nvJPEG and NVENC are not included.
+
+### Connexions depuis l'écran (branche AirPlay expérimentale)
+
+Dans **Réglages → Connexions**, l'interrupteur **Écran secondaire** agit
+immédiatement sur le récepteur déjà configuré pour cet écran. Il masque
+l'application, ferme la session d'affichage, met le client Windows en attente
+et empêche les nouvelles images et commandes de réactiver l'affichage.
+Le port d'écoute authentifié reste ouvert; la configuration principale de
+l'add-on reste nécessaire pour affecter le récepteur au bon écran. Le choix
+est conservé indépendamment du thème, sans redémarrage. AirPlay possède sa
+propre ligne, indisponible jusqu'à l'intégration du récepteur authentifié.
+Cette branche ne publie pas d'image d'add-on et ne modifie pas main.
