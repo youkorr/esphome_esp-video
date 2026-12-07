@@ -1,0 +1,23 @@
+name: Portall AirPlay lab
+on:
+  push:
+    branches: [experimental-portall-airplay]
+    paths:
+      - 'experiments/airplay/**'
+      - '.github/workflows/portall-airplay-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  control-and-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install pillow==13.0.0 zeroconf==0.148.0
+      - run: python -m py_compile experiments/airplay/*.py
+      - run: python experiments/airplay/test_lab.py
