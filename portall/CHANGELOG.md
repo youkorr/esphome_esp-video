@@ -1,3 +1,9 @@
+## 4.72.25-beta.32-carplay.1 — CarPlay UI laboratory (experimental branch only)
+
+- Optional CarPlay app with original icon in Prism Applications, movable to Home through the existing composition editor; target screen isolation.
+- New top-level CarPlay provisioning and receiver settings toggle. The toggle controls only the UI during this process lifetime. No Apple receiver, pairing, wireless advertising or authentication is implemented.
+- Explicit unavailable/disabled page. Browser and configuration regression tests; stable main remains beta.31.
+
 ## 4.72.25-beta.31 — automatic YouTube TV handoff
 
 - Auto-transfer a recognized active HLS video once the first frame is ready and the Portall sender binding is available. Use the existing configured TV root plus the experimental `#/watch?v=` route; preserve the normal browser profile, user agent and per-link settings.

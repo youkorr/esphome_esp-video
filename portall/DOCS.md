@@ -3373,3 +3373,15 @@ Beta.30 adds an explicit experimental YouTube TV transfer button to the native H
 
 
 Beta.31 automatically attempts the YouTube TV handoff once per native viewer document, only for active authenticated HLS with an explicit validated video ID, a ready frame, a unique configured HTTPS TV link and the existing Portall sender navigation binding. The destination uses the experimental `#/watch?v=VIDEO_ID` TV route and the configured URL prefix. HLS stays active when the metadata is absent; the existing manual confirmed opening of the TV app remains available. A failed transfer request is not repeatedly retried by the viewer. Successful handoff stops the AirPlay receiver and disconnects the iPhone before opening the TV app; subsequent playback is independent of AirPlay and the receiver must be re-enabled manually. Actual iPhone video ID delivery, YouTube TV route support, playback and position continuity remain unverified; if the TV page rejects playback after handoff, the native HLS session cannot be restored automatically.
+
+
+### CarPlay interface laboratory (experimental branch only)
+
+```yaml
+carplay:
+  enabled: true
+  panel: salon
+  name: Portall CarPlay
+```
+
+Disabled by default. Provisioning adds CarPlay to Applications of the selected launcher only; Prism can place it on Home. Settings > Receivers controls the experimental UI until restart (provisioned UI is on at startup). The page is explicit that wireless iPhone connection and Apple authentication are not implemented. No pairing, radio activity, simulated connected state, or actual CarPlay video is offered by the add-on. The independent simulator remains in experiments/carplay. No iPad CarPlay support is claimed.

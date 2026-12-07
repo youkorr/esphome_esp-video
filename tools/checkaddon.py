@@ -394,6 +394,20 @@ def check_reaches_sender(folder):
                     faults.append("airplay_lab provisioned an unauthorized launcher")
         except Exception as err:
             faults.append(f"airplay_lab configuration routing: {type(err).__name__}: {err}")
+    if "carplay" in schema:
+        from unittest.mock import patch
+        try:
+            cp={"enabled":True,"panel":"probe","name":"Portall CarPlay"}
+            emitted({"panels":[panel],"carplay":cp})
+            assert run.launcher.receiver_settings.carplay_options(run._config.get("carplay"))=={"panel":"probe","name":"Portall CarPlay"}
+            with patch.object(run.launcher,"start",return_value="http://127.0.0.1:8124/") as start:
+                config={"links":[{"name":"Test","url":"https://example.test/"}],"carplay":cp}
+                for screens,allowed in [(("probe",),True),(("other",),False),(("probe","other"),False)]:
+                    run.start_launcher(config,screens=screens)
+                    assert bool(start.call_args.kwargs.get("carplay"))==allowed
+                    assert any(link.get("url")=="/carplay" for link in start.call_args.args[0])==allowed
+        except Exception as err:
+            faults.append(f"carplay configuration routing: {type(err).__name__}: {err}")
     for path, spec in leaves(schema):
         # The launcher's appearance is the PAGE's, built here and served from
         # 127.0.0.1; no sender ever sees it. links: and a panel's identity are
@@ -404,7 +418,7 @@ def check_reaches_sender(folder):
         # alerts: are run.py's as well: it follows their sensors and hands a
         # sender an `alert` line, never a flag -- tools/checkalerts.py drives
         # that from the form's own shape to the camera on a fake panel.
-        if path[0] in ("launcher", "links", "launchers", "alerts", "security_cameras", "secondary_display", "airplay_lab") \
+        if path[0] in ("launcher", "links", "launchers", "alerts", "security_cameras", "secondary_display", "airplay_lab", "carplay") \
                 or path[-1] in ITS_OWN:
             continue
         flag = "--" + flat_name(path).replace("_", "-")

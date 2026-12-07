@@ -10,14 +10,65 @@ import json
 import os
 import tempfile
 import threading
+import re
 
 PATH = "/receiver-settings.json"
+CARPLAY_PATH = "/carplay"
+CARPLAY_STATE = CARPLAY_PATH + "/state"
+
+def carplay_options(value):
+    """Provision UI only; never start a radio or claim an Apple receiver."""
+    if not isinstance(value,dict) or value.get("enabled") is not True:
+        return None
+    panel=value.get("panel")
+    name=value.get("name","Portall CarPlay")
+    if not isinstance(panel,str) or not panel.strip() or len(panel)>128:
+        return None
+    if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9 _-]{1,48}",name):
+        return None
+    return {"panel":panel.strip(),"name":name}
+
+CARPLAY_PAGE = """<!doctype html><html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CarPlay · Portall</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#101827;color:#f5f7ff;font:20px system-ui}
+main{min-height:100%;display:grid;place-content:center;text-align:center;padding:24px}
+h1{font-size:clamp(28px,5vw,56px);margin:18px 0}
+p{max-width:680px;margin:12px auto;color:#c2d0df}
+a{position:absolute;top:16px;left:16px;padding:12px;background:#253549;color:white;text-decoration:none;border-radius:12px}
+svg{margin:auto;width:min(22vw,140px)}
+small{color:#8ed6ad;font-size:16px}
+</style><main><a href="/">Accueil</a>
+<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#146c48"/><rect x="10" y="13" width="44" height="38" rx="8" fill="white"/><path d="M30 43l9-21 9 21-9-5z" fill="#146c48"/></svg>
+<h1>CarPlay</h1><small id="lab">LABORATOIRE</small><p id="status">Récepteur sans fil indisponible.</p>
+<p id="detail">L'interface Portall est prête. L'authentification Apple et la connexion iPhone ne sont pas encore implémentées.</p>
+</main><script>
+const fr=(navigator.language||'').toLowerCase().startsWith('fr');
+const status=document.getElementById('status'),detail=document.getElementById('detail');
+document.querySelector('a').textContent=fr?'Accueil':'Home';
+document.getElementById('lab').textContent=fr?'LABORATOIRE':'LAB';
+let busy=false;
+async function sync(){
+ if(busy)return;busy=true;
+ try{
+  const r=await fetch('/carplay/state',{cache:'no-store'});if(!r.ok)throw Error();
+  const s=await r.json();
+  status.textContent=s.enabled?(fr?'Récepteur sans fil indisponible.':'Wireless receiver unavailable.'):(fr?'Interface CarPlay désactivée.':'CarPlay interface disabled.');
+  detail.textContent=s.enabled?(fr?"L'interface Portall est prête. L'authentification Apple et la connexion iPhone ne sont pas encore implémentées.":"Portall interface is ready. Apple authentication and iPhone connection are not implemented."):(fr?'Activez CarPlay dans les réglages des récepteurs.':'Enable CarPlay in receiver settings.');
+ }catch(_){status.textContent=fr?'CarPlay indisponible.':'CarPlay unavailable.';}
+ finally{busy=false;}
+}
+sync();setInterval(sync,1000);
+</script></html>"""
 
 
 class Settings:
-    def __init__(self, bridge, path=None, airplay=None):
+    def __init__(self, bridge, path=None, airplay=None, carplay=None):
         self.bridge = bridge
         self.airplay = airplay
+        self.carplay = carplay
+        self.carplay_enabled = carplay is not None
         self.path = os.fspath(path) if path else None
         self.lock = threading.RLock()
         self.enabled = bridge is not None
@@ -46,7 +97,11 @@ class Settings:
                 airplay["phase"]=status() if status else ("ready" if airplay["enabled"] else "off")
             return {"secondary_display": {"available": self.bridge is not None,
                                           "enabled": self.enabled},
-                    "airplay": airplay}
+                    "airplay": airplay,
+                    "carplay":{"available":self.carplay is not None,
+                               "enabled":self.carplay_enabled,
+                               "phase":"unavailable" if self.carplay_enabled else "off",
+                               "backend_ready":False,"connected":False}}
 
     def _save(self, enabled):
         if self.path is None:
@@ -67,6 +122,12 @@ class Settings:
                 os.unlink(name)
 
     def update(self, payload):
+        if isinstance(payload,dict) and set(payload)=={"carplay"} and type(payload["carplay"]) is bool:
+            with self.lock:
+                if self.carplay is None:
+                    raise ValueError("CarPlay not provisioned")
+                self.carplay_enabled=payload["carplay"]
+                return self.snapshot()
         if isinstance(payload,dict) and set(payload)=={"airplay"} and type(payload["airplay"]) is bool:
             with self.lock:
                 if self.airplay is None:
@@ -97,4 +158,6 @@ class Settings:
                 hidden.add(secondary_path)
             # AirPlay is a receiver, not a manually launched application.
             hidden.add(PATH)
+            if self.carplay is None:
+                hidden.add(CARPLAY_PATH)
             return [link for link in links if not isinstance(link,dict) or link.get("url") not in hidden]

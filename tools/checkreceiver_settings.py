@@ -93,6 +93,34 @@ def main():
             page.locator("#receiver-secondary_display").wait_for()
             assert page.locator("#receiver-secondary_display").is_disabled()
             assert page.locator("#receiver-airplay").is_disabled()
+            # CarPlay provision is isolated, honest about backend availability,
+            # and leaves the application accessible even when its UI is off.
+            cp={"panel":"probe","name":"Portall CarPlay"}
+            cp_link={"name":"CarPlay","url":receiver_settings.CARPLAY_PATH,"icon":"portall-carplay"}
+            car=launcher.start(LINKS[:1]+[cp_link],layout="prism",carplay=cp,port=0)
+            base=car.rstrip("/")
+            car_state=read(base+receiver_settings.CARPLAY_STATE)
+            assert car_state["available"] and car_state["enabled"]
+            assert not car_state["backend_ready"] and not car_state["connected"]
+            expect_http(other.rstrip("/")+receiver_settings.CARPLAY_PATH,404)
+            expect_http(other.rstrip("/")+receiver_settings.PATH,400,b'{"carplay":true}',other.rstrip("/"))
+            page.goto(car)
+            assert page.locator('a[href="/carplay"]').count()==1
+            page.goto(base+receiver_settings.CARPLAY_PATH)
+            page.wait_for_function("document.querySelector('#status').textContent.includes('indisponible')")
+            expect_http(base+receiver_settings.PATH,403,b'{"carplay":false}',"http://evil.test")
+            page.goto(car)
+            page.locator("#appearance-open").tap()
+            page.locator("#appearance-tab-receivers").tap()
+            toggle=page.locator("#receiver-carplay")
+            toggle.wait_for()
+            assert toggle.is_enabled() and toggle.get_attribute("aria-checked")=="true"
+            toggle.tap()
+            page.wait_for_function("document.querySelector('#receiver-carplay')?.getAttribute('aria-checked')==='false'")
+            assert not read(base+receiver_settings.CARPLAY_STATE)["enabled"]
+            assert page.locator('a[href="/carplay"]').count()==1
+            page.goto(base+receiver_settings.CARPLAY_PATH)
+            page.wait_for_function("document.querySelector('#status').textContent.includes('désactivée')")
             browser.close()
         print("Receiver settings: touch, persistence, isolation and disabled stream OK")
 
