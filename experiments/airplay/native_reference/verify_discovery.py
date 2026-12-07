@@ -1,6 +1,7 @@
 """Independent DNS-SD client: require resolved AirPlay and RAOP on the peer LAN."""
 import argparse
 import ipaddress
+import socket
 import threading
 import time
 from zeroconf import IPVersion, ServiceBrowser, Zeroconf
@@ -29,7 +30,12 @@ def main():
     args=parser.parse_args()
     expected=ipaddress.IPv4Address(args.address).packed
     listener=Listener()
-    zc=Zeroconf(ip_version=IPVersion.V4Only)
+    # Query only the actual route to the receiver, not every runner interface.
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as route:
+        route.connect((args.address,5353))
+        source=route.getsockname()[0]
+    print("Observer interface:",source,flush=True)
+    zc=Zeroconf(interfaces=[source],ip_version=IPVersion.V4Only)
     browsers=[]
     resolved=set()
     try:
@@ -51,8 +57,15 @@ def main():
                         continue
                     if kind==KINDS[1] and not props.get(b"cn"):
                         continue
+                    # A published endpoint must also be reachable. No pairing
+                    # or protocol requests are made during this socket probe.
+                    try:
+                        with socket.create_connection((args.address,info.port),timeout=2):
+                            pass
+                    except OSError:
+                        continue
                     resolved.add(kind)
-                    print("Resolved",kind,"on expected receiver and port",info.port,flush=True)
+                    print("Resolved and reachable",kind,"on expected receiver and port",info.port,flush=True)
             time.sleep(.25)
         missing=set(KINDS)-resolved
         if missing:

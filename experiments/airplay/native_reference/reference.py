@@ -184,6 +184,16 @@ def local_server(state):
 
 def lan_interface():
     # Use the actual default route, not a user-entered address.
+    # The CI bridge override is for a dedicated, isolated network only.
+    # An installed add-on uses the automatic default route.
+    override=os.environ.get("REFERENCE_TEST_INTERFACE")
+    if override:
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}",override) or override=="lo":
+            raise RuntimeError("invalid test interface")
+        addresses=json.loads(subprocess.check_output(["ip","-j","-4","addr","show","dev",override]))
+        if len(addresses)!=1 or not addresses[0].get("addr_info"):
+            raise RuntimeError("test interface has no IPv4 address")
+        return override
     routes=json.loads(subprocess.check_output(["ip","-j","-4","route","show","default"]))
     if not routes:
         raise RuntimeError("no IPv4 default route")
@@ -231,9 +241,23 @@ def run():
         wait_ready(lambda:pathlib.Path("/run/dbus/system_bus_socket").exists())
         avahi=pathlib.Path("/tmp/portall-avahi.conf")
         avahi.write_text("[server]\nuse-ipv4=yes\nuse-ipv6=no\nallow-interfaces="+iface+
-                         "\ndisallow-other-stacks=no\n[wide-area]\nenable-wide-area=no\n[publish]\npublish-addresses=yes\npublish-hinfo=no\npublish-workstation=no\n")
-        spawn(["avahi-daemon","--no-chroot","--file="+str(avahi)])
-        wait_ready(lambda:pathlib.Path("/run/avahi-daemon/socket").exists())
+                         "\nuse-iff-running=no\nenable-dbus=yes\ndisallow-other-stacks=no\n[wide-area]\nenable-wide-area=no\n[publish]\ndisable-publishing=no\ndisable-user-service-publishing=no\npublish-addresses=yes\npublish-hinfo=no\npublish-workstation=no\n")
+        avahi_process=subprocess.Popen(["avahi-daemon","--no-chroot","--debug","--file="+str(avahi)],
+            env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace")
+        children.append(avahi_process)
+        def read_avahi():
+            # Only startup/interface diagnostics, never remote service names.
+            for line in avahi_process.stdout:
+                if ("Joining mDNS multicast group on interface "+iface+"." in line
+                    or "New relevant interface "+iface+"." in line
+                    or "Network interface enumeration completed" in line
+                    or "Server startup complete" in line
+                    or "Failed to" in line and "socket" in line):
+                    print("Avahi:",line.strip(),flush=True)
+        threading.Thread(target=read_avahi,daemon=True).start()
+        wait_ready(lambda:subprocess.run(["avahi-daemon","--check"],env=env,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+            and pathlib.Path("/run/avahi-daemon/socket").exists())
         # Allocate an isolated X display; never use the host desktop.
         read_fd,write_fd=os.pipe()
         try:

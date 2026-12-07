@@ -47,3 +47,9 @@ running reference advertises both native services via independent DNS-SD.
 Only a real iPhone can establish end-to-end compatibility. If discovery works,
 the next step is a separate Portall adapter for automatic navigation,
 authorization events, JPEG/audio routing and restoration on disconnect.
+
+## Discovery troubleshooting
+
+The CI now uses host networking for the reference receiver and a separate observer on a disposable bridge. It first inspects Avahi's actual records, then checks multicast and TCP reachability from the peer. The bridge-only multicast-snooping adjustment is a CI fixture and is not applied on Home Assistant. The alternative experimental UxPlay 1.74 internal mDNS responder is documented upstream, but this experiment retains Debian's 1.71 package to isolate the networking change.
+
+References: https://github.com/FDH2/UxPlay/blob/master/README.md (Avahi/DNS_SD troubleshooting), https://docs.docker.com/engine/network/drivers/host/ and https://github.com/DaCHack/UxPlay-docker (host-network example).

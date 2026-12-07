@@ -20,17 +20,23 @@ jobs:
       - uses: actions/checkout@v7
       - run: python3 experiments/airplay/native_reference/test_reference.py
       - run: docker build -t portall-airplay-reference experiments/airplay/native_reference
-      - name: Verify native runtime and Bonjour services from a separate network peer
+      - name: Verify native runtime in host-network mode and actual multicast from a separate peer
         run: |
           set -eu
-          docker network create native-airplay-ci
+          # The receiver uses the HA deployment topology: host network.
+          # A dedicated Docker bridge is the test LAN, not a NAT boundary.
+          docker network create --driver bridge --opt com.docker.network.bridge.name=br-airplay-ci native-airplay-ci
           trap 'docker logs native-reference || true; docker rm -f native-reference || true; docker network rm native-airplay-ci || true' EXIT
-          docker run -d --network native-airplay-ci --name native-reference portall-airplay-reference
+          # Only this disposable CI bridge is changed, never the household LAN.
+          sudo ip link set dev br-airplay-ci type bridge mcast_snooping 0
+          receiver_ip=$(ip -4 -o addr show dev br-airplay-ci | awk '{print $4}' | cut -d/ -f1)
+          test -n "$receiver_ip"
+          docker run -d --network host --name native-reference -e REFERENCE_TEST_INTERFACE=br-airplay-ci portall-airplay-reference
           docker exec native-reference uxplay -v
           docker exec native-reference sh -c 'for i in $(seq 1 60); do if python3 -c "import json,urllib.request; s=json.load(urllib.request.urlopen(\"http://127.0.0.1:7262/state\",timeout=1)); assert s[\"registered\"]" 2>/dev/null; then exit 0; fi; sleep 1; done; exit 1'
-          receiver_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' native-reference)
-          # Independent multicast query from a second container, not the
-          # same Avahi daemon that owns the receiver's service records.
+          # Inspect Avahi's own resolved records first. Do not equate UxPlay's
+          # registration return code with successful multicast publication.
+          docker exec native-reference sh -c 'for i in $(seq 1 10); do avahi-browse -a -r -p -t -k > /tmp/records; if grep -F ";_airplay._tcp;" /tmp/records && grep -F ";_raop._tcp;" /tmp/records; then exit 0; fi; sleep 1; done; cat /tmp/records; exit 1'
           docker run --rm --network native-airplay-ci \
             -v "$PWD/experiments/airplay/native_reference/verify_discovery.py:/verify_discovery.py:ro" \
             portall-airplay-reference python3 /verify_discovery.py --address "$receiver_ip"
