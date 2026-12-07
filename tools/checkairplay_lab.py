@@ -206,3 +206,46 @@ with (tempfile.TemporaryDirectory() as folder,
     assert not set_airplay(False)
     service.cleanup.join(5)
 print("AirPlay Lab: touch control, TCP, local PIN, nonblocking Bonjour teardown and restart OK")
+
+
+# Beta.30: only the configured TV root is eligible for a handoff.
+from native_airplay import Receiver as NativeReceiver,youtube_tv_url
+import time
+root="https://www.youtube.com/tv"
+tv_links=[{"name":"YouTube","url":root,"quality":90,"fps":60,"user_agent":"TV"}]
+assert youtube_tv_url(tv_links)==root
+assert youtube_tv_url(tv_links,"AbCdEf123_-")==root+"?launch=launcher&v=AbCdEf123_-"
+assert youtube_tv_url(tv_links,"x&v=notgood") is None
+assert youtube_tv_url([{"url":"https://www.youtube.com.evil/tv"}]) is None
+assert youtube_tv_url([{"url":"https://www.youtube.com@evil.test/tv"}]) is None
+assert youtube_tv_url([{"url":root+"?redirect=evil"}]) is None
+assert youtube_tv_url([{"url":root},{"url":"https://youtube.com/tv"}]) is None
+receiver=NativeReceiver.__new__(NativeReceiver)
+receiver.lock=threading.RLock()
+receiver.handoff_busy=False
+receiver.handoff_until=0
+receiver.cleanup=None
+with patch.object(receiver,"state",return_value={"active":True,"media":"hls","video_id":"AbCdEf123_-"}),patch.object(receiver,"stop") as stop:
+    assert receiver.handoff_youtube(tv_links,True)==root+"?launch=launcher&v=AbCdEf123_-"
+    stop.assert_called_once()
+assert receiver.handoff_until>time.monotonic()
+receiver.handoff_until=0
+with patch.object(receiver,"state",return_value={"active":True,"media":"hls"}),patch.object(receiver,"stop") as stop:
+    try:
+        receiver.handoff_youtube(tv_links,True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("missing video ID should not stop HLS")
+    stop.assert_not_called()
+    assert receiver.handoff_youtube(tv_links)==root
+    stop.assert_called_once()
+with patch.object(receiver,"state",return_value={"active":True,"media":"video"}),patch.object(receiver,"stop") as stop:
+    try:
+        receiver.handoff_youtube(tv_links)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("mirror must never be handed off")
+    stop.assert_not_called()
+print("YouTube TV handoff: configured root, exact ID, missing ID, unsafe links, mirror fallback validated")

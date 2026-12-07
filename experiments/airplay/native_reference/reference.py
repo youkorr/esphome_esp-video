@@ -84,6 +84,9 @@ class State:
         self.seq=0
         self.last_frame=0
         self.last_stage="startup"
+        self.video_id=""
+        self.pending_video_id=""
+        self.pending_video_until=0
 
     def line(self,line):
         line=line.rstrip("\r\n")
@@ -116,7 +119,17 @@ class State:
             if "Portall HLS session authorized" in line:
                 self.negotiating_until=self.clock()+25
                 print("Native AirPlay: YouTube session authorized",flush=True)
+            meta=re.fullmatch(r"Portall YouTube metadata: ([A-Za-z0-9_-]{11}|none)",line)
+            if meta:
+                self.video_id=""
+                self.pending_video_id="" if meta.group(1)=="none" else meta.group(1)
+                self.pending_video_until=self.clock()+20
+                return
             if "on_video_play: location =" in line:
+                self.video_id=(self.pending_video_id if self.clock()<self.pending_video_until else "")
+                self.pending_video_id=""
+                self.pending_video_until=0
+                print("Native AirPlay: "+("explicit YouTube video ID available" if self.video_id else "no explicit YouTube video ID; retaining HLS"),flush=True)
                 self.pin=""
                 self.active=True
                 self.media="hls"
@@ -124,12 +137,16 @@ class State:
                 print("Native AirPlay: direct HLS playback requested",flush=True)
             elif "on_video_stop" in line or "hls video has sent EOS" in line or "video_reset: type = HLS_Shutdown" in line:
                 if self.media=="hls":
+                    self.video_id=self.pending_video_id=""
+                    self.pending_video_until=0
                     self.active=False
                     self.media=""
                     self.frame=None
                     self.negotiating_until=self.clock()+5
                     print("Native AirPlay: direct HLS playback ended",flush=True)
             elif "raop_rtp_mirror starting mirroring" in line or "Mirroring initialized successfully" in line:
+                self.video_id=self.pending_video_id=""
+                self.pending_video_until=0
                 self.pin=""
                 if self.media!="video":
                     print("Native AirPlay: mirroring stream requested",flush=True)
@@ -168,6 +185,7 @@ class State:
             return {"name":self.name,"pin":self.pin,"active":self.active,"registered":self.registered,
                     "session":bool(self.pin or self.active or self.clock()<self.negotiating_until),
                     "media":self.media,
+                    "video_id":self.video_id if self.active and self.media=="hls" and not self.pin else "",
                     "frame_ready":bool(self.active and self.media in ("video","hls") and self.frame
                                        and self.clock()-self.last_frame<3)}
 

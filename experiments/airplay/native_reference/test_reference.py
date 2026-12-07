@@ -86,6 +86,29 @@ class Tests(unittest.TestCase):
             self.assertFalse(state.snapshot()["active"])
         self.assertNotIn("private.test",output.getvalue())
         self.assertNotIn("secret",output.getvalue())
+    def test_explicit_youtube_video_id(self):
+        import contextlib
+        now=[1]
+        state=State("Reference",clock=lambda:now[0])
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            state.line("Portall YouTube metadata: AbCdEf123_-")
+            self.assertEqual(state.snapshot()["video_id"],"")
+            state.line("on_video_play: location = https://private.test/secret")
+            self.assertEqual(state.snapshot()["video_id"],"AbCdEf123_-")
+            state.line("on_video_play: location = https://private.test/next")
+            self.assertEqual(state.snapshot()["video_id"],"")
+            state.line("Portall YouTube metadata: AbCdEf123_-")
+            now[0]=22
+            state.line("on_video_play: location = https://private.test/expired")
+            self.assertEqual(state.snapshot()["video_id"],"")
+            state.line("Portall YouTube metadata: AbCdEf123_-")
+            state.line("on_video_play: location = https://private.test/fresh")
+            state.line("on_video_stop")
+            self.assertEqual(state.snapshot()["video_id"],"")
+        self.assertNotIn("AbCdEf123_-",output.getvalue())
+        self.assertNotIn("private.test",output.getvalue())
+
     def test_jpeg_parser(self):
         a=b"\xff\xd8one\xff\xd9"
         b=b"\xff\xd8two\xff\xd9"

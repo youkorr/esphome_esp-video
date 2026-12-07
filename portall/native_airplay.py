@@ -14,14 +14,41 @@ import sys
 import threading
 import time
 import urllib.request
+from urllib.parse import urlsplit
 from airplay_lab.service import route_source,select_lan
 
 PATH="/airplay-native"
 STATE=PATH+"/state"
 FRAME=PATH+"/frame"
+YOUTUBE=PATH+"/youtube"
 WORKER=pathlib.Path(__file__).with_name("native_airplay_worker.py")
 BASE="http://127.0.0.1:7262"
 OPENER=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+def youtube_tv_url(links,video_id=""):
+    """Match the existing HTTPS TV link, not an AirPlay-provided address."""
+    targets=set()
+    for link in links or ():
+        if not isinstance(link,dict) or not isinstance(link.get("url"),str):
+            continue
+        url=link["url"]
+        try:
+            p=urlsplit(url)
+        except ValueError:
+            continue
+        if (p.scheme=="https" and p.netloc in ("www.youtube.com","youtube.com")
+                and p.path in ("/tv","/tv/") and not p.query and not p.fragment
+                and url=="https://"+p.netloc+p.path):
+            targets.add(url)
+    if len(targets)!=1:
+        return None
+    target=next(iter(targets))
+    if video_id:
+        if not isinstance(video_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}",video_id):
+            return None
+        return target+"?launch=launcher&v="+video_id
+    return target
+
 
 class Receiver:
     native=True
@@ -41,6 +68,8 @@ class Receiver:
         self.cleanup=None
         self.last_exit=None
         self.start_error=False
+        self.handoff_until=0
+        self.handoff_busy=False
         atexit.register(self.stop)
 
     def enabled(self):
@@ -57,8 +86,9 @@ class Receiver:
         with self.lock:
             if self.enabled():
                 return
-            if self.cleanup and self.cleanup.is_alive():
+            if self.handoff_busy or (self.cleanup and self.cleanup.is_alive()):
                 raise OSError("AirPlay is stopping; retry shortly")
+            self.handoff_until=0
             self.start_error=False
             self.last_exit=None
             print("Native AirPlay: ON request received from dashboard",flush=True)
@@ -99,6 +129,9 @@ class Receiver:
                 self.cleanup.start()
 
     def state(self):
+        with self.lock:
+            if self.handoff_busy or time.monotonic()<self.handoff_until:
+                return {"enabled":True,"registered":False,"pin":"","active":False,"session":True,"handoff":True}
         if not self.enabled():
             return {"enabled":False,"registered":False,"pin":"","active":False}
         try:
@@ -108,9 +141,44 @@ class Receiver:
                     "pin":str(data["pin"])[:1024],"active":bool(data["active"]),
                     "session":bool(data.get("session")),
                     "media":data.get("media") if data.get("media") in ("video","audio","hls") else "",
-                    "frame_ready":bool(data.get("frame_ready"))}
+                    "frame_ready":bool(data.get("frame_ready")),
+                    "video_id":data.get("video_id") if isinstance(data.get("video_id"),str)
+                         and re.fullmatch(r"[A-Za-z0-9_-]{11}",data["video_id"]) else ""}
         except (OSError,ValueError,TypeError,KeyError):
             return {"enabled":True,"registered":False,"pin":"","active":False}
+
+    def handoff_youtube(self,links,require_video=False):
+        """Explicit local transfer; wait for native audio shutdown first."""
+        with self.lock:
+            if self.handoff_busy:
+                raise ValueError("handoff already in progress")
+            state=self.state()
+            if state.get("media")!="hls" or not state.get("active") or state.get("pin"):
+                raise ValueError("no active HLS playback")
+            video_id=state.get("video_id") or ""
+            if require_video and not video_id:
+                raise ValueError("video identity changed")
+            url=youtube_tv_url(links,video_id)
+            if not url:
+                raise ValueError("no unique configured YouTube TV")
+            self.handoff_busy=True
+            try:
+                self.stop()
+                cleanup=self.cleanup
+            except BaseException:
+                self.handoff_busy=False
+                raise
+        try:
+            if cleanup:
+                cleanup.join(timeout=15)
+                if cleanup.is_alive():
+                    raise OSError("native AirPlay is still stopping")
+            print("Native AirPlay: explicit handoff to configured YouTube TV",flush=True)
+            return url
+        finally:
+            with self.lock:
+                self.handoff_busy=False
+                self.handoff_until=time.monotonic()+8
 
     def status(self):
         # No PIN, client details or raw process output in settings state.
@@ -150,21 +218,29 @@ section{position:fixed;inset:0;display:grid;place-content:center;text-align:cent
 section[hidden],img[hidden]{display:none}
 pre{font:bold clamp(44px,12vw,144px)/1.15 system-ui;letter-spacing:.14em;color:white;margin:.25em 0;white-space:pre}
 a{position:fixed;right:16px;top:16px;color:#fff;padding:12px;background:#21324a;border-radius:12px;text-decoration:none}
+#youtube{position:fixed;left:16px;top:16px;color:white;background:#9c1f24;border:0;border-radius:12px;padding:12px;font:inherit;max-width:75%}
+#youtube[hidden]{display:none}
 </style><main><img id="frame" hidden alt="AirPlay"><section id="wait"><h1>AirPlay</h1>
-<pre id="pin"></pre><p id="status">Connexion…</p></section><a href="/">Accueil</a></main>
+<pre id="pin"></pre><p id="status">Connexion…</p></section><a href="/">Accueil</a><button id="youtube" hidden></button></main>
 <script>
 const frame=document.getElementById('frame'),wait=document.getElementById('wait'),pin=document.getElementById('pin'),status=document.getElementById('status');
-let active=false,busy=false,frameBusy=false;
+let active=false,busy=false,frameBusy=false,transferring=false,exact=false,confirmUntil=0;
+const youtube=document.getElementById("youtube"),fr=(navigator.language||"").toLowerCase().startsWith("fr");
 async function state(){
  if(busy)return;busy=true;
  try{
   const r=await fetch('/airplay-native/state',{cache:'no-store'});if(!r.ok)throw Error();
   const s=await r.json();pin.textContent=s.pin||'';active=!!s.active&&!s.pin&&s.media!=='audio';
+  if(exact!==!!s.youtube_video)confirmUntil=0;
+  exact=!!s.youtube_video;
+  youtube.hidden=transferring||!s.youtube_tv||!s.active||s.media!=='hls'||!!s.pin;
+  youtube.textContent=Date.now()<confirmUntil?(fr?'Confirmer : arrêter AirPlay':'Confirm: stop AirPlay'):(exact?(fr?'Lire dans YouTube TV':'Play in YouTube TV'):(fr?'Ouvrir YouTube TV':'Open YouTube TV'));
+  youtube.title=fr?'Arrête la diffusion AirPlay et ouvre votre application YouTube TV':'Stops AirPlay and opens your YouTube TV app';
   const visible=active&&!!frame.getAttribute('src');
   wait.hidden=visible;frame.hidden=!visible;
   if(!active){const old=frame.src;frame.removeAttribute('src');if(old.startsWith('blob:'))URL.revokeObjectURL(old);}
   status.textContent=s.pin?'Saisissez ces quatre chiffres comme mot de passe AirPlay sur votre iPhone.':s.media==='audio'?'Audio AirPlay · aucune vidéo reçue':s.media==='hls'?'YouTube · chargement de la vidéo…':s.session?'Connexion établie · en attente de la vidéo…':s.registered?'En attente de connexion':'Démarrage AirPlay…';
- }catch(_){active=false;wait.hidden=false;frame.hidden=true;frame.removeAttribute('src');pin.textContent='';status.textContent='AirPlay indisponible';}
+ }catch(_){youtube.hidden=true;active=false;wait.hidden=false;frame.hidden=true;frame.removeAttribute('src');pin.textContent='';status.textContent='AirPlay indisponible';}
  finally{busy=false;}
 }
 async function picture(){
@@ -178,6 +254,18 @@ async function picture(){
   wait.hidden=true;frame.hidden=false;
  }catch(_){}finally{frameBusy=false;}
 }
+youtube.addEventListener('click',async()=>{
+ if(transferring||youtube.hidden)return;
+ if(Date.now()>=confirmUntil){confirmUntil=Date.now()+5000;youtube.textContent=fr?'Confirmer : arrêter AirPlay':'Confirm: stop AirPlay';return;}
+ confirmUntil=0;transferring=true;youtube.hidden=true;
+ try{
+  const r=await fetch('/airplay-native/youtube',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({require_video:exact})});
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  if(window.__udispFollow)await window.__udispFollow(data.url);
+  else location.assign(data.url);
+ }catch(_){transferring=false;status.textContent=fr?'Transfert indisponible':'Transfer unavailable';}
+});
 state();setInterval(state,350);setInterval(picture,67);
 </script></html>"""
 

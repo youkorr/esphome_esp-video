@@ -1,3 +1,9 @@
+## 4.72.25-beta.30 — experimental YouTube TV handoff
+
+- Discover the existing unambiguous HTTPS YouTube TV root automatically; preserve the browser profile and normal per-link settings. Offer the exact TV deep link when the authenticated YouTube sender supplies an explicit valid video ID. Otherwise keep HLS playing, with an optional confirmed switch to the TV app for standard phone pairing.
+- Never derive a video ID from a playlist UUID or signed media URL. Native mirror/audio/HLS and PIN checks are unchanged unless the user confirms a transfer. Stop AirPlay before starting YouTube TV to prevent two audio sources; re-enable AirPlay in Receiver settings afterwards.
+- Add native worker lifecycle and configured-link tests. iPhone metadata and TV deep-link playback still require physical validation; no automatic transfer until that is proven.
+
 ## 4.72.25-beta.29 — HLS startup locale fallback
 
 - Set an explicit nonempty LANGUAGE preference for the native child, and add an upstream-source fallback when no locale is available. The beta.28 CI compiled both binaries and checked GStreamer plugins, but UxPlay aborted at startup; its upstream HLS language assertion is the suspected cause. Keep all authentication and HLS tests enabled.

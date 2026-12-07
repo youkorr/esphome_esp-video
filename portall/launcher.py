@@ -3669,7 +3669,7 @@ def start(links, title="", subtitle="", theme="dark",
             finally:
                 camera_slots.release()
 
-        def _native_airplay(self):
+        def _native_airplay(self,post=False):
             import native_airplay
             expected=f"127.0.0.1:{self.server.server_address[1]}"
             if (self.headers.get("Host")!=expected or
@@ -3680,8 +3680,38 @@ def start(links, title="", subtitle="", theme="dark",
             if not getattr(airplay_receiver,"native",False):
                 self.send_error(404)
                 return
+            if post:
+                if (self.path!=native_airplay.YOUTUBE or
+                        self.headers.get("Origin")!="http://"+expected or
+                        self.headers.get_content_type()!="application/json" or
+                        self.headers.get("Transfer-Encoding") or
+                        len(self.headers.get_all("Content-Length",[]))!=1):
+                    self.send_error(403)
+                    return
+                try:
+                    length=int(self.headers["Content-Length"])
+                    if not 0<length<=64:
+                        raise ValueError("invalid length")
+                    self.connection.settimeout(3)
+                    payload=json.loads(self.rfile.read(length))
+                    if (not isinstance(payload,dict) or set(payload)!={"require_video"}
+                            or type(payload["require_video"]) is not bool):
+                        raise ValueError("invalid handoff")
+                    target=airplay_receiver.handoff_youtube(links,payload["require_video"])
+                except (ValueError,TypeError):
+                    self.send_error(409,"YouTube TV handoff unavailable")
+                    return
+                except OSError:
+                    self.send_error(503,"AirPlay is still stopping")
+                    return
+                self._reply(json.dumps({"url":target}).encode(),"application/json")
+                return
             if self.path==native_airplay.STATE:
-                self._reply(json.dumps(airplay_receiver.state()).encode(),"application/json")
+                state=dict(airplay_receiver.state())
+                video_id=state.pop("video_id","")
+                state["youtube_tv"]=bool(native_airplay.youtube_tv_url(links))
+                state["youtube_video"]=bool(video_id and native_airplay.youtube_tv_url(links,video_id))
+                self._reply(json.dumps(state).encode(),"application/json")
             elif self.path==native_airplay.PATH:
                 self._reply(native_airplay.PAGE.encode(),"text/html; charset=utf-8",
                     {"Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -3997,6 +4027,9 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(404)
 
         def do_POST(self):
+            if self.path.startswith("/airplay-native"):
+                self._native_airplay(post=True)
+                return
             if self.path.split("?")[0] in (airplay_lab.PATH, airplay_lab.PAIR):
                 self._airplay(post=True)
                 return
