@@ -2142,7 +2142,11 @@ def command_for(panel):
     if not kiosk and given(panel.get("assistant")):
         argv += ["--assistant-home", str(panel["assistant"])]
     if not kiosk and panel.get("_native_airplay") and given(panel.get("url")):
-        argv += ["--native-airplay-home", str(panel["url"])]
+        # route_to_launcher attaches ?panel=... for panel status. AirPlay
+        # polls its dedicated local endpoint, not the status query string.
+        from urllib.parse import urlsplit,urlunsplit
+        home=urlsplit(str(panel["url"]))
+        argv += ["--native-airplay-home",urlunsplit((home.scheme,home.netloc,home.path,"",""))]
     if given(panel.get("saver")) and panel.get("saver_after"):
         # Not form fields: route_to_launcher works them out from the
         # launcher's slideshow.

@@ -21,9 +21,9 @@ VIEW_PORT = 7262
 AIRPLAY_PORT = 35000
 PIN_TTL = 120
 NAME_PATTERN = re.compile(r"[A-Za-z0-9 _-]{1,48}")
-# The 1.71 reference prints eight rows of four monospace digits.
-# Retain the displayed art, not the upstream font or source.
-PIN_ROW = re.compile(r" {10}[ 8dbPY o\".]{52}")
+# Pinned UxPlay 1.74 emits a dedicated native PIN event after the art.
+# Consume its private stdout; never print the event or persist the code.
+PIN_EVENT = re.compile(r'\*\*\* CLIENT MUST NOW ENTER PIN = "([0-9]{4})" AS AIRPLAY PASSWORD')
 
 PAGE = """<!doctype html><html lang="fr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -67,7 +67,6 @@ class State:
         self.name=name
         self.clock=clock
         self.lock=threading.Lock()
-        self.rows=[]
         self.pin=""
         self.until=0
         self.active=False
@@ -79,14 +78,12 @@ class State:
     def line(self,line):
         line=line.rstrip("\r\n")
         with self.lock:
-            if PIN_ROW.fullmatch(line):
-                self.rows.append(line)
-                if len(self.rows)==8:
-                    self.pin="\n".join(self.rows)
-                    self.until=self.clock()+PIN_TTL
-                    self.rows.clear()
+            match=PIN_EVENT.fullmatch(line)
+            if match:
+                self.pin=match.group(1)
+                self.until=self.clock()+PIN_TTL
+                print("Native AirPlay: pairing code ready for local display",flush=True)
                 return
-            self.rows.clear()
             if 'register_dnssd: advertised AirPlay service' in line:
                 self.registered=True
                 print("Native reference: UxPlay reports DNS-SD registration",flush=True)

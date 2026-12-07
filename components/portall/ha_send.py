@@ -2468,6 +2468,20 @@ class AssistantWatch:
                 time.sleep(2)
 
 
+def native_airplay_base(value):
+    """Allow the configured loopback launcher, including its panel query."""
+    try:
+        local=urllib.parse.urlsplit(value)
+        if (local.scheme=="http" and local.hostname=="127.0.0.1"
+                and local.username is None and local.password is None
+                and local.port is not None and not local.fragment
+                and local.path in ("","/")):
+            return f"http://127.0.0.1:{local.port}"
+    except (ValueError,TypeError):
+        pass
+    return None
+
+
 class NativeAirplayWatch:
     """Poll only the selected local launcher's state, never the sender's LAN."""
     def __init__(self,base):
@@ -9162,11 +9176,10 @@ def main():
         native_airplay=None
         native_airplay_session=NativeAirplaySession()
         if args.native_airplay_home and kiosk is None:
-            local=urllib.parse.urlsplit(args.native_airplay_home)
-            if (local.scheme=="http" and local.hostname=="127.0.0.1"
-                    and local.username is None and not local.query and
-                    not local.fragment and local.path in ("","/")):
-                native_airplay=NativeAirplayWatch(args.native_airplay_home)
+            base=native_airplay_base(args.native_airplay_home)
+            if base:
+                native_airplay=NativeAirplayWatch(base)
+                print("Native AirPlay: watching selected launcher",flush=True)
 
         def overlaid():
             """Whether a temporary page is being captured instead of the main page."""

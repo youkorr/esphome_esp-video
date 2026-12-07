@@ -110,7 +110,7 @@ main{position:fixed;inset:0;display:grid;place-items:center}
 img{width:100%;height:100%;object-fit:contain}
 section{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#101827}
 section[hidden],img[hidden]{display:none}
-pre{font:clamp(7px,1.3vw,20px)/1.1 monospace;white-space:pre;color:white}
+pre{font:bold clamp(44px,12vw,144px)/1.15 system-ui;letter-spacing:.14em;color:white;margin:.25em 0;white-space:pre}
 a{position:fixed;right:16px;top:16px;color:#fff;padding:12px;background:#21324a;border-radius:12px;text-decoration:none}
 </style><main><img id="frame" hidden alt="AirPlay"><section id="wait"><h1>AirPlay</h1>
 <pre id="pin"></pre><p id="status">Connexion…</p></section><a href="/">Accueil</a></main>
@@ -124,7 +124,7 @@ async function state(){
   const s=await r.json();pin.textContent=s.pin||'';active=!!s.active&&!s.pin;
   wait.hidden=active;frame.hidden=!active;
   if(!active){const old=frame.src;frame.removeAttribute('src');if(old.startsWith('blob:'))URL.revokeObjectURL(old);}
-  status.textContent=s.pin?'Saisissez ce code sur votre iPhone.':s.registered?'En attente de connexion':'Démarrage AirPlay…';
+  status.textContent=s.pin?'Saisissez ces quatre chiffres comme mot de passe AirPlay sur votre iPhone.':s.registered?'En attente de connexion':'Démarrage AirPlay…';
  }catch(_){active=false;wait.hidden=false;frame.hidden=true;frame.removeAttribute('src');pin.textContent='';status.textContent='AirPlay indisponible';}
  finally{busy=false;}
 }

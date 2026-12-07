@@ -4,6 +4,9 @@ import pathlib
 import sys
 import urllib.request
 import urllib.error
+import urllib.parse
+import threading
+import time
 from PIL import Image
 import io
 from playwright.sync_api import sync_playwright,expect
@@ -13,10 +16,16 @@ import launcher
 import native_airplay
 
 source=ast.parse((ROOT/"components/portall/ha_send.py").read_text())
-cls=next(n for n in source.body if isinstance(n,ast.ClassDef) and n.name=="NativeAirplaySession")
-ns={}
-exec(compile(ast.Module(body=[cls],type_ignores=[]),"<session>","exec"),ns)
+nodes=[n for n in source.body if isinstance(n,(ast.ClassDef,ast.FunctionDef))
+       and n.name in ("NativeAirplaySession","NativeAirplayWatch","native_airplay_base")]
+ns={"urllib":urllib,"threading":threading,"time":time,"json":__import__("json")}
+exec(compile(ast.Module(body=nodes,type_ignores=[]),"<session>","exec"),ns)
 Session=ns["NativeAirplaySession"]
+canonical=ns["native_airplay_base"]
+assert canonical("http://127.0.0.1:8124/?panel=salon")=="http://127.0.0.1:8124"
+assert canonical("http://192.168.1.15:8124/?panel=salon") is None
+assert canonical("http://user@127.0.0.1:8124/") is None
+assert canonical("http://127.0.0.1:8124/other") is None
 s=Session()
 home="http://127.0.0.1:1234/"
 viewer=home+"airplay-native"
@@ -65,9 +74,19 @@ with sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#receiver-airplay')?.getAttribute('aria-checked')==='true'")
     assert receiver.on
     assert page.locator('a[href="/airplay-native"]').count()==0
-    receiver.pin="1234"
-    page.goto(base+native_airplay.PATH)
-    expect(page.locator("#pin")).to_have_text("1234")
+    # The real background watcher must see the actual receiver state from
+    # a panel-qualified launcher URL, not a synthetic pending=True flag.
+    watch=ns["NativeAirplayWatch"](canonical(url+"?panel=salon"))
+    receiver.pin="0042"
+    deadline=time.monotonic()+3
+    while not watch.pending and time.monotonic()<deadline:
+        time.sleep(.05)
+    assert watch.pending
+    nav=Session()
+    destination=nav.request(watch.pending,url,watch.url)
+    assert destination==base+native_airplay.PATH
+    page.goto(destination)
+    expect(page.locator("#pin")).to_have_text("0042")
     receiver.pin=""
     receiver.active=True
     expect(page.locator("#wait")).not_to_be_visible()

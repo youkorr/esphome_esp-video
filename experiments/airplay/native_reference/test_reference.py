@@ -6,14 +6,18 @@ class Tests(unittest.TestCase):
     def test_pin_lifecycle(self):
         now=[0]
         state=State("Reference",clock=lambda:now[0])
-        row=" "*10+"8"*52
-        for _ in range(8):
-            state.line(row+"\n")
-        self.assertTrue(state.snapshot()["pin"])
+        import contextlib
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            state.line('*** CLIENT MUST NOW ENTER PIN = "0042" AS AIRPLAY PASSWORD\n')
+        self.assertNotIn("0042",output.getvalue())
+        self.assertEqual(state.snapshot()["pin"],"0042")
+        state.line('*** CLIENT MUST NOW ENTER PIN = "99" AS AIRPLAY PASSWORD')
+        self.assertEqual(state.snapshot()["pin"],"0042")
         state.line("registered new client: ignored")
         self.assertFalse(state.snapshot()["pin"])
-        for _ in range(8):
-            state.line(row)
+        state.line('*** CLIENT MUST NOW ENTER PIN = "0917" AS AIRPLAY PASSWORD')
+        self.assertEqual(state.snapshot()["pin"],"0917")
         now[0]=121
         self.assertFalse(state.snapshot()["pin"])
         self.assertFalse(state.snapshot()["registered"])

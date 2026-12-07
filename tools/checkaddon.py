@@ -381,8 +381,10 @@ def check_reaches_sender(folder):
                     faults.append("airplay_lab receiver did not reach launcher")
                 if not selected.get("_native_airplay"):
                     faults.append("selected panel did not receive native navigation marker")
-                if "--native-airplay-home" not in run.command_for({**selected, "url": "http://127.0.0.1:8124/"}):
-                    faults.append("selected panel did not receive native navigation URL")
+                argv=run.command_for({**selected, "url": "http://127.0.0.1:8124/?panel=probe"})
+                if ("--native-airplay-home" not in argv or
+                        argv[argv.index("--native-airplay-home")+1]!="http://127.0.0.1:8124/"):
+                    faults.append("selected panel did not receive canonical native navigation URL")
                 receiver.reset_mock()
                 run.start_launcher(config, screens=("other",))
                 run.start_launcher(config, screens=("probe", "other"))

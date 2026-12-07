@@ -1,3 +1,8 @@
+## 4.72.25-beta.21 — native PIN display fix
+
+- Canonicalize the selected launcher URL with panel status query before starting the AirPlay watcher; the previous guard rejected real panel-qualified URLs.
+- Read the pinned UxPlay 1.74 dedicated PIN event directly, preserve leading zeros, show large digits locally and never print PINs to the journal. Tests exercise actual polling from a panel-qualified URL.
+
 ## 4.72.25-beta.20 — native AirPlay integration candidate
 
 - Opt-in native UxPlay 1.74 separate process, internal mDNS, local native PIN/media viewer and selected panel PulseAudio sink. Automatic sender navigation with manual navigation precedence; no app tile. Experimental, not tested with physical iOS yet.

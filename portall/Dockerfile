@@ -233,7 +233,7 @@ COPY --from=airplay-build /build/uxplay /usr/local/bin/uxplay
 COPY --from=airplay-build /uxplay-source.tar.gz /usr/share/doc/uxplay/source.tar.gz
 COPY Dockerfile /usr/share/doc/uxplay/portall-build.Dockerfile
 RUN uxplay -v && ! ldd /usr/local/bin/uxplay | grep -E 'libdns_sd|libavahi-client'
-ARG BUNDLE=4.72.25-beta.20
+ARG BUNDLE=4.72.25-beta.21
 RUN echo "${BUNDLE}" > /app/BUNDLE
 
 # Fetched rather than copied: the add-on builds with its own folder as the
