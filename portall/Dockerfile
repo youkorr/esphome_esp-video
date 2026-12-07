@@ -2,6 +2,21 @@
 # not small. Playwright's own installer is what pulls the shared libraries
 # Chromium needs on Debian; doing it by hand is how you find out about the one
 # you missed six months later.
+# Separate upstream executable, kept under its own GPLv3 license.
+FROM python:3.12-slim AS airplay-build
+ARG UXPLAY_COMMIT=dcbeb072d537521037d9a3f99e9ce00cf0a93b71
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    git ca-certificates cmake build-essential pkg-config libssl-dev libplist-dev \
+    libdbus-1-dev libx11-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN git init /src && git -C /src remote add origin https://github.com/FDH2/UxPlay.git \
+    && git -C /src fetch --depth=1 origin "$UXPLAY_COMMIT" \
+    && git -C /src checkout --detach FETCH_HEAD \
+    && test "$(git -C /src rev-parse HEAD)" = "$UXPLAY_COMMIT" \
+    && cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DNO_MARCH_NATIVE=ON -DUSE_DNS_SD=OFF -DUSE_MDNS=ON \
+    && cmake --build /build --parallel 2 \
+    && git -C /src archive --format=tar.gz --prefix=UxPlay/ HEAD >/uxplay-source.tar.gz
+
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -206,7 +221,19 @@ RUN (if /opt/google/chrome/chrome --version >/dev/null 2>&1 \
 # Bump this with the version in config.yaml. It sits AFTER the browsers and
 # BEFORE the senders: an update refetches the two senders below and copies the
 # add-on's own files, and reuses everything above -- see the note on the pin.
-ARG BUNDLE=4.72.25-beta.19
+# UxPlay is a separate executable. Include corresponding upstream source
+# and build instructions (this Dockerfile) with the binary image.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    iproute2 xvfb xauth x11-utils openbox ffmpeg \
+    libssl3t64 libplist-2.0-4 libdbus-1-3 libx11-6 \
+    gstreamer1.0-x gstreamer1.0-pulseaudio gstreamer1.0-plugins-good \
+    gstreamer1.0-plugins-bad gstreamer1.0-libav \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=airplay-build /build/uxplay /usr/local/bin/uxplay
+COPY --from=airplay-build /uxplay-source.tar.gz /usr/share/doc/uxplay/source.tar.gz
+COPY Dockerfile /usr/share/doc/uxplay/portall-build.Dockerfile
+RUN uxplay -v && ! ldd /usr/local/bin/uxplay | grep -E 'libdns_sd|libavahi-client'
+ARG BUNDLE=4.72.25-beta.20
 RUN echo "${BUNDLE}" > /app/BUNDLE
 
 # Fetched rather than copied: the add-on builds with its own folder as the
@@ -230,6 +257,8 @@ COPY launcher.py /app/launcher.py
 COPY secondary_display.py /app/secondary_display.py
 COPY receiver_settings.py /app/receiver_settings.py
 COPY airplay_lab/ /app/airplay_lab/
+COPY native_airplay.py /app/native_airplay.py
+ADD https://raw.githubusercontent.com/youkorr/esphome_esp-video/${BRANCH}/experiments/airplay/native_reference/reference.py /app/native_airplay_worker.py
 COPY windows_discovery.py /app/windows_discovery.py
 COPY portall_display.py /app/portall_display.py
 COPY portall_audio.py /app/portall_audio.py

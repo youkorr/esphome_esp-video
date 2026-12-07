@@ -569,7 +569,7 @@ JS = """<script>
           toggle.disabled = !current.available;
           note.textContent = key==='airplay' ?
             (!current.available ? (fr?'Activer AirPlay dans l’add-on et sélectionner cet écran.':'Enable AirPlay in the add-on and select this screen.') :
-             (fr?'Laboratoire Bonjour : iOS peut ne pas afficher ce récepteur. Recopie et audio non disponibles.':'Bonjour lab: iOS may hide this receiver. Mirroring and audio are not available.')) :
+             (current.native ? (fr?'Récepteur natif expérimental. Choisissez Portall depuis votre iPhone.':'Experimental native receiver. Select Portall on your iPhone.') : (fr?'Laboratoire Bonjour : iOS peut ne pas afficher ce récepteur. Recopie et audio non disponibles.':'Bonjour lab: iOS may hide this receiver. Mirroring and audio are not available.'))) :
             !current.available ? (fr?'À configurer pour cet écran dans l’add-on.':'Configure this screen in the add-on first.') :
             (fr?'Application immédiate. Arrête ou autorise la réception sur cet écran.':'Applies immediately. Stops or allows reception on this screen.');
         }

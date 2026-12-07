@@ -3345,3 +3345,7 @@ and log method names only, never share pairing codes or identity files.
 
 The local eight-digit HAP test code expires in 120 seconds. It is not a validated
 native AirPlay PIN. There is no live Apple video/audio transport yet.
+
+## Native AirPlay integration candidate (beta.20)
+
+Existing `airplay_lab: {enabled: true, panel: salon, name: Portall}` provisions the native experimental receiver. Remove old optional bind/peer overrides. Enable AirPlay in Settings > Connections; the receiver starts OFF after restart. UxPlay 1.74 runs as an independent GPLv3 process; its corresponding source and build Dockerfile are in `/usr/share/doc/uxplay/`. Only a private LAN whose multicast route matches the selected panel is accepted. UxPlay may listen on wildcard addresses; use on a trusted LAN only, never expose ports to the Internet or untrusted networks. The native PIN and video are served on local loopback only. The sender opens the viewer automatically on PIN/active session and returns to the preceding URL on session end unless the operator navigates away. This does not guarantee restoration of transient web-app state. Audio uses the selected panel's existing PulseAudio sink, requiring its audio sender to be enabled. The native iPhone connection, audio/video and navigation require real device testing; CI does not establish iOS compatibility. No protected-media support is claimed.

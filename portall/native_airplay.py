@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: MIT
+"""Manage the independently built UxPlay reference on the selected panel.
+No upstream code is imported or linked. Loopback-only control and frame relay.
+"""
+import atexit
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from airplay_lab.service import route_source,select_lan
+
+PATH="/airplay-native"
+STATE=PATH+"/state"
+FRAME=PATH+"/frame"
+WORKER=pathlib.Path(__file__).with_name("native_airplay_worker.py")
+BASE="http://127.0.0.1:7262"
+OPENER=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+class Receiver:
+    native=True
+    def __init__(self,config,route_host,sink,worker=WORKER):
+        if not sink or not re.fullmatch(r"[a-zA-Z0-9 _-]{1,48}",config["name"]):
+            raise ValueError("native AirPlay needs valid name and unique audio sink")
+        if config.get("bind") or config.get("peer"):
+            raise ValueError("native AirPlay uses automatic LAN selection; remove legacy overrides")
+        self.config=config
+        self.route_host=route_host
+        self.sink=sink
+        self.worker=pathlib.Path(worker)
+        if not self.worker.is_file() or not shutil.which("uxplay"):
+            raise OSError("native AirPlay worker or executable unavailable")
+        self.lock=threading.RLock()
+        self.process=None
+        self.cleanup=None
+        atexit.register(self.stop)
+
+    def enabled(self):
+        with self.lock:
+            return self.process is not None and self.process.poll() is None
+
+    def start(self):
+        with self.lock:
+            if self.enabled():
+                return
+            if self.cleanup and self.cleanup.is_alive():
+                raise OSError("AirPlay is stopping; retry shortly")
+            bind,_=select_lan(self.config,self.route_host)
+            if str(route_source("224.0.0.251"))!=bind:
+                raise OSError("multicast route does not match selected panel LAN")
+            env=dict(os.environ,PORTALL_AIRPLAY_EMBEDDED="1",
+                     REFERENCE_NAME=self.config["name"],REFERENCE_SINK=self.sink)
+            self.process=subprocess.Popen([sys.executable,"-u",str(self.worker)],
+                                          env=env,start_new_session=True)
+            print("Native AirPlay: starting on selected panel LAN",flush=True)
+
+    @staticmethod
+    def _finish(process):
+        try:
+            process.wait(timeout=12)
+        except subprocess.TimeoutExpired:
+            try:os.killpg(process.pid,signal.SIGKILL)
+            except ProcessLookupError:pass
+            process.wait()
+
+    def stop(self):
+        with self.lock:
+            process,self.process=self.process,None
+            if process is not None:
+                if process.poll() is None:
+                    try:process.terminate()
+                    except ProcessLookupError:pass
+                self.cleanup=threading.Thread(target=self._finish,args=(process,),daemon=True)
+                self.cleanup.start()
+
+    def state(self):
+        if not self.enabled():
+            return {"enabled":False,"registered":False,"pin":"","active":False}
+        try:
+            with OPENER.open(BASE+"/state",timeout=.4) as response:
+                data=json.loads(response.read(4096))
+            return {"enabled":True,"registered":bool(data["registered"]),
+                    "pin":str(data["pin"])[:1024],"active":bool(data["active"])}
+        except (OSError,ValueError,TypeError,KeyError):
+            return {"enabled":True,"registered":False,"pin":"","active":False}
+
+    def frame(self):
+        if not self.enabled():
+            return None
+        try:
+            with OPENER.open(BASE+"/frame",timeout=.5) as response:
+                frame=response.read(2_000_001)
+            if len(frame)<=2_000_000 and frame.startswith(b"\xff\xd8") and frame.endswith(b"\xff\xd9"):
+                return frame
+        except OSError:
+            pass
+        return None
+
+PAGE="""<!doctype html><html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AirPlay · Portall</title><style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101827;color:white;font:22px system-ui}
+main{position:fixed;inset:0;display:grid;place-items:center}
+img{width:100%;height:100%;object-fit:contain}
+section{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#101827}
+section[hidden],img[hidden]{display:none}
+pre{font:clamp(7px,1.3vw,20px)/1.1 monospace;white-space:pre;color:white}
+a{position:fixed;right:16px;top:16px;color:#fff;padding:12px;background:#21324a;border-radius:12px;text-decoration:none}
+</style><main><img id="frame" hidden alt="AirPlay"><section id="wait"><h1>AirPlay</h1>
+<pre id="pin"></pre><p id="status">Connexion…</p></section><a href="/">Accueil</a></main>
+<script>
+const frame=document.getElementById('frame'),wait=document.getElementById('wait'),pin=document.getElementById('pin'),status=document.getElementById('status');
+let active=false,busy=false,frameBusy=false;
+async function state(){
+ if(busy)return;busy=true;
+ try{
+  const r=await fetch('/airplay-native/state',{cache:'no-store'});if(!r.ok)throw Error();
+  const s=await r.json();pin.textContent=s.pin||'';active=!!s.active&&!s.pin;
+  wait.hidden=active;frame.hidden=!active;
+  if(!active)frame.removeAttribute('src');
+  status.textContent=s.pin?'Saisissez ce code sur votre iPhone.':s.registered?'En attente de connexion':'Démarrage AirPlay…';
+ }catch(_){active=false;wait.hidden=false;frame.hidden=true;frame.removeAttribute('src');pin.textContent='';status.textContent='AirPlay indisponible';}
+ finally{busy=false;}
+}
+async function picture(){
+ if(!active||frameBusy)return;frameBusy=true;
+ try{
+  const r=await fetch('/airplay-native/frame',{cache:'no-store'});
+  if(!r.ok||!active)return;
+  const blob=await r.blob();if(!active)return;
+  const url=URL.createObjectURL(blob),old=frame.src;
+  frame.src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);
+ }catch(_){}finally{frameBusy=false;}
+}
+state();setInterval(state,350);setInterval(picture,67);
+</script></html>"""

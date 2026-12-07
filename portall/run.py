@@ -981,13 +981,16 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
         ap = launcher.airplay_lab.options(config.get("airplay_lab"))
         if ap and len(screens)==1 and str(screens[0]).casefold()==ap["panel"].casefold():
             try:
-                airplay_receiver=launcher.airplay_lab.Receiver(
-                    ap, appearance_file(label)+".airplay-private",
-                    route_host=_SCREENS.get(str(screens[0]).lower(),{}).get("host"))
-
-            except (OSError,ValueError,ImportError):
-                say("AirPlay lab: private identity or dependency unavailable; disabled")
-    if not links:
+                from native_airplay import Receiver
+                from portall_audio import unique_sink
+                target_panel=_SCREENS.get(str(screens[0]).lower(),{})
+                host=str(target_panel.get("host") or "")
+                sink=unique_sink(host,[str(v.get("host") or "") for v in _SCREENS.values()])
+                airplay_receiver=Receiver(ap,host,sink)
+                target_panel["_native_airplay"]=True
+            except (OSError,ValueError,ImportError) as err:
+                say(f"Native AirPlay unavailable: {err}")
+    if not links and airplay_receiver is None:
         return None
     if launcher is None:
         say("Launcher: this build does not carry launcher.py, so the page of "
@@ -2138,6 +2141,8 @@ def command_for(panel):
         argv += ["--resume", os.path.join(RESUME, profile_name(panel) + ".url")]
     if not kiosk and given(panel.get("assistant")):
         argv += ["--assistant-home", str(panel["assistant"])]
+    if not kiosk and panel.get("_native_airplay") and given(panel.get("url")):
+        argv += ["--native-airplay-home", str(panel["url"])]
     if given(panel.get("saver")) and panel.get("saver_after"):
         # Not form fields: route_to_launcher works them out from the
         # launcher's slideshow.

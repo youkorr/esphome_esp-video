@@ -245,7 +245,7 @@ def dither_565(picture):
 # zero, because each look is a round trip into the browser.
 # Pages of the add-on's own launcher that fill the screen and carry their own
 # way about (the PC desktop): no bar above them.
-LAUNCHER_FULL_PAGES = ("/secondary-display",)
+LAUNCHER_FULL_PAGES = ("/secondary-display", "/airplay-native")
 
 PUMP_MS = 8
 VIDEO_PUMP_MS = 4
@@ -2466,6 +2466,48 @@ class AssistantWatch:
                 self.mood = "neutral"
                 version = -1
                 time.sleep(2)
+
+
+class NativeAirplayWatch:
+    """Poll only the selected local launcher's state, never the sender's LAN."""
+    def __init__(self,base):
+        self.url=base.rstrip("/")+"/airplay-native"
+        self.pending=False
+        threading.Thread(target=self._run,daemon=True,name="native-airplay").start()
+
+    def _run(self):
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        while True:
+            try:
+                with opener.open(self.url+"/state",timeout=1) as response:
+                    state=json.loads(response.read(4096))
+                self.pending=bool(state.get("enabled") and (state.get("pin") or state.get("active")))
+            except (OSError,ValueError,TypeError,AttributeError):
+                self.pending=False
+            time.sleep(.35)
+
+
+class NativeAirplaySession:
+    """Open once per session, restore only if the operator stayed in it."""
+    def __init__(self):
+        self.previous=None
+        self.handled=False
+
+    def request(self,pending,here,viewer,allowed=True,manual=False):
+        if not pending:
+            previous,self.previous=self.previous,None
+            self.handled=False
+            return previous if allowed and not manual and here==viewer else None
+        if manual:
+            self.handled=True
+            self.previous=None
+        if self.handled or not allowed:
+            return None
+        self.handled=True
+        if here==viewer:
+            return None
+        self.previous=here
+        return viewer
 
 
 class AssistantSession:
@@ -8410,6 +8452,8 @@ def main():
         metavar="LOCAL_LAUNCHER_URL",
         help="open the actual launcher home at the start of Assist",
     )
+    parser.add_argument("--native-airplay-home",metavar="LOCAL_LAUNCHER_URL",
+                        help="follow the selected native AirPlay receiver")
     parser.add_argument(
         "--alerts",
         action="store_true",
@@ -9105,6 +9149,15 @@ def main():
                     and local.username is None and not local.query and
                     not local.fragment and local.path in ("", "/")):
                 assistant = AssistantWatch(args.assistant)
+
+        native_airplay=None
+        native_airplay_session=NativeAirplaySession()
+        if args.native_airplay_home and kiosk is None:
+            local=urllib.parse.urlsplit(args.native_airplay_home)
+            if (local.scheme=="http" and local.hostname=="127.0.0.1"
+                    and local.username is None and not local.query and
+                    not local.fragment and local.path in ("","/")):
+                native_airplay=NativeAirplayWatch(args.native_airplay_home)
 
         def overlaid():
             """Whether a temporary page is being captured instead of the main page."""
@@ -10571,11 +10624,30 @@ def main():
                         previous = pending = image = None
                         last_shot = composed_look = None
 
+                    if native_airplay is not None:
+                        # Keep explicit gestures/voice and alerts higher priority.
+                        destination=native_airplay_session.request(
+                            native_airplay.pending,page.url,native_airplay.url,
+                            allowed=awake and not (alert is not None and alert.on),
+                            manual=asked_any)
+                        if destination:
+                            if saver is not None and saver.on:
+                                saver.hide("AirPlay")
+                                capture=main_capture
+                                capture.resume()
+                                previous=pending=image=None
+                                last_shot=composed_look=None
+                                if injector is not None:
+                                    injector.release()
+                            asked_open=destination
+                        if native_airplay.pending:
+                            idle_since=started
+
                     # Assist uses the existing home, including its original
                     # animated avatar. A new session leaves an application
                     # or saver through ordinary navigation, once only. Stay
                     # home afterwards; manual and explicit voice commands win.
-                    if assistant is not None:
+                    if assistant is not None and not (native_airplay is not None and native_airplay.pending):
                         mood = assistant.mood
                         if assistant_session.request_home(
                                 mood, allowed=awake and not (alert is not None and alert.on),

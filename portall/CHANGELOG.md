@@ -1,3 +1,8 @@
+## 4.72.25-beta.20 — native AirPlay integration candidate
+
+- Opt-in native UxPlay 1.74 separate process, internal mDNS, local native PIN/media viewer and selected panel PulseAudio sink. Automatic sender navigation with manual navigation precedence; no app tile. Experimental, not tested with physical iOS yet.
+- Corresponding upstream source and build instructions travel with the binary. No upstream code is linked into Portall.
+
 ## 4.72.25-beta.19 — automatic AirPlay lab pairing prompt
 
 - Remove the manual AirPlay application tile; keep the receiver switch in Connections. A valid HAP lab Pair Setup request opens a local PIN prompt on the launcher; successful enrollment, expiry or cancellation hides it automatically.

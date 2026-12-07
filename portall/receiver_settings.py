@@ -41,7 +41,8 @@ class Settings:
             return {"secondary_display": {"available": self.bridge is not None,
                                           "enabled": self.enabled},
                     "airplay": {"available": self.airplay is not None,
-                                "enabled": self.airplay.enabled() if self.airplay else False}}
+                                "enabled": self.airplay.enabled() if self.airplay else False,
+                                "native": bool(getattr(self.airplay,"native",False))}}
 
     def _save(self, enabled):
         if self.path is None:

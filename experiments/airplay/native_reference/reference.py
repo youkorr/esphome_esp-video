@@ -98,9 +98,10 @@ class State:
                 self.pin=""
                 self.active=True
             if ("Open connections: 0" in line or "lost connection with client" in line
-                    or "raop_rtp_mirror stopping" in line):
+                    or "video stream is stopping" in line or "raop_rtp_mirror stopping" in line):
                 self.pin=""
                 self.active=False
+                self.frame=None
 
     def snapshot(self):
         with self.lock:
@@ -167,6 +168,13 @@ def local_server(state):
                 body,mime=PAGE.encode(),"text/html; charset=utf-8"
             elif self.path=="/state":
                 body,mime=json.dumps(state.snapshot()).encode(),"application/json"
+            elif self.path=="/frame":
+                with state.lock:
+                    body=state.frame if state.active and not state.pin else None
+                if body is None:
+                    self.send_error(404)
+                    return
+                mime="image/jpeg"
             else:
                 self.send_error(404)
                 return
@@ -202,8 +210,11 @@ def lan_interface():
 
 
 def run():
+    embedded=os.environ.get("PORTALL_AIRPLAY_EMBEDDED")=="1"
     config=pathlib.Path("/data/options.json")
-    name=json.loads(config.read_text()).get("name","Portall-reference") if config.exists() else os.environ.get("REFERENCE_NAME","Portall-reference")
+    name=(os.environ.get("REFERENCE_NAME","Portall") if embedded else
+          json.loads(config.read_text()).get("name","Portall-reference") if config.exists()
+          else os.environ.get("REFERENCE_NAME","Portall-reference"))
     if not NAME_PATTERN.fullmatch(name):
         raise ValueError("invalid receiver name")
     state=State(name)
@@ -211,8 +222,10 @@ def run():
     done=threading.Event()
     for sig in (signal.SIGTERM,signal.SIGINT):
         signal.signal(sig,lambda *_:done.set())
-    env=dict(os.environ,HOME="/tmp/portall-reference",UXPLAYRC="/dev/null")
-    pathlib.Path(env["HOME"]).mkdir(mode=0o700,exist_ok=True)
+    env=dict(os.environ,UXPLAYRC="/dev/null")
+    if not embedded:
+        env["HOME"]="/tmp/portall-reference"
+        pathlib.Path(env["HOME"]).mkdir(mode=0o700,exist_ok=True)
     def spawn(args,**kw):
         child=subprocess.Popen(args,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**kw)
         children.append(child)
@@ -249,13 +262,27 @@ def run():
             os.close(read_fd)
             if write_fd>=0:os.close(write_fd)
         spawn(["openbox","--sm-disable"])
-        # Private sound sink for native audio negotiation; not routed to P4 yet.
-        env["PULSE_RUNTIME_PATH"]="/tmp/portall-reference/pulse"
-        pathlib.Path(env["PULSE_RUNTIME_PATH"]).mkdir(mode=0o700,exist_ok=True)
-        spawn(["pulseaudio","--daemonize=no","--exit-idle-time=-1","--disallow-exit","-n",
-               "-L","module-native-protocol-unix","-L","module-null-sink sink_name=reference_audio"])
-        env["PULSE_SINK"]="reference_audio"
-        wait_ready(lambda:subprocess.run(["pactl","info"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0)
+        if embedded:
+            # Use only the selected sender's existing PulseAudio sink. Never
+            # fall back to another panel's default output.
+            sink=os.environ["REFERENCE_SINK"]
+            if not re.fullmatch(r"portall_[a-zA-Z0-9_]{1,32}",sink):
+                raise RuntimeError("invalid selected audio sink")
+            def sink_ready():
+                result=subprocess.run(["pactl","list","short","sinks"],env=env,
+                    capture_output=True,text=True,timeout=2)
+                return result.returncode==0 and any(
+                    len(fields:=line.split())>=2 and fields[1]==sink
+                    for line in result.stdout.splitlines())
+            wait_ready(sink_ready,seconds=8)
+            env["PULSE_SINK"]=sink
+        else:
+            env["PULSE_RUNTIME_PATH"]="/tmp/portall-reference/pulse"
+            pathlib.Path(env["PULSE_RUNTIME_PATH"]).mkdir(mode=0o700,exist_ok=True)
+            spawn(["pulseaudio","--daemonize=no","--exit-idle-time=-1","--disallow-exit","-n",
+                   "-L","module-native-protocol-unix","-L","module-null-sink sink_name=reference_audio"])
+            env["PULSE_SINK"]="reference_audio"
+            wait_ready(lambda:subprocess.run(["pactl","info"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0)
         server=local_server(state)
         ux=subprocess.Popen(["stdbuf","-oL","-eL","uxplay","-n",name,"-nh","-pin","-p",str(AIRPLAY_PORT),
                              "-s",f"{WIDTH}x{HEIGHT}@30","-fps","30","-vs","ximagesink","-fs",
@@ -276,7 +303,7 @@ def run():
         threading.Thread(target=read_frames,daemon=True).start()
         wait_ready(lambda:state.seq>0 and state.snapshot()["registered"],seconds=20)
         print(f"Native reference started on {iface}; local viewer http://127.0.0.1:{VIEW_PORT}/",flush=True)
-        print("Trusted LAN only; stop reference when not testing. Audio stays in the private sink.",flush=True)
+        print("Trusted LAN only; stop receiver when not testing.",flush=True)
         while not done.wait(.5):
             if any(child.poll() is not None for child in children):
                 raise RuntimeError("reference child exited; stopping all services")

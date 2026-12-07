@@ -3367,7 +3367,7 @@ def start(links, title="", subtitle="", theme="dark",
                 look=saver_layout, layout=look_preferences["layout"], settings=True,
                 speedtest=tester is not None, prism_state=composition,
                 security_cameras=security_cameras).encode()
-            if airplay_receiver is not None:
+            if airplay_receiver is not None and not getattr(airplay_receiver,"native",False):
                 from airplay_lab.panel import PROMPT
                 body = body.replace(b"</body>", PROMPT.encode()+b"</body>", 1)
             held = cache[which] = (key, body)
@@ -3666,6 +3666,32 @@ def start(links, title="", subtitle="", theme="dark",
             finally:
                 camera_slots.release()
 
+        def _native_airplay(self):
+            import native_airplay
+            expected=f"127.0.0.1:{self.server.server_address[1]}"
+            if (self.headers.get("Host")!=expected or
+                    self.headers.get("Origin") not in (None,"http://"+expected) or
+                    self.headers.get("Sec-Fetch-Site") not in (None,"same-origin","none")):
+                self.send_error(403)
+                return
+            if not getattr(airplay_receiver,"native",False):
+                self.send_error(404)
+                return
+            if self.path==native_airplay.STATE:
+                self._reply(json.dumps(airplay_receiver.state()).encode(),"application/json")
+            elif self.path==native_airplay.PATH:
+                self._reply(native_airplay.PAGE.encode(),"text/html; charset=utf-8",
+                    {"Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                     "X-Content-Type-Options":"nosniff"})
+            elif self.path==native_airplay.FRAME:
+                frame=airplay_receiver.frame()
+                if frame is None:
+                    self.send_error(404)
+                else:
+                    self._reply(frame,"image/jpeg",{"X-Content-Type-Options":"nosniff"})
+            else:
+                self.send_error(404)
+
         def _airplay(self, post=False):
             expected = f"127.0.0.1:{self.server.server_address[1]}"
             if (self.headers.get("Host") != expected or
@@ -3673,7 +3699,7 @@ def start(links, title="", subtitle="", theme="dark",
                     self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
                 self.send_error(403)
                 return
-            if airplay_receiver is None or not airplay_receiver.enabled():
+            if airplay_receiver is None or getattr(airplay_receiver,"native",False) or not airplay_receiver.enabled():
                 self.send_error(404)
                 return
             try:
@@ -3747,6 +3773,9 @@ def start(links, title="", subtitle="", theme="dark",
             self._reply(json.dumps(result).encode(), "application/json")
 
         def do_GET(self):
+            if self.path.startswith("/airplay-native"):
+                self._native_airplay()
+                return
             if self.path.split("?")[0] in (airplay_lab.PATH, airplay_lab.PAIR):
                 self._airplay()
                 return
