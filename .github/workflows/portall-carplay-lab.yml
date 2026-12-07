@@ -21,6 +21,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - run: python -m pip install -r experiments/carplay/requirements.txt
       - name: Validate simulator and read-only hardware probe
         working-directory: experiments/carplay
         run: |

@@ -1,0 +1,74 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portall CarPlay Lab — Simulation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:white;font:16px system-ui;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;justify-content:space-between;padding:10px 16px;gap:12px;flex-wrap:wrap}
+main{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden}
+img{display:block;max-width:100%;max-height:100%;object-fit:contain;touch-action:none;user-select:none;-webkit-user-drag:none}
+</style>
+<header><strong>Portall CarPlay Lab · SIMULATION</strong><span id="stats">Connexion locale…</span></header>
+<main id="stage"><img id="frame" alt="Flux de test interactif" draggable="false"></main>
+<script>
+const frame=document.getElementById('frame'),stage=document.getElementById('stage'),stats=document.getElementById('stats');
+let state=null,frameBusy=false,stateBusy=false,pointer=null,queue=[],sending=false,last=null;
+function fit(){
+ if(!state)return;
+ const scale=Math.min(stage.clientWidth/state.width,stage.clientHeight/state.height);
+ frame.style.width=Math.floor(state.width*scale)+'px';frame.style.height=Math.floor(state.height*scale)+'px';
+}
+async function status(){
+ if(stateBusy)return;stateBusy=true;
+ try{
+  const r=await fetch('/state',{cache:'no-store'});if(!r.ok)throw Error();
+  state=await r.json();fit();
+  stats.textContent=state.render_fps+' JPEG/s · '+state.touch_count+' événements tactiles · simulation';
+ }catch(_){stats.textContent='Banc indisponible';state=null;}
+ finally{stateBusy=false;}
+}
+async function picture(){
+ if(frameBusy||!state)return;frameBusy=true;
+ try{
+  const r=await fetch('/frame',{cache:'no-store'});if(!r.ok)return;
+  const blob=await r.blob(),old=frame.src;
+  frame.src=URL.createObjectURL(blob);if(old.startsWith('blob:'))URL.revokeObjectURL(old);
+ }catch(_){}finally{frameBusy=false;}
+}
+function point(e){
+ const b=frame.getBoundingClientRect();
+ return {x:Math.min(1,Math.max(0,(e.clientX-b.left)/b.width)),y:Math.min(1,Math.max(0,(e.clientY-b.top)/b.height))};
+}
+function send(phase,p){
+ if(!state||!p)return;
+ const event={generation:state.generation,phase,...p};
+ if(phase==='move'&&queue.length&&queue.at(-1).phase==='move')queue[queue.length-1]=event;
+ else if(queue.length<32)queue.push(event);
+ else{queue=[{...event,phase:'cancel'}];pointer=null;}
+ drain();
+}
+async function drain(){
+ if(sending)return;sending=true;
+ try{
+  while(queue.length){
+   const event=queue.shift();
+   const r=await fetch('/touch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(event)});
+   if(!r.ok){queue=[];pointer=null;break;}
+  }
+ }catch(_){queue=[];pointer=null;}
+ finally{sending=false;}
+}
+frame.addEventListener('pointerdown',e=>{
+ if(pointer!==null||!state)return;
+ pointer=e.pointerId;last=point(e);frame.setPointerCapture(pointer);send('down',last);
+});
+frame.addEventListener('pointermove',e=>{if(pointer===e.pointerId){last=point(e);send('move',last);}});
+function end(e,phase){
+ if(pointer!==e.pointerId)return;pointer=null;last=point(e);send(phase,last);
+}
+frame.addEventListener('pointerup',e=>end(e,'up'));
+frame.addEventListener('pointercancel',e=>end(e,'cancel'));
+frame.addEventListener('lostpointercapture',e=>end(e,'cancel'));
+window.addEventListener('blur',()=>{if(pointer!==null){pointer=null;send('cancel',last);}});
+window.addEventListener('resize',fit);
+status();setInterval(status,250);setInterval(picture,33);
+</script></html>

@@ -24,7 +24,18 @@ python3 -m unittest -v
 
 Preflight is read-only and reports counts and potential adapter visibility; no serial numbers, MAC addresses, SSIDs, credentials or external network access. Run in the HA host/VM and later in the add-on environment to distinguish USB passthrough from container permissions. Wi-Fi visibility is not proof of AP mode, Bluetooth visibility is not proof of pairing support, and adapter VID/PID is not proof of compatibility. No MFi check is claimed.
 
-The session contract has explicit simulator-only mode, generation fencing, latest-only bounded JPEG storage, finite normalized touch coordinates, bounded queue with overflow cancellation, and disconnect clearing. No network listener, no real audio/mic or protocol pairing yet.
+The session contract has explicit simulator-only mode, generation fencing, latest-only bounded JPEG storage, finite normalized touch coordinates, bounded queue with overflow cancellation, and disconnect clearing. No real audio/mic or protocol pairing yet. Phase 2 adds an isolated loopback-only browser listener.
+
+## Phase 2 — interactive browser bench
+
+```sh
+python3 -m pip install -r requirements.txt
+python3 viewer.py --width 1280 --height 800 --fps 30
+```
+
+Open http://127.0.0.1:7270/ on the same host. The generated JPEGs are real JPEG images but depict a deliberately labeled simulator, not Apple's interface. The browser maps pointer coordinates onto the fitted image, posts normalized events, and the simulator changes screens in response. The display reports measured simulator render rate and consumed input events; these are not ESP32-P4 FPS. The local listener rejects cross-origin requests and unexpected Host headers. It is not exposed on the LAN, advertised by Bonjour, or installed in the add-on. Single local viewer only. Tests exercise actual HTTP frame reads and touch requests.
+
+Native wireless feasibility: [Apple's documented hardware requirements](https://developer.apple.com/videos/play/wwdc2017/717/) and [LIVI's authentication requirements](https://f-io.github.io/LIVI/) confirm Bluetooth, Wi-Fi AP and MFi are relevant; [node-CarPlay](https://github.com/rhysmorgan134/node-CarPlay) offers a separate USB adapter route. Backend selection remains open. No vendor binary or protocol implementation is imported.
 
 ## Next milestones
 
