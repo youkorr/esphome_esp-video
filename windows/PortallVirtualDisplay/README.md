@@ -171,3 +171,9 @@ Submit the exact file for official review at
 https://www.microsoft.com/en-us/wdsi/filesubmission as a software developer.
 Do not add antivirus exclusions or weaken security settings. A production
 signature requires a verified publisher identity; see PRODUCTION-SIGNING.md.
+
+## Code signing policy and privacy
+
+Read [Code signing policy](CODE-SIGNING-POLICY.md) and [Privacy notice](PRIVACY.md).
+Current CI artifacts are development-only, not production releases.
+The [release readiness dossier](SIGNING-READINESS.md) records the remaining gates.

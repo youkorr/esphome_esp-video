@@ -165,3 +165,11 @@ license and is **not** relicensed as MIT:
 
 See [NOTICE](NOTICE) for the full breakdown and
 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) for the Apache-2.0 text.
+
+## Windows release trust
+
+Portall Display for Windows is currently available only as a **development build**.
+See [Code signing policy](windows/PortallVirtualDisplay/CODE-SIGNING-POLICY.md),
+[Privacy notice](windows/PortallVirtualDisplay/PRIVACY.md), and
+[Windows download and installation instructions](windows/PortallVirtualDisplay/README.md).
+No production signing service has approved this project yet.
