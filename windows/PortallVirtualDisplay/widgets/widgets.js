@@ -306,6 +306,7 @@ const PW = (function () {
     { k: 'card', l: 'Fond du widget', kind: 'seg', opts: [['glass', 'Verre'], ['solid', 'Plein'], ['none', 'Aucun']], def: 'glass' },
     { k: 'accent', l: 'Couleur', kind: 'swatch', def: '' },
   ];
+  const THEMES = [['midnight','Prism Nuit'],['dusk','Prism Crépuscule'],['daylight','Prism Clair'],['obsidian','Prism Obsidienne'],['opal','Prism Opale'],['spectrum','Prism Spectre'],['amber','Prism Ambre'],['classic','Classique']];
   const SWATCHES = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#f472b6', '#e2e8f0'];
   const STYLE = { k: 'style', l: 'Style', kind: 'seg', opts: [['ring', 'Anneau'], ['bar', 'Barre'], ['graph', 'Courbe'], ['number', 'Chiffre']], def: 'ring' };
   const WARN = (d) => ({ k: 'warn', l: 'Orange à partir de', kind: 'number', def: d, min: 0, max: 100, unit: '%' });
@@ -697,25 +698,37 @@ const PW = (function () {
     for (const k of Object.keys(o)) if (own[k] !== undefined) o[k] = own[k];
     return o;
   }
-  // What a first start shows: a working board rather than an empty one.
+  // A quiet Prism home, with more detailed controls on a second page.
+  // Existing layouts keep their pages and widget coordinates.
   function starterLayout(w, h) {
-    const layout = blankLayout(1280, 800);
-    const put = (type, x, y, ww, hh, opt) => layout.pages[0].widgets.push({ id: 'start-' + type, type, x, y, w: ww, h: hh, opt: opt || {} });
-    put('clock', 20, 20, 300, 184);
-    put('media', 336, 20, 456, 184);
-    put('cpu', 808, 20, 218, 184);
-    put('gpu', 1042, 20, 218, 184);
-    put('net', 20, 220, 520, 270);
-    put('ram', 556, 220, 218, 270, { style: 'ring' });
-    put('disks', 790, 220, 470, 270);
-    put('volumes', 20, 506, 620, 274);
-    put('top', 656, 506, 604, 274);
-    return w && h && (w !== 1280 || h !== 800) ? rescale(layout, w, h) : layout;
+    const portrait = w && h && h > w;
+    const layout = blankLayout(portrait ? 800 : 1280, portrait ? 1280 : 800);
+    layout.pages[0].name = 'Accueil';
+    layout.pages.push({name:'Ordinateur',widgets:[]});
+    const put = (p,type,x,y,ww,hh,opt) => layout.pages[p].widgets.push({id:'start-'+type,type,x,y,w:ww,h:hh,opt:opt||{}});
+    if (portrait) {
+      put(0,'clock',24,24,752,156,{card:'none'});
+      put(0,'media',24,200,752,220);
+      ['cpu','gpu','ram'].forEach((t,i)=>put(0,t,24+256*i,444,240,300,{style:'bar'}));
+      put(0,'net',24,768,752,456);
+      put(1,'disks',24,24,752,360);
+      put(1,'volumes',24,408,752,380);
+      put(1,'top',24,812,752,412);
+    } else {
+      put(0,'clock',24,24,420,180,{card:'none'});
+      put(0,'media',468,24,788,180);
+      ['cpu','gpu','ram'].forEach((t,i)=>put(0,t,24+420*i,228,392,270,{style:'bar'}));
+      put(0,'net',24,522,1232,246);
+      put(1,'disks',24,24,604,350);
+      put(1,'volumes',652,24,604,350);
+      put(1,'top',24,398,1232,370);
+    }
+    return w && h && (w !== layout.size[0] || h !== layout.size[1]) ? rescale(layout,w,h) : layout;
   }
   let serial = 0;
   function newId() { return 'w' + Date.now().toString(36) + (++serial).toString(36); }
   function blankLayout(w, h) {
-    return { version: 1, size: [w || 1280, h || 800], display: { mode: 'wallpaper', rotate: 0 },
+    return { version: 1, appearance: 'midnight', size: [w || 1280, h || 800], display: { mode: 'wallpaper', rotate: 0 },
              background: { kind: 'gradient', value: 'night' }, pages: [{ name: 'Bureau', widgets: [] }] };
   }
   // A layout from disk is checked rather than trusted: a hand-edited file or
@@ -723,6 +736,7 @@ const PW = (function () {
   function cleanLayout(raw, w, h) {
     const out = blankLayout(w, h);
     if (!raw || typeof raw !== 'object') return out;
+    if (THEMES.some(t=>t[0]===raw.appearance)) out.appearance=raw.appearance;
     if (Array.isArray(raw.size) && raw.size[0] >= 200 && raw.size[1] >= 200) out.size = [Math.round(raw.size[0]), Math.round(raw.size[1])];
     if (raw.display) {
       if (['wallpaper', 'top', 'off'].includes(raw.display.mode)) out.display.mode = raw.display.mode;
@@ -781,8 +795,8 @@ const PW = (function () {
     el.dataset.type = widget.type;
     el.style.left = widget.x + 'px'; el.style.top = widget.y + 'px';
     el.style.width = widget.w + 'px'; el.style.height = widget.h + 'px';
-    const accent = o.accent || def.accent;
-    if (accent && /^#[0-9a-f]{6}$/i.test(accent)) el.style.setProperty('--a', accent);
+    if (def.accent && /^#[0-9a-f]{6}$/i.test(def.accent)) el.style.setProperty('--legacy-a',def.accent);
+    if (o.accent && /^#[0-9a-f]{6}$/i.test(o.accent)) el.style.setProperty('--a',o.accent);
     el.innerHTML = def.html(o, ctx);
     if (def.bind && !ctx.editing) def.bind(el, o, ctx);
     const inst = { el, widget, def, o, update() { try { def.update(el, o, S, ctx); } catch (e) { console.error(widget.type, e); } } };
@@ -806,6 +820,7 @@ const PW = (function () {
   Board.prototype.draw = function (layout, page) {
     this.layout = layout;
     this.page = Math.max(0, Math.min(layout.pages.length - 1, page || 0));
+    this.root.dataset.theme=THEMES.some(t=>t[0]===layout.appearance)?layout.appearance:'midnight';
     this.root.style.width = layout.size[0] + 'px';
     this.root.style.height = layout.size[1] + 'px';
     background(this.bg, layout.background);
@@ -836,6 +851,6 @@ const PW = (function () {
     return s;
   }
 
-  return { send, listen, feed, onChange, S, TYPES, COMMON, SWATCHES, SNAP, options, defaults, newId, blankLayout, cleanLayout, starterLayout,
+  return { send, listen, feed, onChange, S, TYPES, COMMON, SWATCHES, THEMES, SNAP, options, defaults, newId, blankLayout, cleanLayout, starterLayout,
            fit, rescale, Board, scaleInto, unraidView, proxmoxView, fmt: { num, bytes, pair, rate, pct, temp, since, clockTime, ago, shortName }, esc };
 })();

@@ -175,8 +175,19 @@ def board_checks(browser, shots):
     page.wait_for_function("typeof PW !== 'undefined' && document.querySelectorAll('.w').length > 0")
     check("the board asks the host for its layout", any(m.get("page") == "board" for m in sent(page, "ready")))
     page.evaluate("(m) => window.__deliver(m)", {"t": "layout", "layout": None, "screen": [1280, 800]})
-    check("with no layout saved, a first start shows a working board",
-          page.eval_on_selector_all(".w", "(l) => l.length") == 9)
+    check("new Prism home has six widgets, with other controls on a second page",
+          page.eval_on_selector_all(".w", "(l) => l.length") == 6
+          and page.eval_on_selector(".board", "(e) => e.dataset.theme") == "midnight"
+          and len(page.query_selector_all(".dots i")) == 2)
+    feed(page)
+    check("Prism clock has no card", page.locator('.w[data-type="clock"]').evaluate("(e) => e.classList.contains('c-none')"))
+    check("Prism starter does not use a live blur",
+          page.locator('.w[data-type="cpu"]').evaluate("(e) => getComputedStyle(e).backdropFilter") == "none")
+    if shots:
+        page.screenshot(path=str(pathlib.Path(shots) / "prism-windows-home.png"))
+    check("saved layout can choose the previous classic theme without moving widgets",
+          page.evaluate("PW.cleanLayout({appearance:'classic',size:[1280,800],pages:[{name:'Test',widgets:[{type:'cpu',id:'a',x:10,y:20,w:200,h:180}]}]}).appearance") == "classic")
+    check("invalid theme falls back to Prism",page.evaluate("PW.cleanLayout({appearance:'invalid'}).appearance") == "midnight")
     page.evaluate("(m) => window.__deliver(m)", {"t": "layout", "layout": BOARD, "screen": [1280, 800]})
     feed(page)
     page.wait_for_timeout(200)

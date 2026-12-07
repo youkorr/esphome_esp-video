@@ -534,7 +534,7 @@
   function drawPageProps() {
     const p = layout.pages[page];
     const head = document.createElement('div');
-    head.innerHTML = '<h3>' + PW.esc(p.name) + '</h3><div class="sub">Page ' + (page + 1) + ' sur ' + layout.pages.length + ' · choisis un widget pour le régler</div>' +
+    head.innerHTML = '<h3>' + PW.esc(p.name) + '</h3><div class="sub">Page ' + (page + 1) + ' sur ' + layout.pages.length + '</div>' +
       '<div class="sub">Sur l\'écran Portall : balayez pour changer de page, et vers la droite depuis la première pour voir le bureau Windows.</div>';
     props.appendChild(head);
     props.appendChild(field({ k: 'name', l: 'Nom de la page', kind: 'text' }, p.name, (v) => {
@@ -542,6 +542,8 @@
       drawTabs();
       head.querySelector('h3').textContent = p.name;
     }));
+    props.appendChild(field({k:'appearance',l:'Thème du dashboard',kind:'seg',opts:PW.THEMES},layout.appearance,
+      (v)=>{change(()=>{layout.appearance=v;});draw();}));
     const bg = document.createElement('div');
     bg.className = 'f';
     const cur = layout.background;
