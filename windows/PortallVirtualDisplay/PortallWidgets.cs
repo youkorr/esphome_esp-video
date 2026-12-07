@@ -931,11 +931,9 @@ internal sealed class WidgetBoard {
     // ------------------------------------------------ touches from the panel
     // They arrive as fractions of the Portall screen. The board takes one
     // only where it is the window showing at that spot -- in wallpaper mode a
-    // program's window over it keeps its own -- and the desktop takes none:
-    // nothing here moves the PC's own mouse. Like an Android home screen, a
-    // swipe right on the first page shows the desktop and a swipe left on the
-    // desktop brings the board back; the board page decides the first half,
-    // since only it knows which page it shows.
+    // program's window over it keeps its own. If the local GUI has opted
+    // into native desktop touch, non-widget contacts are routed there.
+    // The dock remains available to switch back from a touch-enabled desktop.
     bool parked;
     int swipedAt = Environment.TickCount - 100000;
     readonly Dictionary<string, bool> gestures = new Dictionary<string, bool>();
@@ -944,18 +942,24 @@ internal sealed class WidgetBoard {
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     const uint GA_ROOT = 2;
 
-    internal void Input(string line) {
+    internal void Input(string line, Action<string> desktop) {
         string[] f = line.Split(' ');
-        if (layout == null || mode == "off" || screen == Rectangle.Empty) return;
+        bool configured = layout != null && mode != "off" && screen != Rectangle.Empty;
         var inv = CultureInfo.InvariantCulture;
         if (f[0] == "view" && f.Length == 2) {
-            if (f[1] == "desktop") Park(); else if (f[1] == "widgets" && parked) Unpark();
+            if(configured){if (f[1] == "desktop") Park(); else if (f[1] == "widgets" && parked) Unpark();}
+            return;
+        }
+        if (!configured || parked || !Showing()) {
+            if (desktop != null) {
+                if(f[0]=="tap"||f[0]=="move")desktop(line);
+            } else if (configured && parked && f[0]=="swipe" && f.Length==5 && f[2]=="left") Unpark();
             return;
         }
         if (f[0] == "swipe" && f.Length == 5) {
             double x = double.Parse(f[3], inv), y = double.Parse(f[4], inv);
-            if (parked) { if (f[2] == "left") Unpark(); return; }
-            if (!Showing() || !OnBoard(x, y)) return;
+            bool on;
+            if ((gestures.TryGetValue(f[1],out on)&&!on)||!OnBoard(x,y)) return;
             swipedAt = Environment.TickCount;
             view.Post(WidgetFiles.Text(new Dictionary<string, object> { {"t", "touch"}, {"k", "swipe"}, {"g", f[1]}, {"d", f[2]}, {"x", x}, {"y", y} }));
             return;
@@ -965,6 +969,7 @@ internal sealed class WidgetBoard {
             double x = double.Parse(f[1], inv), y = double.Parse(f[2], inv);
             if (OnBoard(x, y))
                 view.Post(WidgetFiles.Text(new Dictionary<string, object> { {"t", "touch"}, {"k", "tap"}, {"x", x}, {"y", y} }));
+            else if(desktop!=null)desktop(line);
         } else if (f[0] == "move" && f.Length == 6) {
             double x = double.Parse(f[2], inv), y = double.Parse(f[3], inv);
             bool on;
@@ -975,6 +980,7 @@ internal sealed class WidgetBoard {
             if (on)
                 view.Post(WidgetFiles.Text(new Dictionary<string, object> { {"t", "touch"}, {"k", "move"}, {"g", f[1]}, {"x", x}, {"y", y},
                                                                             {"dx", double.Parse(f[4], inv)}, {"dy", double.Parse(f[5], inv)} }));
+            else if(desktop!=null)desktop(line);
         }
     }
     bool Showing() { return form != null && form.Visible && view != null && viewReady; }
