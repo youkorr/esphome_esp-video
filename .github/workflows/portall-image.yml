@@ -33,6 +33,7 @@ on:
       - experimental-portall-speedtest
       - experimental-portall-video-fast
       - experimental-portall-prism
+      - experimental-portall-airplay
     paths:
       - "portall/**"
       - "components/portall/ha_send.py"
@@ -79,6 +80,10 @@ jobs:
       - run: python tools/checkavatar.py
       - run: python tools/checkassistant.py
       - run: python tools/checksecondarydisplay.py
+      - run: pip install HAP-python==5.2.0
+      - run: python tools/checkreceiver_settings.py
+      - run: python tools/checkairplay_lab.py
+      - run: python experiments/airplay/test_enrollment.py
       - run: python tools/checkwindowsdiscovery.py
       - run: python tools/checkportall_display.py
       - run: python tools/checkportall_audio.py
@@ -207,13 +212,18 @@ jobs:
           set -eu
           image="$IMAGE:$VERSION"
           docker pull "$image"
-          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py portall/portall_display.py portall/portall_audio.py portall/secondary_display.py; do
+          for source in components/portall/ha_send.py portall/launcher.py portall/run.py portall/windows_discovery.py portall/portall_display.py portall/portall_audio.py portall/secondary_display.py portall/receiver_settings.py; do
             expected=$(sha256sum "$source" | cut -d ' ' -f 1)
             actual=$(docker run --rm --entrypoint sha256sum "$image" "/app/$(basename "$source")" | cut -d ' ' -f 1)
             if [ "$expected" != "$actual" ]; then
               echo "::error::Published $image does not match $source; choose an unused version instead of replacing an immutable tag."
               exit 1
             fi
+          done
+          for source in portall/airplay_lab/*.py; do
+            expected=$(sha256sum "$source" | cut -d ' ' -f 1)
+            actual=$(docker run --rm --entrypoint sha256sum "$image" "/app/airplay_lab/$(basename "$source")" | cut -d ' ' -f 1)
+            test "$expected" = "$actual"
           done
           test "$(docker run --rm --entrypoint cat "$image" /app/BUNDLE)" = "$VERSION"
 

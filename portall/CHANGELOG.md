@@ -1,3 +1,9 @@
+## 4.72.25-beta.16 — optional AirPlay discovery and pairing laboratory
+
+- Dashboard Settings > Connections: independent Windows receiver switch and opt-in AirPlay diagnostic switch. AirPlay requires explicit panel, HA LAN IPv4 and test phone IPv4. Off by default and after restart; off closes the diagnostic TCP listener and withdraws Bonjour. One allowed peer, local pairing window and private Ed25519 identity storage.
+- AirPlay Lab application shows pairing diagnostic page, with HAP-style eight-digit setup code and authorized device count. Actual iOS discovery and pairing compatibility remain unverified. No video or audio reception from Apple devices, no advertised playback features, no DRM handling.
+- Windows software, firmware and audio transport unchanged relative to beta.11.
+
 ## 4.72.25-beta.11 — audio continuity and Prism widgets preview
 
 - Keep the selected page alive with a 500 ms presence heartbeat independent of JPEG decoding, with a five-second expiry. A heartbeat cannot reactivate a closed viewer; explicit exit still revokes audio and video. Log explicit closure versus expiry.

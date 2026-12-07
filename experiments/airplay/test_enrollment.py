@@ -1,3 +1,6 @@
+import sys
+import pathlib
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'portall'))
 """Independent SRP client arithmetic for fixture tests; not production client."""
 import hashlib
 import json
@@ -13,11 +16,11 @@ import urllib.error
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from pyhap.params import get_srp_context
-from pairing import (tlv_encode,tlv_decode,raw_public,nonce,STATE,PUBLIC_KEY,
+from airplay_lab.pairing import (tlv_encode,tlv_decode,raw_public,nonce,STATE,PUBLIC_KEY,
                      IDENTIFIER,SIGNATURE,ENCRYPTED,ERROR)
-from enrollment import KeyStore,Enrollment,PairSetup,METHOD,SALT,PROOF,setup_derive
-from control import handle
-from panel import start_panel
+from airplay_lab.enrollment import KeyStore,Enrollment,PairSetup,METHOD,SALT,PROOF,setup_derive
+from airplay_lab.control import handle
+from airplay_lab.panel import start_panel
 
 H=lambda data:hashlib.sha512(data).digest()
 I=lambda data:int.from_bytes(data,"big")

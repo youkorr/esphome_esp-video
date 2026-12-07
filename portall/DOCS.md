@@ -3323,3 +3323,19 @@ l'add-on reste nécessaire pour affecter le récepteur au bon écran. Le choix
 est conservé indépendamment du thème, sans redémarrage. AirPlay possède sa
 propre ligne, indisponible jusqu'à l'intégration du récepteur authentifié.
 Cette branche ne publie pas d'image d'add-on et ne modifie pas main.
+
+### AirPlay Lab — beta.16
+
+The optional diagnostic receiver is not yet a screen mirroring receiver.
+Configure `airplay_lab` in the add-on: enabled true, exact target panel name,
+Bonjour name, actual private IPv4 address of Home Assistant (bind), and actual
+private IPv4 of the test iPhone (peer). Restart the add-on, then on that
+screen open Réglages / Settings → Connexions / Connections and enable AirPlay.
+The AirPlay (Lab) application offers the local pairing page. Enable only on a
+trusted LAN; no port forwarding. TCP 7260 and Bonjour discovery are used only
+while enabled; the switch always starts off after restart. The receiver advertises
+zero playback features; iOS may omit it from Screen Mirroring. Test discovery
+and log method names only, never share pairing codes or identity files.
+
+The local eight-digit HAP test code expires in 120 seconds. It is not a validated
+native AirPlay PIN. There is no live Apple video/audio transport yet.

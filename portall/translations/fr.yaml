@@ -141,6 +141,20 @@ configuration:
             description: 'Activé si vide. Chaque image porte des tables de compression faites pour elle : 8 à
               15 % plus légère, jusqu''à 40 % sur un petit changement, même image. Désactivez seulement si l''écran
               n''affiche plus rien.'
+  airplay_lab:
+    name: AirPlay — laboratoire
+    description: Diagnostic Bonjour et appairage uniquement. Recopie et audio non disponibles.
+    fields:
+      enabled:
+        name: Autoriser le laboratoire AirPlay
+      panel:
+        name: Écran cible
+      name:
+        name: Nom Bonjour
+      bind:
+        name: IPv4 locale de Home Assistant
+      peer:
+        name: IPv4 de l’iPhone de test
   secondary_display:
     name: 🖥️ Écran secondaire
     description: Application optionnelle Portall Display. Bureau Windows étendu, connexion locale chiffrée et mise en veille automatique.

@@ -1,3 +1,6 @@
+import sys
+import pathlib
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'portall'))
 import io
 import pathlib
 import plistlib
@@ -9,8 +12,8 @@ import unittest
 
 from PIL import Image
 
-from control import Reader, ProtocolError, handle, reply, device_id, service_properties
-from media import LatestJPEG, decode_fixture
+from airplay_lab.control import Reader, ProtocolError, handle, reply, device_id, service_properties
+from airplay_lab.media import LatestJPEG, decode_fixture
 
 
 class ControlTests(unittest.TestCase):

@@ -20,7 +20,7 @@ Implemented:
 python -m pip install pillow zeroconf
 # Install FFmpeg from the distribution's package manager.
 python experiments/airplay/test_lab.py
-python experiments/airplay/control.py
+PYTHONPATH=portall python -m airplay_lab.control
 curl http://127.0.0.1:7260/info -o /tmp/portall-info.plist
 ```
 
@@ -29,7 +29,7 @@ private IPv4 address and the test phone's IP. Use a unique locally administered
 device ID per receiver; the sample value is for a single lab instance.
 
 ```sh
-python experiments/airplay/control.py --bind 192.168.1.20 --peer 192.168.1.21 \
+PYTHONPATH=portall python -m airplay_lab.control --bind 192.168.1.20 --peer 192.168.1.21 \
   --device-id 02:50:4F:52:54:01 --advertise
 ```
 
@@ -110,7 +110,7 @@ No protected-content handling, public LAN playback or stable add-on changes.
 ```sh
 python -m pip install HAP-python==5.2.0 cryptography pillow zeroconf
 python experiments/airplay/test_enrollment.py
-python experiments/airplay/panel.py --store ./airplay-lab-private
+PYTHONPATH=portall python -m airplay_lab.panel --store ./airplay-lab-private
 # Open http://127.0.0.1:7261/ locally, not from a LAN browser.
 ```
 
@@ -121,3 +121,10 @@ remain diagnostic only. The stable add-on and its disabled AirPlay switch are
 unchanged until native iOS negotiation and media authorization are validated.
 The tests use an independent synthetic SRP controller, not an actual iPhone.
 Reference: https://github.com/apple/HomeKitADK/blob/master/HAP/HAPPairingPairSetup.c
+
+## Beta.16 candidate
+
+The canonical runtime modules now live in portall/airplay_lab/ (inside the
+add-on Docker context). Test scripts remain here. The optional provisioned
+receiver is controlled from Settings > Connections; it starts OFF, and offers
+only discovery and pairing diagnostics. No native iOS playback advertised.

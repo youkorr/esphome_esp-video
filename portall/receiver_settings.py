@@ -15,8 +15,9 @@ PATH = "/receiver-settings.json"
 
 
 class Settings:
-    def __init__(self, bridge, path=None):
+    def __init__(self, bridge, path=None, airplay=None):
         self.bridge = bridge
+        self.airplay = airplay
         self.path = os.fspath(path) if path else None
         self.lock = threading.RLock()
         self.enabled = bridge is not None
@@ -39,7 +40,8 @@ class Settings:
         with self.lock:
             return {"secondary_display": {"available": self.bridge is not None,
                                           "enabled": self.enabled},
-                    "airplay": {"available": False, "enabled": False}}
+                    "airplay": {"available": self.airplay is not None,
+                                "enabled": self.airplay.enabled() if self.airplay else False}}
 
     def _save(self, enabled):
         if self.path is None:
@@ -60,6 +62,16 @@ class Settings:
                 os.unlink(name)
 
     def update(self, payload):
+        if isinstance(payload,dict) and set(payload)=={"airplay"} and type(payload["airplay"]) is bool:
+            with self.lock:
+                if self.airplay is None:
+                    raise ValueError("AirPlay not provisioned")
+                if payload["airplay"]:
+                    self.airplay.start()
+                else:
+                    self.airplay.stop()
+                # Diagnostic service always starts OFF after restart.
+                return self.snapshot()
         if (not isinstance(payload, dict) or set(payload) != {"secondary_display"}
                 or type(payload["secondary_display"]) is not bool):
             raise ValueError("invalid or unavailable receiver setting")
@@ -74,7 +86,10 @@ class Settings:
 
     def visible_links(self, links, secondary_path):
         with self.lock:
-            if self.enabled and self.bridge is not None:
-                return list(links)
-            return [link for link in links if not isinstance(link, dict)
-                    or link.get("url") != secondary_path]
+            from airplay_lab.service import PATH
+            hidden=set()
+            if not self.enabled or self.bridge is None:
+                hidden.add(secondary_path)
+            if self.airplay is None or not self.airplay.enabled():
+                hidden.add(PATH)
+            return [link for link in links if not isinstance(link,dict) or link.get("url") not in hidden]

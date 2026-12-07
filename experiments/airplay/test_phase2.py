@@ -1,3 +1,6 @@
+import sys
+import pathlib
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'portall'))
 import io
 import pathlib
 import socket
@@ -10,12 +13,12 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric import ed25519,x25519
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
-from pairing import (PairVerify,PairError,Records,SecureSocket,tlv_encode,tlv_decode,
+from airplay_lab.pairing import (PairVerify,PairError,Records,SecureSocket,tlv_encode,tlv_decode,
                      raw_public,verify_key,nonce,control_keys,STATE,PUBLIC_KEY,ENCRYPTED,
                      IDENTIFIER,SIGNATURE,ERROR)
-from control import handle
-from mirroring import packets,Stream,Packet,MirrorError,unpack_fixture
-from media import LatestJPEG,decode_fixture
+from airplay_lab.control import handle
+from airplay_lab.mirroring import packets,Stream,Packet,MirrorError,unpack_fixture
+from airplay_lab.media import LatestJPEG,decode_fixture
 
 
 class PairTests(unittest.TestCase):

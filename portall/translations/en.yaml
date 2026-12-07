@@ -138,6 +138,20 @@ configuration:
             description: 'On when empty. Every picture carries compression tables made for it: 8 to 15%
               lighter, up to 40% on a small change, same picture. Turn off only if the screen stops showing
               anything.'
+  airplay_lab:
+    name: AirPlay laboratory
+    description: Discovery and pairing diagnostics only. No mirroring or audio.
+    fields:
+      enabled:
+        name: Provision AirPlay lab
+      panel:
+        name: Target screen
+      name:
+        name: Bonjour name
+      bind:
+        name: Home Assistant LAN IPv4
+      peer:
+        name: Test iPhone IPv4
   secondary_display:
     name: 🖥️ Secondary display
     description: Optional Portall Display application. Extended Windows desktop, encrypted local connection and automatic standby.

@@ -52,7 +52,7 @@ print("The add-on's own code:")
 for module in ("ha_send", "udisp_send", "run", "launcher", "logos", "files",
                "homekit", "voice", "voicelinks", "alerts", "notices",
                "morning", "signin", "windows_discovery", "portall_display", "portall_audio",
-               "portall_files"):
+               "portall_files", "receiver_settings", "airplay_lab.service", "airplay_lab.enrollment", "airplay_lab.panel"):
     try:
         __import__(module)
         need(True, f"{module}.py imports")

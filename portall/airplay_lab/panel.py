@@ -10,8 +10,8 @@ import json
 import threading
 import urllib.parse
 
-from control import serve
-from enrollment import Enrollment,KeyStore
+from .control import serve
+from .enrollment import Enrollment,KeyStore
 
 PAGE = """<!doctype html><html lang="fr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

@@ -21,7 +21,7 @@ jobs:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pip install pillow==13.0.0 zeroconf==0.148.0 cryptography HAP-python==5.2.0
-      - run: python -m py_compile experiments/airplay/*.py
+      - run: python -m py_compile experiments/airplay/*.py portall/airplay_lab/*.py
       - run: python experiments/airplay/test_lab.py
 
       - run: python experiments/airplay/test_phase2.py
@@ -38,6 +38,8 @@ jobs:
       - run: pip install playwright==1.65.2 pillow==13.0.0 numpy==2.5.5 pyyaml zeroconf==0.148.0 cryptography
       - run: python -m playwright install --with-deps chromium
       - run: python -m py_compile portall/*.py
+      - run: pip install HAP-python==5.2.0
       - run: python tools/checkreceiver_settings.py
+      - run: python tools/checkairplay_lab.py
       - run: python tools/checksecondarydisplay.py
       - run: python tools/checkprism_browser.py

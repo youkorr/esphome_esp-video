@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from pyhap.hsrp import Server as SRPServer
 from pyhap.params import get_srp_context
 
-from pairing import (PairError, PairVerify, tlv_encode, tlv_decode, exact_fields,
+from .pairing import (PairError, PairVerify, tlv_encode, tlv_decode, exact_fields,
                      raw_public, derive, nonce, IDENTIFIER, PUBLIC_KEY,
                      ENCRYPTED, STATE, ERROR, SIGNATURE)
 

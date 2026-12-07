@@ -568,7 +568,8 @@ JS = """<script>
           text.textContent = current.enabled ? words.enabled : words.disabled;
           toggle.disabled = !current.available;
           note.textContent = key==='airplay' ?
-            (fr?'En développement — pas encore disponible.':'In development — not available yet.') :
+            (!current.available ? (fr?'Activer le laboratoire dans l’add-on.':'Provision the lab in the add-on first.') :
+             (fr?'Découverte et appairage de test uniquement. Pas de recopie ni de son.':'Discovery and pairing diagnostics only. No mirroring or audio.')) :
             !current.available ? (fr?'À configurer pour cet écran dans l’add-on.':'Configure this screen in the add-on first.') :
             (fr?'Application immédiate. Arrête ou autorise la réception sur cet écran.':'Applies immediately. Stops or allows reception on this screen.');
         }
@@ -579,11 +580,11 @@ JS = """<script>
           try {
             const response=await fetch('/receiver-settings.json',{
               method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({secondary_display:!current.enabled})
+              body:JSON.stringify({[key]:!current.enabled})
             });
             if(!response.ok)throw new Error('save');
             const saved=await response.json();
-            current.enabled=saved.secondary_display.enabled;
+            current.enabled=saved[key].enabled;
             show();
             // The page is rebuilt from the stored switch; reopen the same
             // settings tab so the user can see the new state immediately.

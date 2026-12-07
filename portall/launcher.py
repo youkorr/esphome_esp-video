@@ -31,6 +31,7 @@ import html
 import prism_ui
 import secondary_display as display_bridge
 import receiver_settings
+from airplay_lab import service as airplay_lab
 import http.server
 import json
 import math
@@ -373,6 +374,11 @@ def logo_svg(value, dark):
     Inline because nothing here is fetched, and as a path rather than an image
     so it takes the colour it is given -- see _readable above.
     """
+    if str(value or "").strip().lower() == "portall-airplay":
+        return ('<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">'
+                '<rect x="2" y="2" width="60" height="60" rx="14" fill="#49338c"/>'
+                '<path d="M22 44H12V15h40v29H42M20 49l12-15 12 15z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>'
+                '</svg>')
     if str(value or "").strip().lower() == "portall-display":
         return ('<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">'
                 '<rect x="2" y="2" width="60" height="60" rx="14" fill="#263879"/>'
@@ -3083,7 +3089,7 @@ def start(links, title="", subtitle="", theme="dark",
           appearance_commit=None, weather_visible=True, background_clear=False,
           background_override=False, home_gesture="corner",
           entity_states=None, speedtest_panels=(), security_cameras=(), camera_route=None, camera_origin=None,
-          secondary_display=None):
+          secondary_display=None, airplay_receiver=None):
     """Serve the page for as long as the add-on runs. Returns its address.
 
     One call is one launcher: its links, its look, its weather, its
@@ -3151,7 +3157,8 @@ def start(links, title="", subtitle="", theme="dark",
                               else avatar_file + ".prism" if avatar_file else None)}
     prism_store = prism_ui.Store(links, appearance_file + ".prism.json" if appearance_file else None)
     receivers = receiver_settings.Settings(
-        secondary_display, appearance_file + ".receivers.json" if appearance_file else None)
+        secondary_display, appearance_file + ".receivers.json" if appearance_file else None,
+        airplay=airplay_receiver)
     security_cameras = prism_ui.cameras(security_cameras)
     camera_ids = {camera["entity"] for camera in security_cameras}
     # Allow a short overlap while switching: old Chromium image is cancelled.
@@ -3324,6 +3331,7 @@ def start(links, title="", subtitle="", theme="dark",
         visible_links = receivers.visible_links(links, display_bridge.PATH)
         key = (weather_block(state) if state else None, spot,
                receivers.snapshot()["secondary_display"]["enabled"],
+               receivers.snapshot()["airplay"]["enabled"],
                wall_rev["n"], json.dumps(look_preferences, sort_keys=True),
                json.dumps(composition, sort_keys=True))
         which = "saver" if saver else "page"
@@ -3655,6 +3663,51 @@ def start(links, title="", subtitle="", theme="dark",
             finally:
                 camera_slots.release()
 
+        def _airplay(self, post=False):
+            expected = f"127.0.0.1:{self.server.server_address[1]}"
+            if (self.headers.get("Host") != expected or
+                    self.headers.get("Origin") not in (None, "http://" + expected) or
+                    self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
+                self.send_error(403)
+                return
+            if airplay_receiver is None or not airplay_receiver.enabled():
+                self.send_error(404)
+                return
+            try:
+                if not post and self.path == airplay_lab.PATH:
+                    from airplay_lab.panel import PAGE
+                    body = PAGE.replace("'/pairing'", "'/airplay-lab/pairing'").replace(
+                        "<main><h1>", '<main><a href="/" style="color:#fff">Accueil</a><h1>')
+                    self._reply(body.encode(), "text/html; charset=utf-8",
+                        {"Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                         "X-Content-Type-Options": "nosniff"})
+                    return
+                if self.path != airplay_lab.PAIR:
+                    self.send_error(404)
+                    return
+                if post:
+                    if (self.headers.get("Origin") != "http://" + expected or
+                            self.headers.get_content_type() != "application/json" or
+                            self.headers.get("Transfer-Encoding") or
+                            len(self.headers.get_all("Content-Length", [])) != 1):
+                        self.send_error(403)
+                        return
+                    n=int(self.headers["Content-Length"])
+                    if not 0<n<=128:
+                        raise ValueError
+                    self.connection.settimeout(2)
+                    data=json.loads(self.rfile.read(n))
+                    if not isinstance(data,dict) or set(data)!={"action"}:
+                        raise ValueError
+                    result=airplay_receiver.action(data["action"])
+                else:
+                    result=airplay_receiver.state()
+                self._reply(json.dumps(result).encode(),"application/json")
+            except (ValueError,TypeError,UnicodeError):
+                self.send_error(400)
+            except OSError:
+                self.send_error(500)
+
         def _receiver_settings(self, post=False):
             expected = f"127.0.0.1:{self.server.server_address[1]}"
             if (self.path != receiver_settings.PATH or
@@ -3690,6 +3743,9 @@ def start(links, title="", subtitle="", theme="dark",
             self._reply(json.dumps(result).encode(), "application/json")
 
         def do_GET(self):
+            if self.path.split("?")[0] in (airplay_lab.PATH, airplay_lab.PAIR):
+                self._airplay()
+                return
             if self.path.split("?")[0] == receiver_settings.PATH:
                 self._receiver_settings()
                 return
@@ -3905,6 +3961,9 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(404)
 
         def do_POST(self):
+            if self.path.split("?")[0] in (airplay_lab.PATH, airplay_lab.PAIR):
+                self._airplay(post=True)
+                return
             if self.path.split("?")[0] == receiver_settings.PATH:
                 self._receiver_settings(post=True)
                 return

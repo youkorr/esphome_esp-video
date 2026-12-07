@@ -1,0 +1,71 @@
+"""Actual listener and dashboard test (loopback fixture, no Bonjour claims)."""
+import json
+import pathlib
+import socket
+import sys
+import tempfile
+import urllib.request
+import urllib.error
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"portall"))
+from airplay_lab.service import Receiver,options,PATH,PAIR
+import launcher
+from playwright.sync_api import sync_playwright
+
+assert options({"enabled":True,"panel":"p","bind":"127.0.0.1","peer":"127.0.0.2"}) is None
+assert options({"enabled":True,"panel":"p","bind":"192.168.1.1","peer":"192.168.1.2"}) is not None
+with tempfile.TemporaryDirectory() as folder:
+    service=Receiver({"bind":"127.0.0.1","peer":"127.0.0.1","name":"Lab","panel":"p"},
+                     pathlib.Path(folder)/"keys",port=0,advertise=False)
+    assert not service.enabled()
+    url=launcher.start([{"name":"Test","url":"https://example.test/"},
+                        {"name":"AirPlay (Lab)","url":PATH,"icon":"portall-airplay"}],
+                       layout="prism",airplay_receiver=service,port=0)
+    try:
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(args=["--no-sandbox"])
+            page=browser.new_page(viewport={"width":1280,"height":800},locale="fr-FR",has_touch=True)
+            page.goto(url)
+            page.locator("#appearance-open").tap()
+            page.locator("#appearance-tab-receivers").tap()
+            toggle=page.locator("#receiver-airplay")
+            toggle.wait_for()
+            assert toggle.is_enabled() and toggle.get_attribute("aria-checked")=="false"
+            toggle.tap()
+            page.wait_for_function("document.querySelector('#receiver-airplay')?.getAttribute('aria-checked')==='true'")
+            assert service.enabled()
+            assert page.locator('a[href="/airplay-lab"]').count()==1
+            addr=service.listener.getsockname()
+            conn=socket.create_connection(addr,timeout=2)
+            conn.sendall(b"GET /info RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+            assert b"200 OK" in conn.recv(4096)
+            conn.close()
+            page.goto(url.rstrip("/")+PATH)
+            page.locator("#open").tap()
+            page.wait_for_function("document.querySelector('#pin').textContent!=='—'")
+            assert service.state()["pin"]
+            page.locator("#close").tap()
+            page.wait_for_function("document.querySelector('#pin').textContent==='—'")
+            page.goto(url)
+            page.locator("#appearance-open").tap()
+            page.locator("#appearance-tab-receivers").tap()
+            toggle.wait_for()
+            toggle.tap()
+            page.wait_for_function("document.querySelector('#receiver-airplay')?.getAttribute('aria-checked')==='false'")
+            assert not service.enabled()
+            assert page.locator('a[href="/airplay-lab"]').count()==0
+            try:
+                socket.create_connection(addr,timeout=1).close()
+            except OSError:
+                pass
+            else:
+                raise AssertionError("listener still open")
+            try:
+                urllib.request.urlopen(url.rstrip("/")+PAIR,timeout=2)
+            except urllib.error.HTTPError as err:
+                assert err.code==404
+            else:
+                raise AssertionError("pairing still available")
+            browser.close()
+    finally:
+        service.stop()
+print("AirPlay Lab: touch control, actual TCP listener, local PIN and teardown OK")

@@ -965,6 +965,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
     """
     links = list(config.get("links") or [])
     bridge = None
+    airplay_receiver = None
     if launcher is not None:
         bridge = launcher.display_bridge.for_screens(config.get("secondary_display"), screens)
         sd = config.get("secondary_display")
@@ -977,6 +978,15 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
             french = str(locale or "").lower().startswith("fr")
             links.append({"name": "Écran secondaire" if french else "Secondary display",
                           "url": launcher.display_bridge.PATH, "icon": "portall-display"})
+        ap = launcher.airplay_lab.options(config.get("airplay_lab"))
+        if ap and len(screens)==1 and str(screens[0]).casefold()==ap["panel"].casefold():
+            try:
+                airplay_receiver=launcher.airplay_lab.Receiver(
+                    ap, appearance_file(label)+".airplay-private")
+                links.append({"name":"AirPlay (Lab)","url":launcher.airplay_lab.PATH,
+                              "icon":"portall-airplay"})
+            except (OSError,ValueError,ImportError):
+                say("AirPlay lab: private identity or dependency unavailable; disabled")
     if not links:
         return None
     if launcher is None:
@@ -1024,6 +1034,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
     where = launcher.start(
         links,
         secondary_display=bridge,
+        airplay_receiver=airplay_receiver,
         security_cameras=config.get("security_cameras") or [],
         camera_route=(camera_access.url, camera_access.token),
         camera_origin=camera_origin,
@@ -1195,6 +1206,16 @@ def start_launchers(config, panels):
     target = secondary_target(config, panels)
     if target is None:
         config = {**config, "secondary_display": {"enabled": False}}
+    ap = launcher.airplay_lab.options(config.get("airplay_lab")) if launcher else None
+    ap_target = None
+    if ap:
+        matches = [p for p in panels if screen_key(p).casefold()==ap["panel"].casefold()
+                   and in_use(p) and not kiosk_enabled(p)
+                   and str(p.get("url") or "").strip().lower()==LAUNCHER_KEYWORD]
+        if len(matches)==1:
+            ap_target=screen_key(matches[0])
+    if ap_target is None:
+        config={**config,"airplay_lab":{"enabled":False}}
     entries = own_launchers(config, panels)
     house = config.get("links") or []
     own = {}
@@ -1236,18 +1257,21 @@ def start_launchers(config, panels):
     # screen an isolated copy at runtime, without requiring the user to
     # duplicate links or add a launchers: entry. Other panels never see the
     # receiver route. Existing individually configured homes are untouched.
-    if target is not None and len(on_house) > 1 and target in on_house:
-        selected = next(p for p in panels if screen_key(p) == target)
+    for receiver_target in dict.fromkeys((target,ap_target)):
+        if receiver_target is None or len(on_house)<=1 or receiver_target not in on_house:
+            continue
+        selected = next(p for p in panels if screen_key(p) == receiver_target)
         name = str(selected.get("name") or "").strip()
-        label = f" [Secondary display: {name}]"
+        label = (f" [Secondary display: {name}]" if receiver_target==target
+                 else f" [AirPlay: {name}]")
         seed_secondary_appearance(label)
         address = start_launcher(config, port=launcher.ANY_PORT,
-                                 label=label, screens=(target,))
+                                 label=label, screens=(receiver_target,))
         if address is not None:
             own[name.lower()] = (address, {"links": list(house),
                                            "_secondary_auto": True})
-            on_house.remove(target)
-            say(f"[{name}] Secondary display: isolated automatically; shared links retained")
+            on_house.remove(receiver_target)
+            say(f"[{name}] Receiver: isolated automatically; shared links retained")
     shared = (start_launcher(config, screens=tuple(on_house))
               if wants_house and on_house else None)
     return shared, own
