@@ -91,3 +91,33 @@ https://support.apple.com/guide/security/communication-security-sec3a881ccb1/web
 Next gate: actual enrollment with explicit on-screen approval, iPhone discovery
 and negotiation traces, authenticated media transport and clock synchronization.
 No protected-content handling, public LAN playback or stable add-on changes.
+
+## Phase 3a — local Pair Setup and trusted-device storage
+
+- `enrollment.py`: HAP Pair Setup M1–M6 with HAP-python 5.2.0's SRP-3072
+  primitive, strict TLV8, HKDF-SHA512, ChaCha20-Poly1305 and Ed25519.
+- 120-second local authorization window, maximum three SRP attempts per
+  window, one successful enrollment; expiry, cancellation and reset fail closed.
+- Stable per-instance receiver identity and key, private directory/file,
+  atomic peer updates, no PIN on disk, no silent replacement of an existing key.
+- `panel.py`: private loopback-only touch-friendly pairing page (standalone,
+  not yet the Portall dashboard). Start/close window and forget all devices.
+- A new TCP connection uses Pair Verify with the enrolled peers. Playback,
+  FairPlay and unsupported setup variants remain rejected. No media feature
+  bits are advertised. This is an eight-digit HAP lab code, not a validated
+  four-digit iPhone AirPlay PIN flow.
+
+```sh
+python -m pip install HAP-python==5.2.0 cryptography pillow zeroconf
+python experiments/airplay/test_enrollment.py
+python experiments/airplay/panel.py --store ./airplay-lab-private
+# Open http://127.0.0.1:7261/ locally, not from a LAN browser.
+```
+
+Only for a single lab process on Linux, not a production security boundary.
+The private directory contains a receiver key; do not commit or share it.
+The optional explicit LAN bind/peer and zero-feature Apple discovery probe
+remain diagnostic only. The stable add-on and its disabled AirPlay switch are
+unchanged until native iOS negotiation and media authorization are validated.
+The tests use an independent synthetic SRP controller, not an actual iPhone.
+Reference: https://github.com/apple/HomeKitADK/blob/master/HAP/HAPPairingPairSetup.c

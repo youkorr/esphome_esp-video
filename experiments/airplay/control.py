@@ -128,18 +128,36 @@ def reply(req, name, identity):
             "\r\n").encode("ascii") + body
 
 
-def handle(sock, name, identity, verifier=None):
+def handle(sock, name, identity, verifier=None, enrollment=None):
     # Only the test harness supplies a preauthorized verifier. Public lab
     # discovery still advertises no media feature or pairing support.
     from pairing import SecureSocket, PairError
     reader = Reader(sock)
     secure = False
+    setup = None
+    if enrollment is not None:
+        from enrollment import PairSetup
+        setup = PairSetup(enrollment)
     for _ in range(MAX_REQUESTS):
         try:
             req = reader.request()
             # Log method only; never log the body, sender identifiers or URLs.
             print("AirPlay lab:", req.method, flush=True)
             sock.settimeout(DEADLINE)
+            if setup is not None and not secure and req.method == "POST" and req.target == "/pair-setup":
+                if req.headers.get("content-type") != "application/pairing+tlv8":
+                    return
+                body = setup.exchange(req.body)
+                headers = ["RTSP/1.0 200 OK" if req.version.startswith("RTSP") else "HTTP/1.1 200 OK",
+                           "Content-Type: application/pairing+tlv8", f"Content-Length: {len(body)}"]
+                if "cseq" in req.headers:
+                    headers.append("CSeq: "+req.headers["cseq"])
+                sock.sendall(("\r\n".join(headers)+"\r\n\r\n").encode("ascii")+body)
+                if setup.phase in (0,6):
+                    return  # fresh TCP connection for Pair Verify
+                continue
+            if setup is not None and setup.phase in (3,5):
+                return
             if verifier is not None and not secure and req.method == "POST" and req.target == "/pair-verify":
                 if req.headers.get("content-type") != "application/pairing+tlv8":
                     return
@@ -174,7 +192,8 @@ def service_properties(name, identity):
 
 
 def serve(bind="127.0.0.1", port=7260, name="Portall AirPlay Lab",
-          identity="02:50:4F:52:54:01", peer=None, advertise=False, apple_probe=False):
+          identity="02:50:4F:52:54:01", peer=None, advertise=False, apple_probe=False,
+          enrollment=None):
     address = ipaddress.IPv4Address(bind)
     device_id(identity)
     if not name or len(name.encode("utf-8")) > 50 or "." in name or any(ord(c)<32 for c in name):
@@ -208,7 +227,8 @@ def serve(bind="127.0.0.1", port=7260, name="Portall AirPlay Lab",
                 with conn:
                     if remote[0] != (str(allowed) if allowed else bind):
                         continue
-                    handle(conn, name, identity)
+                    verifier = enrollment.store.verifier() if enrollment else None
+                    handle(conn, name, identity, verifier, enrollment)
         finally:
             if zc is not None:
                 try:
