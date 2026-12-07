@@ -1,3 +1,7 @@
+## 4.72.25-beta.29 — HLS startup locale fallback
+
+- Set an explicit nonempty LANGUAGE preference for the native child, and add an upstream-source fallback when no locale is available. The beta.28 CI compiled both binaries and checked GStreamer plugins, but UxPlay aborted at startup; its upstream HLS language assertion is the suspected cause. Keep all authentication and HLS tests enabled.
+
 ## 4.72.25-beta.28 — experimental direct YouTube AirPlay HLS
 
 - Enable HLS playbin3, route audio to the selected PulseAudio sink, relay direct video using the existing fullscreen JPEG viewer. Detect HLS start/stop separately; never expose stream URLs in logs.

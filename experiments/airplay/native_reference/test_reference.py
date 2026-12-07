@@ -32,6 +32,7 @@ class Tests(unittest.TestCase):
     def test_diagnostics(self):
         self.assertEqual(diagnostic_kind("Error: Resource temporarily unavailable"),"resource unavailable")
         self.assertEqual(diagnostic_kind("Cannot open display :33"),"cannot open X display")
+        self.assertEqual(diagnostic_kind("assertion failed: (!lang_system.empty())"),"HLS language preference missing")
         self.assertIsNone(diagnostic_kind('*** CLIENT MUST NOW ENTER PIN = "0042" AS AIRPLAY PASSWORD'))
     def test_protocol_stage_privacy(self):
         import contextlib

@@ -303,6 +303,9 @@ ERROR_MARKERS=(
 )
 def diagnostic_kind(line):
     lower=line.lower()
+    # Report this fixed assertion without forwarding raw native logs.
+    if "assertion" in lower and "lang_system.empty" in lower:
+        return "HLS language preference missing"
     return next((label for needle,label in ERROR_MARKERS if needle in lower),None)
 
 def run():
@@ -320,6 +323,10 @@ def run():
     for sig in (signal.SIGTERM,signal.SIGINT):
         signal.signal(sig,lambda *_:done.set())
     env=dict(os.environ,UXPLAYRC="/dev/null")
+    # HLS initialization in UxPlay requires a nonempty language choice.
+    # LANGUAGE is a preference list, not an installed libc locale.
+    if not env.get("LANGUAGE","").strip():
+        env["LANGUAGE"]="fr:en" if env.get("LANG","").lower().startswith("fr") else "en:fr"
     if not embedded:
         env["HOME"]="/tmp/portall-reference"
         pathlib.Path(env["HOME"]).mkdir(mode=0o700,exist_ok=True)
