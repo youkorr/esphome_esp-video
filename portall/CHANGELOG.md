@@ -1,3 +1,8 @@
+## 4.72.25-beta.25 — native crash isolation
+
+- Use upstream `-d 1` to suppress verbose packet data while retaining protocol diagnostics. Record only allowlisted request stages and the last stage on a native child crash. The physical-device SIGSEGV remains unlocalized; this is a mitigation and diagnostic change, not a confirmed upstream crash fix.
+- Extend native CI to request binary-plist TXT and normal GET/info before PIN, and observe 25 seconds of runtime in the distributed add-on image.
+
 ## 4.72.25-beta.24 — live native AirPlay switch state
 
 - Distinguish starting, registered/ready, connected, stopping, failed and off in Connections. Keep native controls on the same page and poll actual add-on state every second. Log explicit dashboard ON/OFF requests without secrets. Test asynchronous transition and receiver failure in the browser fixture.

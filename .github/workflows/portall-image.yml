@@ -248,4 +248,5 @@ jobs:
         run: |
           docker run --rm --platform "${{ matrix.platform }}" \
             -v "$PWD/tools/checknative_airplay_image.py:/checknative_airplay_image.py:ro" \
+            -v "$PWD/experiments/airplay/native_reference:/airplay-ci:ro" \
             --entrypoint python "$IMAGE:$VERSION" /checknative_airplay_image.py

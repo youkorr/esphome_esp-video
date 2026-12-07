@@ -33,6 +33,18 @@ class Tests(unittest.TestCase):
         self.assertEqual(diagnostic_kind("Error: Resource temporarily unavailable"),"resource unavailable")
         self.assertEqual(diagnostic_kind("Cannot open display :33"),"cannot open X display")
         self.assertIsNone(diagnostic_kind('*** CLIENT MUST NOW ENTER PIN = "0042" AS AIRPLAY PASSWORD'))
+    def test_protocol_stage_privacy(self):
+        import contextlib
+        state=State("Reference")
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            state.line("Handling request GET with URL /info?private-client-id=secret")
+            state.line("Handling request SETUP with URL rtsp://private-client-id/secret")
+        self.assertIn("GET /info",output.getvalue())
+        self.assertIn("SETUP other",output.getvalue())
+        self.assertNotIn("secret",output.getvalue())
+        self.assertNotIn("private-client-id",output.getvalue())
+        self.assertEqual(state.last_stage,"SETUP other")
     def test_jpeg_parser(self):
         a=b"\xff\xd8one\xff\xd9"
         b=b"\xff\xd8two\xff\xd9"

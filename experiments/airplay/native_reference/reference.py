@@ -20,6 +20,11 @@ WIDTH, HEIGHT, FPS = 1280, 720, 15
 VIEW_PORT = 7262
 AIRPLAY_PORT = 35000
 PIN_TTL = 120
+# Report only fixed protocol stage names, never request bodies, URL queries,
+# client identifiers or keys. Keep a last-stage breadcrumb for native crashes.
+RTSP_STAGE = re.compile(r"Handling request (GET|POST|OPTIONS|SETUP|RECORD|FLUSH|TEARDOWN|GET_PARAMETER|SET_PARAMETER) with URL (\S+)")
+STAGE_PATHS = {"/info","/pair-pin-start","/pair-setup-pin","/pair-setup",
+               "/pair-verify","/fp-setup","/feedback","/audioMode","/server-info"}
 NAME_PATTERN = re.compile(r"[A-Za-z0-9 _-]{1,48}")
 # Pinned UxPlay 1.74 emits a dedicated native PIN event after the art.
 # Consume its private stdout; never print the event or persist the code.
@@ -74,10 +79,19 @@ class State:
         self.frame=None
         self.seq=0
         self.last_frame=0
+        self.last_stage="startup"
 
     def line(self,line):
         line=line.rstrip("\r\n")
         with self.lock:
+            request=RTSP_STAGE.fullmatch(line)
+            if request:
+                method,path=request.groups()
+                path=path.split("?",1)[0]
+                stage=method+" "+(path if path in STAGE_PATHS else "other")
+                if stage != self.last_stage:
+                    self.last_stage=stage
+                    print("Native AirPlay: protocol stage "+stage,flush=True)
             match=PIN_EVENT.fullmatch(line)
             if match:
                 self.pin=match.group(1)
@@ -337,7 +351,7 @@ def run():
         server=local_server(state)
         ux=subprocess.Popen(["stdbuf","-oL","-eL","uxplay","-n",name,"-nh","-pin","-p",str(AIRPLAY_PORT),
                              "-s",f"{WIDTH}x{HEIGHT}@30","-fps","30","-vs","ximagesink","-fs",
-                             "-as","pulsesink","-nofreeze","-d"],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                             "-as","pulsesink","-nofreeze","-d","1"],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                             text=True,errors="replace")
         track(ux,"UxPlay")
         def read_ux():
@@ -383,7 +397,10 @@ def run():
                     break
                 capture=start_capture()
             elif exits:
-                raise RuntimeError("Native AirPlay: "+failure_message(exits)+"; stopping receiver")
+                with state.lock:
+                    stage=state.last_stage
+                raise RuntimeError("Native AirPlay: "+failure_message(exits)+
+                                   "; last protocol stage "+stage+"; stopping receiver")
     finally:
         if server:
             server.shutdown()

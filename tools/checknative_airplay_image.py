@@ -8,6 +8,9 @@ import urllib.request
 import json
 import re
 import socket
+# Use the same native pre-pairing checks in the actual distributed image.
+sys.path.insert(0,"/airplay-ci")
+from verify_pairing_prompt import negotiate
 
 def state():
     with urllib.request.urlopen("http://127.0.0.1:7262/state",timeout=1) as r:
@@ -29,13 +32,7 @@ try:
     else:raise AssertionError("embedded worker did not register")
     with socket.create_connection(("127.0.0.1",35001),timeout=5) as conn:
         conn.settimeout(5)
-        conn.sendall(b"POST /pair-pin-start RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: Portall-CI\r\nContent-Length: 0\r\n\r\n")
-        data=b""
-        while b"\r\n\r\n" not in data and len(data)<16384:
-            chunk=conn.recv(4096)
-            if not chunk:break
-            data+=chunk
-        assert data.startswith(b"RTSP/1.0 200"),"native request rejected"
+        negotiate(conn)
         end=time.monotonic()+5
         while time.monotonic()<end:
             pin=state().get("pin","")
@@ -43,7 +40,7 @@ try:
             time.sleep(.1)
         else:raise AssertionError("embedded PIN not available")
     # Keep the actual integrated worker running beyond the initial request.
-    for _ in range(10):
+    for _ in range(25):
         time.sleep(1)
         assert worker.poll() is None,"embedded worker stopped after pairing request"
         assert state().get("pin")==pin,"embedded PIN lost after disconnect"
