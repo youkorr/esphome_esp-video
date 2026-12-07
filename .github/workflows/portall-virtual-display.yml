@@ -1,7 +1,7 @@
 name: Portall Virtual Display (Windows WDK)
 on:
   push:
-    branches: [main, experimental-portall-app-audio]
+    branches: [main, experimental-portall-app-audio, experimental-portall-low-latency]
     paths:
       - 'windows/PortallVirtualDisplay/**'
       - 'tools/PortallDisplay.ps1'

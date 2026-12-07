@@ -1,3 +1,12 @@
+## 4.72.25-beta.6 — Secondary display latency experiment (PD07)
+
+- Target up to 60 FPS; existing configuration values and 15 FPS default are retained. PD02–PD06 clients receive at most 30 FPS, PD07 negotiates the higher target with the same authenticated framing, touch and desktop/widgets controls.
+- Avoid full-size GDI+ resize when source already matches target. At 30+ FPS overlap capture/encode with the current TLS send/ACK using at most one prefetched JPEG. Discard stale images, stop on standby, preserve monitor checks and synchronous video-delay path; optional Pipeline video checkbox enables comparison.
+- TCP_NODELAY on server; pace browser polling from request start instead of adding 34 ms after decode; no parallel fetch or new unbounded queue.
+- Report capture, encode, send, ACK/input, image age and stale counts on Windows, receive/validate/ACK timings on add-on. These are stage timings, not panel FPS or glass-to-glass latency.
+- Preserve audio transport, firmware, pairing, widgets and existing driver. No direct JPEG bypass of Chromium or DXGI capture yet.
+- Update add-on and Windows client together. Hardware A/B and actual FPS improvement remain to be verified.
+
 ## 4.72.25-beta.5 — Accueil and Bureau / Widgets at the top of the secondary display
 
 - Touching the secondary display brings up, at the top as **Accueil** always did, **Accueil** and beside it **Bureau** (the plain Windows desktop, to work on it) or **Widgets** (the widgets back). The label follows what the PC really shows. They go away again after four seconds; the touch that brought them up still reaches the PC.

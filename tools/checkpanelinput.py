@@ -114,14 +114,14 @@ def socket_checks():
         credential.write_bytes(key)
         bridge = sd.Bridge("a" * 40)
         viewer = "b" * 32
-        for mode in (b"PD06R", b"PD05R", b"PD04R"):
+        for mode in (b"PD07R", b"PD06R", b"PD05R", b"PD04R"):
             raw_a, raw_b = socket.socketpair()
             errors = []
 
             def server():
                 try:
                     with context.wrap_socket(raw_a, server_side=True) as conn:
-                        pd.receive(conn, bridge, pd.Pairing(), pin, credential, (30, 1280, 70), (1280, 800))
+                        pd.receive(conn, bridge, pd.Pairing(), pin, credential, (60, 1280, 70), (1280, 800))
                 except EOFError:
                     pass
                 except Exception as error:  # noqa: BLE001
@@ -133,11 +133,11 @@ def socket_checks():
             client.verify_mode = ssl.CERT_NONE
             with client.wrap_socket(raw_b, server_hostname="Portall") as conn:
                 conn.sendall(mode + key)
-                ok = pd.exact(conn, 1) == b"\x01" and pd.exact(conn, 8) == struct.pack("!BHBHH", 30, 1280, 70, 1280, 800)
+                ok = pd.exact(conn, 1) == b"\x01" and pd.exact(conn, 8) == struct.pack("!BHBHH", 60 if mode == b"PD07R" else 30, 1280, 70, 1280, 800)
                 name = mode.decode()
                 check(f"{name}: the saved pairing is taken", ok)
                 check(f"{name}: the bridge knows whether this PC reads touches", bridge.takes_input() == (mode != b"PD04R"))
-                if mode == b"PD06R":
+                if mode in (b"PD07R", b"PD06R"):
                     for code, said in ((1, "widgets"), (2, "desktop"), (3, "none")):
                         conn.sendall(struct.pack("!I", code))
                         reply = pd.exact(conn, 3)
@@ -145,7 +145,7 @@ def socket_checks():
                               bridge.view() == said and reply[1:] == b"\x00\x00", repr(reply))
                 bridge.viewer(viewer, False)
                 conn.sendall(bytes(4))
-                if mode in (b"PD06R", b"PD05R"):
+                if mode in (b"PD07R", b"PD06R", b"PD05R"):
                     check(f"{name}: a heartbeat with nobody watching is answered no, and no touches",
                           pd.exact(conn, 3) == b"\x00\x00\x00")
                     bridge.viewer(viewer, True)
