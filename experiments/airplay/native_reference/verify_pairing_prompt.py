@@ -1,6 +1,9 @@
-"""Exercise the actual compiled UxPlay PIN endpoint, not a mock log event.
-Run only inside the isolated CI receiver. Never print the generated code.
+"""Exercise native random-password authentication in the real UxPlay binary.
+Synthetic SETUP has deliberately invalid media-key lengths: after a correct
+password it must reach the media validator and return 400, not start a stream.
+Never print the password, digest, nonce, or client identifiers.
 """
+import hashlib
 import json
 import plistlib
 import re
@@ -12,16 +15,18 @@ def status():
     with urllib.request.urlopen("http://127.0.0.1:7262/state",timeout=2) as r:
         return json.load(r)
 
-def exchange(conn,method,path,cseq,body=b"",content_type=None):
+def exchange(conn,method,path,cseq,body=b"",content_type=None,auth=None,expected=200):
     request=f"{method} {path} RTSP/1.0\r\nCSeq: {cseq}\r\nUser-Agent: Portall-CI\r\nContent-Length: {len(body)}\r\n"
     if content_type:
         request+=f"Content-Type: {content_type}\r\n"
+    if auth:
+        request+=f"Authorization: {auth}\r\n"
     conn.sendall(request.encode()+b"\r\n"+body)
     stream=conn.makefile("rb")
     try:
         first=stream.readline(4096)
-        if not first.startswith(b"RTSP/1.0 200"):
-            raise RuntimeError("native RTSP "+method+" "+path+" failed")
+        if not first.startswith(f"RTSP/1.0 {expected} ".encode()):
+            raise RuntimeError(f"native RTSP {method} {path}: expected {expected}")
         headers={}
         while True:
             line=stream.readline(8192)
@@ -33,35 +38,70 @@ def exchange(conn,method,path,cseq,body=b"",content_type=None):
         if not 0<=n<=65536:raise RuntimeError("invalid RTSP response length")
         data=stream.read(n)
         if len(data)!=n:raise RuntimeError("truncated RTSP body")
-        return data
+        return data,headers
     finally:
         stream.close()
 
-def negotiate(conn):
-    # Exercise the native information path that precedes the PIN prompt.
-    # This still is not an iPhone or a completed cryptographic pairing.
-    qualifier=plistlib.dumps({"qualifier":["txtAirPlay"]},fmt=plistlib.FMT_BINARY)
-    result=plistlib.loads(exchange(conn,"GET","/info",1,qualifier,"application/x-apple-binary-plist"))
-    assert isinstance(result.get("txtAirPlay"),bytes) and result["txtAirPlay"],"missing actual AirPlay TXT"
-    result=plistlib.loads(exchange(conn,"GET","/info",2))
-    assert result.get("features") and result.get("pk"),"missing native capabilities"
-    exchange(conn,"POST","/pair-pin-start",3)
+CONTENT="application/x-apple-binary-plist"
+# No real session or actual decryption keys are created by this probe.
+BODY=plistlib.dumps({"deviceID":"02:00:00:00:00:01","name":"Portall CI","model":"CI",
+                     "eiv":b"invalid","ekey":b"invalid"},fmt=plistlib.FMT_BINARY)
 
-if __name__=="__main__":
-    # UxPlay's RAOP/AirPlay control listener is the verified advertised 35001.
+def challenge(conn,cseq,auth=None):
+    _,headers=exchange(conn,"SETUP","/stream",cseq,BODY,CONTENT,auth,expected=401)
+    value=headers.get(b"www-authenticate",b"").decode()
+    match=re.search(r'nonce="([0-9a-fA-F]{32})"',value)
+    if not match or 'realm="raop"' not in value:
+        raise RuntimeError("missing native Digest challenge")
+    return match.group(1)
+
+def digest(pin,nonce):
+    def md5(s):
+        return hashlib.md5(s.encode(),usedforsecurity=False).hexdigest()
+    result=md5(md5("ci:raop:"+pin)+":"+nonce+":"+md5("SETUP:/stream"))
+    return f'Digest username="ci", realm="raop", nonce="{nonce}", uri="/stream", response="{result}"'
+
+def wait_pin():
+    deadline=time.monotonic()+5
+    while time.monotonic()<deadline:
+        pin=status().get("pin","")
+        if re.fullmatch(r"[0-9]{4}",pin):
+            return pin
+        time.sleep(.1)
+    raise RuntimeError("native challenge did not produce a PIN")
+
+def negotiate(conn):
+    qualifier=plistlib.dumps({"qualifier":["txtAirPlay"]},fmt=plistlib.FMT_BINARY)
+    body,_=exchange(conn,"GET","/info",1,qualifier,CONTENT)
+    result=plistlib.loads(body)
+    assert isinstance(result.get("txtAirPlay"),bytes) and result["txtAirPlay"],"missing actual AirPlay TXT"
+    body,_=exchange(conn,"GET","/info",2)
+    result=plistlib.loads(body)
+    assert result.get("features") and result.get("pk"),"missing native capabilities"
+    challenge(conn,3)
+
+def verify_authentication():
+    # A client may close the first connection before entering the PIN.
     with socket.create_connection(("127.0.0.1",35001),timeout=5) as conn:
         conn.settimeout(5)
         negotiate(conn)
-        deadline=time.monotonic()+5
-        while time.monotonic()<deadline:
-            pin=status().get("pin","")
-            if re.fullmatch(r"[0-9]{4}",pin):
-                break
-            time.sleep(.1)
-        else:
-            raise RuntimeError("native request succeeded but no PIN was delivered to the worker")
-    # A real phone may close the first connection before entering the PIN.
+        pin=wait_pin()
     time.sleep(1.5)
-    if status().get("pin")!=pin:
-        raise RuntimeError("PIN disappeared after initial RTSP socket closed")
-    print("Native RTSP /info and pairing request -> UxPlay-generated four-digit PIN -> local state: OK (PIN redacted)")
+    assert status().get("pin")==pin,"PIN disappeared after initial RTSP socket closed"
+    with socket.create_connection(("127.0.0.1",35001),timeout=5) as conn:
+        conn.settimeout(5)
+        nonce=challenge(conn,1)
+        pin=wait_pin()
+        wrong="9999" if pin!="9999" else "9998"
+        nonce=challenge(conn,2,digest(wrong,nonce))
+        # Correct password passes authorization; invalid media fields are
+        # rejected at the following stage (400 instead of a Digest 401).
+        exchange(conn,"SETUP","/stream",3,BODY,CONTENT,digest(pin,nonce),expected=400)
+        deadline=time.monotonic()+5
+        while time.monotonic()<deadline and status().get("pin"):
+            time.sleep(.1)
+        assert not status().get("pin"),"PIN not cleared after authentication"
+    print("Native SETUP: random PIN, wrong password rejected, correct password authenticated, invalid media safely rejected (secrets redacted)")
+
+if __name__=="__main__":
+    verify_authentication()

@@ -16,7 +16,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(state.snapshot()["pin"],"0042")
         state.line('*** CLIENT MUST NOW ENTER PIN = "99" AS AIRPLAY PASSWORD')
         self.assertEqual(state.snapshot()["pin"],"0042")
-        state.line("registered new client: ignored")
+        state.line("Client authentication success")
         self.assertFalse(state.snapshot()["pin"])
         state.line('*** CLIENT MUST NOW ENTER PIN = "0917" AS AIRPLAY PASSWORD')
         self.assertEqual(state.snapshot()["pin"],"0917")

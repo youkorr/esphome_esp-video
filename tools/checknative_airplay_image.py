@@ -10,7 +10,7 @@ import re
 import socket
 # Use the same native pre-pairing checks in the actual distributed image.
 sys.path.insert(0,"/airplay-ci")
-from verify_pairing_prompt import negotiate
+from verify_pairing_prompt import verify_authentication
 
 def state():
     with urllib.request.urlopen("http://127.0.0.1:7262/state",timeout=1) as r:
@@ -30,20 +30,11 @@ try:
         except (OSError,ValueError):pass
         time.sleep(.25)
     else:raise AssertionError("embedded worker did not register")
-    with socket.create_connection(("127.0.0.1",35001),timeout=5) as conn:
-        conn.settimeout(5)
-        negotiate(conn)
-        end=time.monotonic()+5
-        while time.monotonic()<end:
-            pin=state().get("pin","")
-            if re.fullmatch(r"[0-9]{4}",pin):break
-            time.sleep(.1)
-        else:raise AssertionError("embedded PIN not available")
-    # Keep the actual integrated worker running beyond the initial request.
+    verify_authentication()
     for _ in range(25):
         time.sleep(1)
-        assert worker.poll() is None,"embedded worker stopped after pairing request"
-        assert state().get("pin")==pin,"embedded PIN lost after disconnect"
+        assert worker.poll() is None,"embedded worker stopped after authenticated SETUP"
+        assert not state().get("pin"),"PIN reappeared without a new client"
     print("Published Portall image: shared PulseAudio, native request, PIN and runtime survival OK (PIN redacted)")
 finally:
     worker.terminate()

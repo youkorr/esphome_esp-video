@@ -105,9 +105,9 @@ class State:
                 print("Native reference: UxPlay DNS-SD registration error",flush=True)
             if "client sent PAIR-PIN-START request" in line:
                 print("Native AirPlay: pairing request received",flush=True)
-            if "registered new client:" in line:
+            if "registered new client:" in line or "Client authentication success" in line:
                 self.pin=""
-                print("Native AirPlay: client paired",flush=True)
+                print("Native AirPlay: client authenticated",flush=True)
             if "raop_rtp_mirror starting mirroring" in line or "ct=" in line and "audioFormat=" in line:
                 self.pin=""
                 self.active=True
@@ -349,7 +349,7 @@ def run():
             env["PULSE_SINK"]="reference_audio"
             wait_ready(lambda:subprocess.run(["pactl","info"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0)
         server=local_server(state)
-        ux=subprocess.Popen(["stdbuf","-oL","-eL","uxplay","-n",name,"-nh","-pin","-p",str(AIRPLAY_PORT),
+        ux=subprocess.Popen(["stdbuf","-oL","-eL","uxplay","-n",name,"-nh","-pw","-p",str(AIRPLAY_PORT),
                              "-s",f"{WIDTH}x{HEIGHT}@30","-fps","30","-vs","ximagesink","-fs",
                              "-as","pulsesink","-nofreeze","-d","1"],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                             text=True,errors="replace")

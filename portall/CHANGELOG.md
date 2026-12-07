@@ -1,3 +1,8 @@
+## 4.72.25-beta.26 — avoid legacy PIN/Digest mismatch during SETUP
+
+- Use upstream random-password mode `-pw` (no fixed password) instead of `-pin`. In pinned UxPlay 1.74, the legacy PIN callback returns NULL and length -2, but the SETUP Digest path treats any nonzero length as a password; a client sending Authorization can reach strlen(NULL). This is a plausible cause of the observed SIGSEGV, not a confirmed native backtrace. Keep authentication mandatory and show a newly generated four-digit code for each connection. Digest MD5 is weaker than Apple legacy pairing; use only on a trusted LAN.
+- Native CI now exercises actual SETUP challenge, wrong password rejection, valid password acceptance, invalid media-key validation and survival. Does not emulate real iPhone video.
+
 ## 4.72.25-beta.25 — native crash isolation
 
 - Use upstream `-d 1` to suppress verbose packet data while retaining protocol diagnostics. Record only allowlisted request stages and the last stage on a native child crash. The physical-device SIGSEGV remains unlocalized; this is a mitigation and diagnostic change, not a confirmed upstream crash fix.
