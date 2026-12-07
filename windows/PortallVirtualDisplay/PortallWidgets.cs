@@ -1061,8 +1061,11 @@ internal sealed class WidgetEditorForm : Form {
                 WidgetFiles.WriteAtomic(WidgetFiles.LayoutPath, text);
                 board.LayoutChanged(text);
             } catch (Exception e) { ok = "false"; error = e.Message; }
-            view.Post(error == null ? "{\"t\":\"saved\",\"ok\":" + ok + "}"
-                                    : WidgetFiles.Text(new Dictionary<string, object> { {"t", "saved"}, {"ok", false}, {"error", error} }));
+            object revision;
+            m.TryGetValue("revision", out revision);
+            view.Post(WidgetFiles.Text(new Dictionary<string, object> {
+                {"t","saved"}, {"ok",ok=="true"}, {"error",error}, {"revision",revision}
+            }));
         } else if (t == "cmd") {
             WidgetHub.Instance.Command(WidgetFiles.Get(m, "line"));
         } else if (t == "server-add") {

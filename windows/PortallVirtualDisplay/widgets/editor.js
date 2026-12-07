@@ -17,7 +17,7 @@
   let page = 0, sel = null, scale = 1, loaded = false;
   let screen = { w: 0, h: 0, present: false };
   const past = [], future = [];
-  let saveTimer = 0, lastKey = '', lastAt = 0;
+  let saveTimer = 0, lastKey = '', lastAt = 0, saveRevision = 0;
 
   const widgets = () => layout.pages[page].widgets;
   const find = (id) => widgets().find((w) => w.id === id);
@@ -27,6 +27,8 @@
   function buttons() {
     $('undo').disabled = !past.length;
     $('redo').disabled = !future.length;
+    $('save-layout').disabled = !loaded;
+    $('reset-layout').disabled = !loaded;
   }
   // One undo step per change, except a run of the same small change (a key
   // held on an arrow, letters typed into one field), which is one step.
@@ -64,13 +66,30 @@
   }
   const undo = () => restore(past, future);
   const redo = () => restore(future, past);
+  function sendSave() {
+    if (!loaded) return;
+    clearTimeout(saveTimer); saveTimer = 0;
+    $('saved').textContent = 'Enregistrement…';
+    PW.send({ t: 'save', layout, revision: saveRevision });
+    if (!window.chrome || !window.chrome.webview) $('saved').textContent = 'Aperçu non enregistré';
+  }
   function save() {
     clearTimeout(saveTimer);
-    $('saved').textContent = 'Enregistrement…';
-    saveTimer = setTimeout(() => {
-      PW.send({ t: 'save', layout });
-      if (!window.chrome || !window.chrome.webview) $('saved').textContent = 'Enregistré';
-    }, 250);
+    saveRevision++;
+    $('saved').textContent = 'Modifications…';
+    saveTimer = setTimeout(sendSave, 250);
+  }
+  function saveNow() { if (loaded) { saveRevision++; sendSave(); } }
+  function resetLayout() {
+    if (!loaded || !window.confirm('Restaurer le dashboard Prism initial ? Les pages et widgets personnalisés seront remplacés. Vous pourrez annuler cette action.')) return;
+    change(() => {
+      const mode = layout.display.mode;
+      layout = PW.starterLayout(layout.size[0], layout.size[1]);
+      layout.display.mode = mode;
+      page = 0; sel = null;
+    });
+    draw();
+    saveNow();
   }
 
   // ------------------------------------------------------------ drawing
@@ -263,6 +282,7 @@
   root.addEventListener('pointercancel', endDrag);
 
   document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(); return; }
     if (e.target.closest && e.target.closest('input, textarea, select')) return;
     if (!$('modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
     if (!$('picker').hidden) { if (e.key === 'Escape') closePicker(); return; }
@@ -284,6 +304,8 @@
   });
   $('undo').addEventListener('click', undo);
   $('redo').addEventListener('click', redo);
+  $('save-layout').addEventListener('click', saveNow);
+  $('reset-layout').addEventListener('click', resetLayout);
 
   // ---------------------------------------------------- adding widgets
 
@@ -661,6 +683,7 @@
   PW.listen((m) => {
     if (m.t === 'layout') {
       if (loaded && !m.reload) return;
+      clearTimeout(saveTimer);saveTimer=0;saveRevision++;
       loaded = true;
       const w = m.screen ? m.screen[0] : 0, h = m.screen ? m.screen[1] : 0;
       layout = m.layout ? PW.cleanLayout(m.layout, w, h) : PW.starterLayout(w, h);
@@ -672,7 +695,11 @@
       return;
     }
     if (m.t === 'screen') { screen = { w: m.w, h: m.h, present: !!m.present }; drawScreen(); if (!sel) drawProps(); return; }
-    if (m.t === 'saved') { $('saved').textContent = m.ok ? 'Enregistré' : 'Non enregistré : ' + (m.error || ''); return; }
+    if (m.t === 'saved') {
+      if (m.revision !== saveRevision) return;
+      $('saved').textContent = m.ok ? 'Enregistré' : 'Non enregistré : ' + (m.error || 'erreur inconnue');
+      return;
+    }
     if (m.t === 'server-result') {
       const result = $('result');
       $('ok').disabled = false;

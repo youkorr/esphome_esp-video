@@ -474,6 +474,10 @@ def editor_checks(browser, shots):
     page.wait_for_timeout(50)
     left = page.eval_on_selector('#frame .w[data-id="cpu"]', "(e) => parseInt(e.style.left)")
     check("five arrow presses move five pixels and undo as one step", left == cpu["x"] - 5, f"{left} {cpu['x']}")
+    page.click("#redo")
+    check("Refaire repeats an undone change", page.eval_on_selector('#frame .w[data-id="cpu"]', "(e) => parseInt(e.style.left)") == cpu["x"])
+    page.click("#undo")
+    page.click('#frame .w[data-id="cpu"]')
     page.keyboard.press("Control+d")
     check("a widget duplicates", len(page.query_selector_all('#frame .w[data-type="cpu"]')) == 2)
     page.keyboard.press("Delete")
@@ -565,6 +569,27 @@ def editor_checks(browser, shots):
     saved = layout_saved()
     check("a board can be fitted to the Portall screen's own size", saved["size"] == [1024, 600]
           and all(w["x"] + w["w"] <= 1024 and w["y"] + w["h"] <= 600 for p in saved["pages"] for w in p["widgets"]))
+    page.evaluate("window.__sent = []")
+    page.click("#save-layout")
+    req = sent(page,"save")[-1]
+    check("Enregistrer sends the complete layout immediately", req["layout"] == saved and isinstance(req["revision"], int))
+    page.evaluate("(m) => window.__deliver(m)", {"t":"saved","ok":True,"revision":req["revision"]-1})
+    check("an old acknowledgement cannot mark the current layout saved", text(page,"#saved") != "Enregistré")
+    page.evaluate("(m) => window.__deliver(m)", {"t":"saved","ok":False,"error":"test","revision":req["revision"]})
+    check("save errors are visible", "test" in text(page,"#saved"))
+    page.click("#save-layout")
+    req = sent(page,"save")[-1]
+    page.evaluate("(m) => window.__deliver(m)", {"t":"saved","ok":True,"revision":req["revision"]})
+    check("the current successful save is acknowledged",text(page,"#saved") == "Enregistré")
+    page.once("dialog",lambda d:d.dismiss())
+    page.click("#reset-layout")
+    check("declining reset leaves existing pages intact",len(page.locator("#tabs button").all()) == len(saved["pages"])+1)
+    page.once("dialog",lambda d:d.accept())
+    page.click("#reset-layout")
+    reset = layout_saved()
+    check("confirmed reset restores the Prism starter without changing screen size",reset["size"]==[1024,600] and len(reset["pages"])==2 and reset["pages"][0]["name"]=="Accueil")
+    page.click("#undo")
+    check("reset can be undone without losing the customized layout",layout_saved()==saved)
     page.close()
 
 

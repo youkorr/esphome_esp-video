@@ -122,9 +122,11 @@ main { display: grid; grid-template-columns: 290px minmax(0, 1fr) 320px; min-hei
   <div class="seg" id="mode" role="group" aria-label="Affichage sur l'écran Portall">
     <button type="button" data-v="wallpaper">Fond d'écran</button><button type="button" data-v="top">Au-dessus de tout</button><button type="button" data-v="off">Masqué</button>
   </div>
-  <button type="button" class="ghostbtn push" id="undo" disabled>Annuler</button>
-  <button type="button" class="ghostbtn" id="redo" disabled>Rétablir</button>
-  <span id="saved"></span>
+  <button type="button" class="ghostbtn push" id="undo" title="Annuler la dernière modification (Ctrl+Z)" disabled>Annuler</button>
+  <button type="button" class="ghostbtn" id="redo" title="Refaire une modification annulée (Ctrl+Y)" disabled>Refaire</button>
+  <button type="button" class="ghostbtn" id="reset-layout" disabled>Restaurer le dashboard</button>
+  <button type="button" class="primary" id="save-layout" disabled>Enregistrer</button>
+  <span id="saved" role="status" aria-live="polite"></span>
 </header>
 <main>
   <aside class="side" id="side">
