@@ -128,16 +128,41 @@ def reply(req, name, identity):
             "\r\n").encode("ascii") + body
 
 
-def handle(sock, name, identity):
+def handle(sock, name, identity, verifier=None):
+    # Only the test harness supplies a preauthorized verifier. Public lab
+    # discovery still advertises no media feature or pairing support.
+    from pairing import SecureSocket, PairError
     reader = Reader(sock)
+    secure = False
     for _ in range(MAX_REQUESTS):
         try:
             req = reader.request()
             # Log method only; never log the body, sender identifiers or URLs.
             print("AirPlay lab:", req.method, flush=True)
             sock.settimeout(DEADLINE)
+            if verifier is not None and not secure and req.method == "POST" and req.target == "/pair-verify":
+                if req.headers.get("content-type") != "application/pairing+tlv8":
+                    return
+                body = verifier.exchange(req.body)
+                headers = ["RTSP/1.0 200 OK" if req.version.startswith("RTSP") else "HTTP/1.1 200 OK",
+                           "Content-Type: application/pairing+tlv8", f"Content-Length: {len(body)}"]
+                if "cseq" in req.headers:
+                    headers.append("CSeq: "+req.headers["cseq"])
+                sock.sendall(("\r\n".join(headers)+"\r\n\r\n").encode("ascii")+body)
+                if verifier.phase == 0:
+                    return
+                if verifier.keys is not None:
+                    # No plaintext request may be queued across this boundary.
+                    if reader.buffer:
+                        return
+                    sock = SecureSocket(sock,*verifier.keys)
+                    reader = Reader(sock)
+                    secure = True
+                continue
+            if verifier is not None and verifier.phase == 3 and not secure:
+                return
             sock.sendall(reply(req, name, identity))
-        except (EOFError, OSError, ProtocolError):
+        except (EOFError, OSError, ProtocolError, PairError):
             return
 
 

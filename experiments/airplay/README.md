@@ -60,3 +60,34 @@ References (unofficial interoperability research, not source copied):
 
 The P4 remains the JPEG/audio endpoint. No changes to main, existing add-on
 configuration, Windows client, firmware, or production container image.
+
+## Phase 2 — authenticated control and mirroring fixtures
+
+- `pairing.py`: strict TLV8, HAP-style M1–M4 Pair Verify with ephemeral X25519,
+  preauthorized Ed25519 controller and receiver identities, HKDF-SHA512, and
+  ChaCha20-Poly1305. Per-direction encrypted control records (1024-byte cap).
+  Invalid signatures, tags, replay, malformed TLV and unexpected states fail closed.
+- `control.handle(..., verifier=...)`: lab-only authenticated RTSP transition.
+  The CLI listener deliberately does not enable this option yet; tests provision
+  their own ephemeral identities. No persistent pairing or enrollment implemented.
+- `mirroring.py`: bounded plaintext 128-byte packet framing, avcC SPS/PPS,
+  AVCC-to-Annex-B conversion, timestamp retention, IDR gating after configuration
+  changes. Only base AVC configuration and documented fixture flags accepted.
+- CI exercises a real encrypted socket exchange and generated H.264 through the
+  mirroring packet parser and decoder. Still no claim of physical iOS compatibility.
+
+Install the additional cryptography dependency and run:
+
+```sh
+python -m pip install cryptography pillow zeroconf
+python experiments/airplay/test_phase2.py
+````
+
+References for protocol interoperability (no upstream receiver source copied):
+https://openairplay.github.io/airplay-spec/pairing/hkp.html
+https://openairplay.github.io/airplay-spec/screen_mirroring/stream_packets.html
+https://support.apple.com/guide/security/communication-security-sec3a881ccb1/web
+
+Next gate: actual enrollment with explicit on-screen approval, iPhone discovery
+and negotiation traces, authenticated media transport and clock synchronization.
+No protected-content handling, public LAN playback or stable add-on changes.
