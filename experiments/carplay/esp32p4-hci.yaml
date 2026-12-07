@@ -1,0 +1,35 @@
+# Compile-only fixture, no real Wi-Fi credentials or hardware activation.
+esphome:
+  name: portall-carplay-hci-ci
+esp32:
+  board: esp32-p4-evboard
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    advanced:
+      enable_idf_experimental_features: true
+logger:
+psram:
+  speed: 200MHz
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [portall_bt]
+portall_bt:
+  id: dongle
+  host_stack: bluedroid
+  audio: true
+  hid: true
+  device_name: "Portall HCI CI"
+text_sensor:
+  - platform: portall_bt
+    portall_bt_id: dongle
+    controller:
+      name: "Portall Bluetooth HCI"
+      entity_category: diagnostic
+      update_interval: 5s
+    speaker:
+      name: "Bluetooth speaker"
+    input:
+      name: "Bluetooth controller"

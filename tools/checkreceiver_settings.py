@@ -97,13 +97,18 @@ def main():
             # and leaves the application accessible even when its UI is off.
             cp={"panel":"probe","name":"Portall CarPlay"}
             cp_link={"name":"CarPlay","url":receiver_settings.CARPLAY_PATH,"icon":"portall-carplay"}
-            car=launcher.start(LINKS[:1]+[cp_link],layout="prism",carplay=cp,port=0)
+            seen=[]
+            def panel_status(name):
+                seen.append(name)
+                return {"carplay_hardware":{"wifi":"online","hci":"ready"}} if name=="probe" else None
+            car=launcher.start(LINKS[:1]+[cp_link],layout="prism",carplay=cp,port=0,status=panel_status)
             base=car.rstrip("/")
             car_state=read(base+receiver_settings.CARPLAY_STATE)
             assert car_state["available"] and car_state["enabled"]
             assert not car_state["backend_ready"] and not car_state["connected"]
             probe=read(base+receiver_settings.CARPLAY_DIAGNOSTICS)
             assert probe["mfi"]=="unverified" and probe["backend"]=="not_installed"
+            assert probe["panel_wifi"]=="online" and probe["panel_hci"]=="ready" and seen==["probe"]
             expect_http(other.rstrip("/")+receiver_settings.CARPLAY_DIAGNOSTICS,404)
             expect_http(other.rstrip("/")+receiver_settings.CARPLAY_PATH,404)
             expect_http(other.rstrip("/")+receiver_settings.PATH,400,b'{"carplay":true}',other.rstrip("/"))
@@ -113,6 +118,7 @@ def main():
             page.wait_for_function("document.querySelector('#status').textContent.includes('indisponible')")
             page.locator("#diagnostics").wait_for(state="visible")
             assert "MFi" in page.locator("#diagnostics").inner_text()
+            assert "Transport actif" in page.locator("#diagnostics").inner_text()
             expect_http(base+receiver_settings.PATH,403,b'{"carplay":false}',"http://evil.test")
             page.goto(car)
             page.locator("#appearance-open").tap()

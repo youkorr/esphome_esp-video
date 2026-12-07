@@ -1,3 +1,7 @@
+## 4.72.25-beta.35 — firmware compilation and diagnostic isolation (experimental)
+
+- Compile a standalone ESP32-P4 ESPHome configuration with the USB Bluetooth controller diagnostic, A2DP and HID. Browser regression verifies the selected panel's transport status without claiming CarPlay connection. The add-on treats the diagnostic module as optional when reading panel status.
+
 ## 4.72.25-beta.34 — selected panel USB HCI diagnostics (experimental)
 
 - Optional `portall_bt` controller text sensor reports existing USB HCI/Bluedroid transport observations without transmitting Bluetooth packets or changing profiles. Distinguish disabled, unsupported, not ready and transport active.

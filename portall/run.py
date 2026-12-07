@@ -102,6 +102,11 @@ try:
 except ImportError:  # the image was built without it
     entities = None
 
+try:
+    import carplay_probe
+except ImportError:  # an optional diagnostic must not cost the launcher
+    carplay_probe = None
+
 
 def page_links(links):
     """The links that are pages, without the tiles that act (entities.py).
@@ -746,16 +751,16 @@ class PanelStatus:
                     if isinstance(which, str) else
                     f"[{name}] its ESPHome device has no entity with a state")
             self.state[name] = found
-            if launcher is not None:
-                from carplay_probe import panel_hardware
-                self.carplay_samples[name] = (time.monotonic(), panel_hardware(states, which))
+            if carplay_probe is not None:
+                self.carplay_samples[name] = (time.monotonic(), carplay_probe.panel_hardware(states, which))
 
     def get(self, name):
         found = self.state.get(name)
         if found is None:
             return None
-        from carplay_probe import fresh_panel
-        return {**found, "carplay_hardware": fresh_panel(self.carplay_samples.get(name), time.monotonic())}
+        if carplay_probe is None:
+            return found
+        return {**found, "carplay_hardware": carplay_probe.fresh_panel(self.carplay_samples.get(name), time.monotonic())}
 
     def run(self):
         while True:
