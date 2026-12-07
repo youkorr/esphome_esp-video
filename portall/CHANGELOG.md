@@ -1,3 +1,8 @@
+## 4.72.25-beta.33 — restore update version ordering
+
+- Restore the established numeric beta suffix for Home Assistant update detection. A user running beta.31 reported the update entity displayed the newer beta.32-carplay.2 but marked it up to date and disabled the update button.
+- Retain all CarPlay.2 interface and hardware diagnostic changes. No change to receiver capabilities, saved options or browser profiles. The real wireless CarPlay receiver is still not implemented.
+
 ## 4.72.25-beta.32-carplay.2 — hardware feasibility report
 
 - Read-only, cached hardware observations on the selected CarPlay page. Check Wi-Fi AP capabilities using iw, visible Bluetooth controllers, system bus socket and apparent I²C node access. Never claim authentication, connectivity, or receiver readiness from these observations.
