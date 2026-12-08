@@ -142,3 +142,15 @@ including leading zeros, then explicitly confirm on both sides. Refuse stops
 the lab. Forget requires cleanup and remains subject to firmware protection.
 A service acknowledgement is not proof of successful pairing. No global
 navigation or Apple session is implemented.
+
+
+## Beta.43 visual numeric comparison
+
+The CarPlay page now shows the current six-digit comparison in a compact
+full-screen dialog. Only if the iPhone shows the identical code, press
+Codes match on the panel and confirm on the phone. No typing is necessary.
+Never press Codes match for an unseen or different code. The exact displayed
+code is still sent to the existing HA text action and rechecked against the
+live state and the firmware's 25-second deadline. Diagnostics are collapsed
+by default. Bluetooth pairing and detection do not establish an Apple CarPlay
+session; no MFi or Wi-Fi handover is implemented.

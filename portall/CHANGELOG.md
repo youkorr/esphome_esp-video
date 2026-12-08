@@ -1,3 +1,7 @@
+## 4.72.25-beta.43 — compact CarPlay pairing comparison
+
+- Compact touch layout with collapsible diagnostics and full-viewport comparison dialog. Explicit Codes match/Reject buttons replace manual typing. The displayed code is submitted only on a user press and revalidated against live HA state and the firmware deadline. Distinguish Bluetooth pairing and transport detection from unavailable CarPlay receiver. No firmware or Apple session changes.
+
 ## 4.72.25-beta.42 — CarPlay pairing controls (experimental)
 
 - Selected-panel CarPlay page exposes explicit discovery, matching-code approval, stop/reject and targeted forget through existing Home Assistant ESPHome entities. Fresh verified config-entry observations, same-origin JSON controls, exact six-digit input and firmware-side timeout remain mandatory. No automatic approval, Apple authentication or full receiver. Existing audio and HID protections remain in firmware.

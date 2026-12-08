@@ -116,6 +116,7 @@ def main():
             assert page.locator('a[href="/carplay"]').count()==1
             page.goto(base+receiver_settings.CARPLAY_PATH)
             page.wait_for_function("document.querySelector('#status').textContent.includes('indisponible')")
+            page.locator("#advanced summary").tap()
             page.locator("#diagnostics").wait_for(state="visible")
             assert "MFi" in page.locator("#diagnostics").inner_text()
             assert "Transport actif" in page.locator("#diagnostics").inner_text()
@@ -132,6 +133,37 @@ def main():
             assert page.locator('a[href="/carplay"]').count()==1
             page.goto(base+receiver_settings.CARPLAY_PATH)
             page.wait_for_function("document.querySelector('#status').textContent.includes('désactivée')")
+            # The comparison requires one explicit tap, not a keyboard.
+            calls = []
+            pending = {"code": "012345", "actions": ["confirm", "stop"], "available": True, "stage": "confirm_pairing"}
+            def cp_control(name, payload=None):
+                assert name == "probe"
+                if payload is not None:
+                    calls.append(payload)
+                    return {"submitted": True}
+                return pending
+            test_car = launcher.start(LINKS[:1]+[cp_link], layout="prism", carplay=cp,
+                                      port=0, status=panel_status, carplay_control=cp_control)
+            for width, height in ((1280,800),(800,1280),(640,360)):
+                page.set_viewport_size({"width":width,"height":height})
+                page.goto(test_car.rstrip("/")+"/carplay")
+                page.locator("#pairing").wait_for(state="visible")
+                assert page.locator("#pair-code").inner_text() == "012345"
+                assert page.locator("#pair-input").count() == 0
+                assert not page.locator("#advanced").evaluate("(el) => el.open")
+                assert page.locator("#pair-accept").is_enabled()
+                for selector in ("#pair-code","#pair-accept","#pair-reject"):
+                    rect = page.locator(selector).bounding_box()
+                    assert rect and rect["x"] >= 0 and rect["y"] >= 0
+                    assert rect["x"]+rect["width"] <= width+1 and rect["y"]+rect["height"] <= height+1
+                assert not calls
+            page.locator("#pair-accept").tap()
+            page.wait_for_function("document.querySelector('#control-note').textContent.includes('Commande envoyée')")
+            assert calls == [{"action":"confirm","code":"012345"}]
+            page.locator("#pairing").wait_for(state="visible")
+            page.locator("#pair-reject").tap()
+            page.wait_for_function("document.querySelector('#control-note').textContent.includes('Commande envoyée')")
+            assert calls[-1] == {"action":"stop"}
             browser.close()
         print("Receiver settings: touch, persistence, isolation and disabled stream OK")
 
