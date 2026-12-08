@@ -614,6 +614,8 @@ class PortallBT : public Component {
   const char *describe_controller() const;
   /// An optional outbound accessory probe must not run during a normal pairing scan.
   bool accessory_probe_allowed() const { return this->profiles_up_ && !this->bt_off_ && !this->reconnect_paused_; }
+  // Serialize the optional discovery window with the existing Pair button.
+  void set_accessory_discovery(bool active) { this->accessory_discovery_ = active; }
 
   /// Forget by ROLE rather than every bond at once: the speaker, or every
   /// input device. One device at a time is forget_input(slot), for a screen
@@ -985,6 +987,7 @@ class PortallBT : public Component {
   bool reconnect_paused_{false};
   /// See set_bt_enabled: a flag, because the clock is re-armed elsewhere.
   bool bt_off_{false};
+  bool accessory_discovery_{false};
   uint16_t heard_{0};
   uint16_t skipped_known_{0};
   /* WHICH device this pairing run actually reached for, and whether it

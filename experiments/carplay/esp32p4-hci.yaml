@@ -44,6 +44,10 @@ portall_carplay:
 
 button:
   - platform: template
+    name: "Discover CarPlay fixture"
+    on_press:
+      - lambda: 'id(carplay_lab).discover();'
+  - platform: template
     name: "Test iAP2 fixture"
     on_press:
       - lambda: 'id(carplay_lab).probe("01:23:45:67:89:AB");'

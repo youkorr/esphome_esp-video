@@ -1,3 +1,8 @@
+## 4.72.25-beta.37 — experimental incoming Bluetooth discovery
+
+- Opt-in 60-second discoverability window, encrypted RFCOMM listener, two experimental Wireless iAP and CarPlay SDP records with UUID inclusion in EIR, and bounded teardown. No address entry is needed for the inbound test. Existing A2DP/HID profiles stay initialized; ordinary Pair is refused during the window. No MFi authentication or Wi-Fi handover is implemented. Radio compatibility and iOS filtering require hardware verification.
+- Log SDP status and record count for outbound testing; distinguish failed search from no usable RFCOMM service.
+
 ## 4.72.25-beta.36 — experimental outbound iAP2 transport probe
 
 - Optional `portall_carplay` ESPHome component reuses the panel's USB HCI stack for one explicitly selected Bluetooth peer: SDP search for phone-side iAP2, authenticated/encrypted RFCOMM, six-byte iAP2 detection and bounded disconnect. No background inquiry, CarPlay EIR advertisement, authentication emulation, Wi-Fi credentials or full receiver. Failed or late operations cannot be reused for another peer. Existing configurations remain unchanged unless the component is selected.

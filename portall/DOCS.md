@@ -3405,3 +3405,7 @@ The add-on uses the existing Home Assistant ESPHome integration to match the sel
 #### Beta.36: iAP2 transport experiment
 
 See [the explicit Bluetooth test](https://github.com/youkorr/esphome_esp-video/blob/experimental-portall-carplay/experiments/carplay/IAP2-PROBE.md). This is not a CarPlay receiver. Existing AirPlay, speaker and HID options are unchanged; no automatic pairing, radio inquiry or Wi-Fi reconfiguration is added. Only enable the optional component on a test panel and start a probe against your own phone. A successful six-byte detection response does not authenticate or establish CarPlay.
+
+#### Beta.37: incoming discovery test
+
+With the optional `portall_carplay` component, call `id(carplay_lab).discover()` from a template button. A 60-second Bluetooth discovery window is requested after the two experimental SDP services register. No phone address is required. This is not a complete CarPlay receiver; see the lab documentation on GitHub. Use only in a trusted local environment, because the existing Bluetooth stack uses Just Works pairing. If cleanup is blocked, restart the panel.

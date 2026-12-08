@@ -75,3 +75,9 @@ and HID connectivity after the experiment. No physical test is claimed by CI.
 - Espressif SPP: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/bluetooth/esp_spp.html
 - Public iAP2 observation and phone-side UUID: https://github.com/HaToan/carplay-wifi-extractor/blob/main/example/iap2/client/bluetooth.py
 - Public description of the detection exchange: https://github.com/ethanpierce/polaroid-zink-printer-driver/blob/main/docs/PROTOCOL.md
+
+## Beta.37 inbound test (preferred)
+
+Replace the previous test button's lambda with `id(carplay_lab).discover();` (or create a separate template button) and keep the Stop button and diagnostic text sensor. The peer text field is not needed for this test. Press the discovery button, then open the iPhone Bluetooth settings and the Available Cars section in Settings / General / CarPlay. The panel retains its configured Bluetooth name. The lab asks Bluedroid to expose Wireless iAP and CarPlay UUIDs in its EIR and registers both SDP services on a secured listener. The window lasts 60 seconds, and closes on the first accepted RFCOMM connection. A phone may still not recognize these experimental records: no certified EIR or full iAP2 identification/authentication is claimed. Do not pair other devices during this window. Existing GAP Just Works behavior remains unchanged. If cleanup fails, reboot the panel before another test. Test speaker and HID again afterward.
+
+Public interoperability reference for the service identifiers (protocol facts only, no source code copied): https://github.com/f-io/LIVI/blob/main/native/crates/livi-bt-host/src/sdp.rs

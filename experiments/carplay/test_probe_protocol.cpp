@@ -3,6 +3,8 @@
 #include <cassert>
 using namespace esphome::portall_carplay;
 int main() {
+  assert(sizeof(ACCESSORY_UUID)==16 && ACCESSORY_UUID[0]==0xff && PHONE_UUID[0]==0xfe);
+  assert(sizeof(CARPLAY_UUID)==16 && CARPLAY_UUID[0]==0xd3 && CARPLAY_UUID[15]==0xec);
   uint8_t peer[6]{};
   assert(parse_peer("01:23:45:67:89:aB",peer) && peer[5]==0xab);
   for (auto bad : {"", "00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF", "01:23:45:67:89:ZB", "01-23-45-67-89-AB"})

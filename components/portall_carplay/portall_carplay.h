@@ -11,8 +11,7 @@
 #include "esp_spp_api.h"
 
 namespace esphome::portall_carplay {
-// An explicit outbound test, one selected peer at a time. Never announces
-// CarPlay, changes GAP modes, handles Apple credentials, or starts Wi-Fi.
+// Explicit inbound/outbound laboratory tests. No MFi or Wi-Fi session.
 class PortallCarPlay : public Component {
  public:
   void set_parent(portall_bt::PortallBT *parent) { parent_ = parent; }
@@ -20,15 +19,20 @@ class PortallCarPlay : public Component {
   void loop() override;
   float get_setup_priority() const override { return setup_priority::LATE; }
   void probe(const std::string &peer);
+  void discover();
   void stop();
   const char *state() const { return status_; }
  private:
-  enum Phase { IDLE, SDP_INIT, SPP_INIT, SEARCH, CONNECT, DETECT_REPLY, CLOSING, BLOCKED };
-  enum Kind { SDP_READY, SPP_READY, SEARCH_RESULT, OPEN_RESULT, CLOSE_RESULT, DATA, WRITE_ERROR, CONNECT_ERROR };
+  enum Phase { IDLE, SDP_INIT, SPP_INIT, SEARCH, CONNECT, DETECT_REPLY, CLOSING, BLOCKED,
+               SERVER_START, ADD_IAP, ADD_CARPLAY, LISTEN, REMOVE_CARPLAY, REMOVE_IAP, SERVER_STOP };
+  enum Kind { SDP_READY, SPP_READY, SEARCH_RESULT, OPEN_RESULT, CLOSE_RESULT, DATA, WRITE_ERROR, CONNECT_ERROR,
+              SERVER_READY, RECORD_ADDED, RECORD_REMOVED, INCOMING, SERVER_STOPPED };
   struct Event {
     Kind kind{};
     bool ok{};
     uint8_t channel{};
+    int detail{};
+    int records{};
     uint32_t handle{};
     uint8_t peer[6]{};
     uint8_t length{};
@@ -41,6 +45,17 @@ class PortallCarPlay : public Component {
   void handle(const Event &event);
   void begin_spp();
   void begin_search();
+  void begin_profiles();
+  void begin_server();
+  void add_record(bool carplay);
+  void start_window();
+  void open_link(uint32_t handle);
+  void cleanup();
+  void emergency_cleanup();
+  bool discovery_pending() const;
+  bool discovery_cleaning() const;
+  void close_window();
+  void handle_discovery(const Event &event);
   void arm(Phase phase, uint32_t ms);
   void report(const char *state);
   void finish(const char *state, bool pending = false);
@@ -53,6 +68,10 @@ class PortallCarPlay : public Component {
   uint32_t deadline_{0};
   uint32_t link_{0};
   bool sdp_ready_{false}, spp_ready_{false};
+  bool incoming_{false}, cancelled_{false}, visible_{false};
+  int iap_record_{-1}, carplay_record_{-1};
+  uint8_t server_channel_{0};
+  esp_bluetooth_sdp_record_t record_{};
   uint8_t peer_[6]{};
   uint8_t detect_[sizeof(DETECT)]{};
   DetectReply reply_{};

@@ -861,6 +861,10 @@ void PortallBT::heard_device(const uint8_t *addr, uint32_t cod, const char *name
 
 void PortallBT::pair() {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
+  if (this->accessory_discovery_) {
+    ESP_LOGW(TAG, "Close the CarPlay laboratory discovery before pairing a speaker or controller");
+    return;
+  }
   if (!this->profiles_up_) {
     ESP_LOGW(TAG, "nothing to pair with yet -- no dongle has answered");
     return;
