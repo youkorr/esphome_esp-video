@@ -3096,7 +3096,7 @@ def start(links, title="", subtitle="", theme="dark",
           appearance_commit=None, weather_visible=True, background_clear=False,
           background_override=False, home_gesture="corner",
           entity_states=None, speedtest_panels=(), security_cameras=(), camera_route=None, camera_origin=None,
-          secondary_display=None, airplay_receiver=None, carplay=None):
+          secondary_display=None, airplay_receiver=None, carplay=None, carplay_control=None):
     """Serve the page for as long as the add-on runs. Returns its address.
 
     One call is one launcher: its links, its look, its weather, its
@@ -3817,6 +3817,48 @@ def start(links, title="", subtitle="", theme="dark",
                 return
             self._reply(json.dumps(result).encode(), "application/json")
 
+        def _carplay_control(self, post=False):
+            expected = f"127.0.0.1:{self.server.server_address[1]}"
+            if (self.path != receiver_settings.CARPLAY_CONTROL or
+                    self.headers.get("Host") != expected or
+                    self.headers.get("Origin") not in (None, "http://" + expected) or
+                    self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
+                self.send_error(403)
+                return
+            if (carplay_control is None or carplay is None or
+                    not receivers.snapshot()["carplay"]["enabled"]):
+                self.send_error(404)
+                return
+            payload = None
+            if post:
+                if (self.headers.get("Origin") != "http://" + expected or
+                        self.headers.get_content_type() != "application/json" or
+                        self.headers.get("Transfer-Encoding") or
+                        len(self.headers.get_all("Content-Length", [])) != 1):
+                    self.send_error(403)
+                    return
+                try:
+                    length = int(self.headers["Content-Length"])
+                    if not 0 < length <= 128:
+                        raise ValueError("invalid length")
+                    self.connection.settimeout(2)
+                    payload = json.loads(self.rfile.read(length))
+                    if not isinstance(payload, dict):
+                        raise ValueError("invalid body")
+                except (ValueError, TypeError, UnicodeError, OSError):
+                    self.send_error(400)
+                    return
+            try:
+                result = carplay_control(carplay["panel"], payload)
+            except (ValueError, TypeError, KeyError):
+                self.send_error(409, "CarPlay action unavailable")
+                return
+            except OSError:
+                self.send_error(503, "Home Assistant unavailable")
+                return
+            self._reply(json.dumps(result).encode(), "application/json",
+                        {"Cache-Control": "no-store"})
+
         def _carplay(self):
             expected=f"127.0.0.1:{self.server.server_address[1]}"
             if (self.headers.get("Host")!=expected or
@@ -3854,6 +3896,9 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(404)
 
         def do_GET(self):
+            if self.path == receiver_settings.CARPLAY_CONTROL:
+                self._carplay_control()
+                return
             if self.path.split("?")[0] in (receiver_settings.CARPLAY_PATH,receiver_settings.CARPLAY_STATE,receiver_settings.CARPLAY_DIAGNOSTICS):
                 self._carplay()
                 return
@@ -4078,6 +4123,9 @@ def start(links, title="", subtitle="", theme="dark",
                 self.send_error(404)
 
         def do_POST(self):
+            if self.path == receiver_settings.CARPLAY_CONTROL:
+                self._carplay_control(post=True)
+                return
             if self.path.startswith("/airplay-native"):
                 self._native_airplay(post=True)
                 return

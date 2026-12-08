@@ -550,6 +550,7 @@ class PanelStatus:
         self.url, self.token = url, token
         self.state = {}
         self.carplay_samples = {}
+        self.carplay_lock = threading.Lock()
         self.entities = {}      # name -> set of entity ids, or a prefix str
         self._looked = {}       # name -> when it was last looked for
         self._said = set()
@@ -753,6 +754,21 @@ class PanelStatus:
             self.state[name] = found
             if carplay_probe is not None:
                 self.carplay_samples[name] = (time.monotonic(), carplay_probe.panel_hardware(states, which))
+
+    def carplay_control(self, name, payload=None):
+        if carplay_probe is None:
+            raise ValueError("CarPlay controls unavailable")
+        with self.carplay_lock:
+            which = self.entities.get(name)
+            if not isinstance(which, set):
+                raise ValueError("ESPHome panel not verified")
+            states = json.loads(self._ask("/api/states"))
+            snapshot, actions = carplay_probe.pairing_controls(states, which, time.time())
+            if payload is not None:
+                path, body = carplay_probe.pairing_action(snapshot, actions, payload)
+                self._ask(path, body)
+                return {"submitted": True}
+            return snapshot
 
     def get(self, name):
         found = self.state.get(name)
@@ -1064,6 +1080,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
         secondary_display=bridge,
         airplay_receiver=airplay_receiver,
         carplay=carplay,
+        carplay_control=getattr(getattr(STATUS, "__self__", None), "carplay_control", None),
         security_cameras=config.get("security_cameras") or [],
         camera_route=(camera_access.url, camera_access.token),
         camera_origin=camera_origin,

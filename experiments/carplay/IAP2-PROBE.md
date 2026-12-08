@@ -124,3 +124,21 @@ button:
 ```
 
 Stop the lab and wait for cleanup before pressing. The button targets only the most recent peer observed during the current boot. It refuses to delete remembered or currently active A2DP/HID peers; it does not enumerate or erase all bonds. Wait for the removal completion log, then forget the panel on the phone and retry. After reboot, observe a peer again before using this button. Automatic CarPlay reconnection and Apple's accessory authentication are not implemented.
+
+
+## Beta.42 dashboard controls
+
+Open the CarPlay tile on the selected panel. Use the existing template entities
+from the fixture: CarPlay pairing code, Confirm CarPlay pairing code,
+Discover CarPlay fixture (or Discover CarPlay / CarPlay discover),
+Stop iAP2 fixture (or Stop CarPlay iAP2 test / Stop CarPlay), and
+Forget last CarPlay peer (or Forget CarPlay device). If your discovery button
+has a different name, rename it to Discover CarPlay and keep
+`id(carplay_lab).discover();`. Do not substitute the outbound probe.
+Exact entity suffixes inside the verified ESPHome config entry only are used.
+Restart the add-on after adding entities if needed. The comparison appears
+automatically while the CarPlay page is open; type the iPhone's six digits,
+including leading zeros, then explicitly confirm on both sides. Refuse stops
+the lab. Forget requires cleanup and remains subject to firmware protection.
+A service acknowledgement is not proof of successful pairing. No global
+navigation or Apple session is implemented.

@@ -1,3 +1,7 @@
+## 4.72.25-beta.42 — CarPlay pairing controls (experimental)
+
+- Selected-panel CarPlay page exposes explicit discovery, matching-code approval, stop/reject and targeted forget through existing Home Assistant ESPHome entities. Fresh verified config-entry observations, same-origin JSON controls, exact six-digit input and firmware-side timeout remain mandatory. No automatic approval, Apple authentication or full receiver. Existing audio and HID protections remain in firmware.
+
 ## 4.72.25-beta.41 — CarPlay Bluetooth authentication stages
 
 - Track initial successful GAP authentication separately from explicit SSP numeric approval. Bind later comparison to the same peer, handle repeated success callbacks, accept an existing bond only through the authenticated/encrypted RFCOMM listener, and never approve an unseen code. Add security capability and key-type metadata logs (no key bytes). Optional targeted forget of the last observed CarPlay peer during this boot, only after test cleanup, with remembered/active A2DP and HID protection. No automatic reconnect or MFi session yet.

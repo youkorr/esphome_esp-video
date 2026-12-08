@@ -129,3 +129,83 @@ class Probe:
                 self.result=self.inspect_fn()
                 self.expires=self.clock()+30
             return dict(self.result)
+
+
+# Resolve controls only inside the verified ESPHome config entry.
+_CONTROL_NAMES = {
+    "code": ("sensor", ("carplay_pairing_code",)),
+    "confirm": ("text", ("confirm_carplay_pairing_code",)),
+    "discover": ("button", ("discover_carplay_fixture", "discover_carplay", "carplay_discover")),
+    "stop": ("button", ("stop_carplay_iap2_test", "stop_iap2_fixture", "stop_carplay")),
+    "forget": ("button", ("forget_last_carplay_peer", "forget_carplay_device")),
+}
+
+def pairing_controls(states, entity_ids, now):
+    from datetime import datetime
+    if not isinstance(entity_ids, set):
+        return {"available": False, "stage": "unknown", "code": "", "actions": []}, {}
+    mine = [s for s in states if s.get("entity_id") in entity_ids]
+    hardware = panel_hardware(mine, entity_ids)
+    stage = hardware.get("iap2", "unknown")
+    selected = {}
+    for key, (domain, suffixes) in _CONTROL_NAMES.items():
+        matches = []
+        for state in mine:
+            entity = state.get("entity_id", "")
+            d, _, name = entity.partition(".")
+            if d == domain and any(name == suffix or name.endswith("_" + suffix)
+                                    for suffix in suffixes):
+                matches.append(state)
+        if len(matches) == 1 and matches[0].get("state") not in ("unavailable", None):
+            selected[key] = matches[0]
+
+    def fresh(state):
+        try:
+            stamp = datetime.fromisoformat(state["last_changed"].replace("Z", "+00:00")).timestamp()
+            return 0 <= now - stamp < 25
+        except (KeyError, ValueError, TypeError, AttributeError, OSError):
+            return False
+
+    markers = [state for state in mine if state.get("state") == "portall-iap2:confirm_pairing"
+               and state["entity_id"].startswith("sensor.")]
+    code = selected.get("code", {}).get("state", "")
+    ready = hardware.get("wifi") == "online" and stage != "unknown"
+    if (not ready or stage != "confirm_pairing" or len(markers) != 1
+            or not fresh(markers[0]) or "code" not in selected
+            or not fresh(selected["code"]) or not isinstance(code, str)
+            or not re.fullmatch(r"[0-9]{6}", code) or "confirm" not in selected):
+        code = ""
+    idle = stage in ("idle", "cancelled", "timeout", "failed", "sdp_failed",
+                     "pairing_failed", "detect_ok", "bad_reply", "not_found",
+                     "ambiguous", "bad_peer", "waiting_hci")
+    actions = []
+    if ready:
+        if idle and hardware.get("hci") == "ready" and "discover" in selected:
+            actions.append("discover")
+        if not idle and "stop" in selected:
+            actions.append("stop")
+        if idle and "forget" in selected:
+            actions.append("forget")
+        if code:
+            actions.append("confirm")
+    return {"available": ready, "stage": stage, "code": code, "actions": actions}, {
+        key: selected[key]["entity_id"] for key in actions
+    }
+
+
+def pairing_action(snapshot, entities, payload):
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid CarPlay action")
+    action = payload.get("action")
+    if not isinstance(action, str) or action not in entities or action not in snapshot["actions"]:
+        raise ValueError("CarPlay action unavailable")
+    entity = entities[action]
+    if action == "confirm":
+        code = payload.get("code")
+        if (set(payload) != {"action", "code"} or not isinstance(code, str)
+                or not re.fullmatch(r"[0-9]{6}", code) or code != snapshot["code"]):
+            raise ValueError("CarPlay code mismatch or expired")
+        return "/api/services/text/set_value", {"entity_id": entity, "value": code}
+    if set(payload) != {"action"}:
+        raise ValueError("Invalid CarPlay action")
+    return "/api/services/button/press", {"entity_id": entity}
