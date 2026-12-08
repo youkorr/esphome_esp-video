@@ -114,6 +114,7 @@ void PortallCarPlay::on_sdp(esp_sdp_cb_event_t event, esp_sdp_cb_param_t *p) {
     e.kind = RECORD_ADDED;
     e.ok = p->create_record.status == ESP_SDP_SUCCESS;
     e.detail = p->create_record.record_handle;
+    e.records = static_cast<int>(p->create_record.status);
   } else if (event == ESP_SDP_REMOVE_RECORD_COMP_EVT) {
     e.kind = RECORD_REMOVED;
     e.ok = p->remove_record.status == ESP_SDP_SUCCESS;
@@ -150,7 +151,8 @@ void PortallCarPlay::on_spp(esp_spp_cb_event_t event, esp_spp_cb_param_t *p) {
       e.kind = CONNECT_ERROR; break;
     case ESP_SPP_START_EVT:
       e.kind = SERVER_READY; e.ok = p->start.status == ESP_SPP_SUCCESS;
-      e.channel = p->start.scn; break;
+      e.channel = p->start.scn;
+      e.detail = static_cast<int>(p->start.status); break;
     case ESP_SPP_SRV_OPEN_EVT:
       e.kind = INCOMING; e.ok = p->srv_open.status == ESP_SPP_SUCCESS;
       e.handle = p->srv_open.handle; break;
@@ -292,7 +294,11 @@ void PortallCarPlay::begin_server() {
   cfg.name = "Portall iAP2 lab";
   report("portall-iap2:registering");
   arm(SERVER_START, 10000);
-  if (esp_spp_start_srv_with_cfg(&cfg) != ESP_OK) finish("portall-iap2:failed");
+  const esp_err_t err = esp_spp_start_srv_with_cfg(&cfg);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "RFCOMM start request rejected: %s (%d)", esp_err_to_name(err), static_cast<int>(err));
+    finish("portall-iap2:failed");
+  }
 }
 void PortallCarPlay::add_record(bool carplay) {
   record_ = {};
@@ -302,22 +308,36 @@ void PortallCarPlay::add_record(bool carplay) {
   static char iap_name[] = "Wireless iAP";
   static char cp_name[] = "CarPlay";
   record_.hdr.service_name = carplay ? cp_name : iap_name;
-  record_.hdr.service_name_length = strlen(record_.hdr.service_name);
+  // The IDF API validates strlen(name) + 1, not strlen(name).
+  record_.hdr.service_name_length = carplay ? sdp_name_length(cp_name) : sdp_name_length(iap_name);
+  ESP_LOGI(TAG, "SDP registering %s (name length including NUL: %u)", record_.hdr.service_name,
+           static_cast<unsigned>(record_.hdr.service_name_length));
   record_.hdr.rfcomm_channel_number = server_channel_;
   record_.hdr.l2cap_psm = -1;
   record_.hdr.profile_version = -1;
   arm(carplay ? ADD_CARPLAY : ADD_IAP, 10000);
-  if (esp_sdp_create_record(&record_) != ESP_OK) finish("portall-iap2:failed");
+  const esp_err_t err = esp_sdp_create_record(&record_);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "SDP create request rejected for %s: %s (%d)", record_.hdr.service_name,
+             esp_err_to_name(err), static_cast<int>(err));
+    finish("portall-iap2:failed");
+  }
 }
 void PortallCarPlay::start_window() {
   esp_bt_eir_data_t eir{};
   eir.fec_required = true;
   eir.include_name = true;
   eir.include_uuid = true;
-  if (esp_bt_gap_config_eir_data(&eir) != ESP_OK) { finish("portall-iap2:failed"); return; }
+  const esp_err_t eir_err = esp_bt_gap_config_eir_data(&eir);
+  if (eir_err != ESP_OK) {
+    ESP_LOGE(TAG, "EIR configuration rejected: %s (%d)", esp_err_to_name(eir_err), static_cast<int>(eir_err));
+    finish("portall-iap2:failed"); return;
+  }
   // Public APIs enqueue these operations; their acceptance does not prove
   // an over-the-air EIR or iOS discovery. The real phone test must prove it.
-  if (esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE) != ESP_OK) {
+  const esp_err_t gap_err = esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
+  if (gap_err != ESP_OK) {
+    ESP_LOGE(TAG, "GAP discoverability rejected: %s (%d)", esp_err_to_name(gap_err), static_cast<int>(gap_err));
     finish("portall-iap2:failed");
     return;
   }
@@ -379,6 +399,7 @@ void PortallCarPlay::handle_discovery(const Event &e) {
         if (e.ok && e.channel) esp_spp_stop_srv_scn(e.channel);
         return;
       }
+      ESP_LOGI(TAG, "RFCOMM start callback: status=%d channel=%u", e.detail, static_cast<unsigned>(e.channel));
       if (!e.ok || e.channel == 0) { finish("portall-iap2:failed"); return; }
       server_channel_ = e.channel;
       if (cancelled_) cleanup(); else add_record(false);
@@ -388,6 +409,8 @@ void PortallCarPlay::handle_discovery(const Event &e) {
         if (e.ok && e.detail >= 0) esp_sdp_remove_record(e.detail);
         return;
       }
+      ESP_LOGI(TAG, "SDP %s callback: status=%d handle=%d",
+               phase_ == ADD_IAP ? "Wireless iAP" : "CarPlay", e.records, e.detail);
       if (!e.ok || e.detail < 0) { finish("portall-iap2:failed"); return; }
       if (phase_ == ADD_IAP) {
         iap_record_ = e.detail;

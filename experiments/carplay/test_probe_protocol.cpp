@@ -3,6 +3,8 @@
 #include <cassert>
 using namespace esphome::portall_carplay;
 int main() {
+  static_assert(sdp_name_length("Wireless iAP") == 13);
+  static_assert(sdp_name_length("CarPlay") == 8);
   assert(sizeof(ACCESSORY_UUID)==16 && ACCESSORY_UUID[0]==0xff && PHONE_UUID[0]==0xfe);
   assert(sizeof(CARPLAY_UUID)==16 && CARPLAY_UUID[0]==0xd3 && CARPLAY_UUID[15]==0xec);
   uint8_t peer[6]{};

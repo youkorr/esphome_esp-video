@@ -19,6 +19,9 @@ constexpr uint8_t CARPLAY_UUID[] = {0xd3,0x1f,0xbf,0x50,0x5d,0x57,0x27,0x97,
                                     0xa2,0x40,0x41,0xcd,0x48,0x43,0x88,0xec};
 constexpr uint8_t DETECT[] = {0xff,0x55,0x02,0x00,0xee,0x10};
 
+// ESP-IDF esp_sdp_record_integrity_check requires the NUL-inclusive length.
+template<size_t N> constexpr size_t sdp_name_length(const char (&)[N]) { return N; }
+
 inline int hex_digit(char c) {
   if (c >= '0' && c <= '9') return c - '0';
   if (c >= 'a' && c <= 'f') return c - 'a' + 10;

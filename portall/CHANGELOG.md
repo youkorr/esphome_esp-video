@@ -1,3 +1,7 @@
+## 4.72.25-beta.38 — SDP registration fix
+
+- Fix the NUL-inclusive service name length required by ESP-IDF's SDP record integrity check. Add regression assertions for both names and log RFCOMM/SDP request errors, callbacks and GAP/EIR request errors. No YAML changes, no change to authentication or security policy.
+
 ## 4.72.25-beta.37 — experimental incoming Bluetooth discovery
 
 - Opt-in 60-second discoverability window, encrypted RFCOMM listener, two experimental Wireless iAP and CarPlay SDP records with UUID inclusion in EIR, and bounded teardown. No address entry is needed for the inbound test. Existing A2DP/HID profiles stay initialized; ordinary Pair is refused during the window. No MFi authentication or Wi-Fi handover is implemented. Radio compatibility and iOS filtering require hardware verification.
