@@ -4,19 +4,14 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include "../portall_bt/carplay_uuid_wire.h"
 
 namespace esphome::portall_carplay {
 // The publicly observed iAP2 detect packet; no authentication messages.
-// Bluetooth UUID 00000000-deca-fade-deca-deafdecacafe (phone-side service),
-// in the little-endian 128-bit representation of the Bluedroid API.
-constexpr uint8_t PHONE_UUID[] = {0xfe,0xca,0xca,0xde,0xaf,0xde,0xca,0xde,
-                                  0xde,0xfa,0xca,0xde,0,0,0,0};
-// Accessory-side Wireless iAP and CarPlay service identifiers, represented
-// little-endian for esp_bt_uuid_t (observed public interoperability values).
-constexpr uint8_t ACCESSORY_UUID[] = {0xff,0xca,0xca,0xde,0xaf,0xde,0xca,0xde,
-                                       0xde,0xfa,0xca,0xde,0,0,0,0};
-constexpr uint8_t CARPLAY_UUID[] = {0xd3,0x1f,0xbf,0x50,0x5d,0x57,0x27,0x97,
-                                    0xa2,0x40,0x41,0xcd,0x48,0x43,0x88,0xec};
+// SDP uses canonical byte order; EIR is normalized at the USB HCI boundary.
+using portall_bt::carplay_wire::PHONE_UUID;
+using portall_bt::carplay_wire::ACCESSORY_UUID;
+using portall_bt::carplay_wire::CARPLAY_UUID;
 constexpr uint8_t DETECT[] = {0xff,0x55,0x02,0x00,0xee,0x10};
 
 // ESP-IDF esp_sdp_record_integrity_check requires the NUL-inclusive length.

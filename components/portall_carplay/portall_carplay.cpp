@@ -358,7 +358,7 @@ void PortallCarPlay::start_window() {
   }
   visible_ = true;
   report("portall-iap2:discoverable");
-  arm(LISTEN, 60000);
+  arm(LISTEN, 180000);
 }
 void PortallCarPlay::close_window() {
   if (!visible_) return;

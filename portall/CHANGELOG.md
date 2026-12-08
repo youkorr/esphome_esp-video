@@ -1,3 +1,7 @@
+## 4.72.25-beta.40 — SDP/EIR UUID wire order
+
+- Use canonical UUID byte order for SDP records and outbound searches. With the optional CarPlay component enabled, normalize only the two known accessory UUIDs in HCI Write Extended Inquiry Response's 128-bit UUID AD fields. Store normalized settings for dongle recovery. Add bounded SDP/L2CAP metadata tracing and host regression tests; preserve other UUIDs and the SSP confirmation policy. Discovery window is 180 seconds. This is a targeted workaround for the ESP-IDF 6.1.1 byte-order mismatch; hardware verification remains required.
+
 ## 4.72.25-beta.39 — experimental SSP numeric comparison
 
 - Dedicated DisplayYesNo pairing during the explicit incoming CarPlay experiment. Compare the phone's six digits with the HA sensor and submit the same digits via the optional template text action; no automatic confirmation in this window. One peer, 25-second comparison, restore ordinary IO capability on cleanup. Pause new ordinary profile reconnect attempts, without intentionally dropping existing links. Add GAP, RFCOMM and HCI 041c diagnostics; leave HCI watchdog behavior unchanged. No MFi authentication or Wi-Fi handover.

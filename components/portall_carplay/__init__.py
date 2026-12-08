@@ -32,5 +32,6 @@ async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     cg.add(var.set_parent(await cg.get_variable(config[CONF_PORTALL_BT_ID])))
+    cg.add_define("USE_PORTALL_CARPLAY_WIRE")
     esp32.add_idf_sdkconfig_option("CONFIG_BT_SPP_ENABLED", True)
     esp32.add_idf_sdkconfig_option("CONFIG_BT_SDP_COMMON_ENABLED", True)
