@@ -4,6 +4,7 @@
 #include "esphome/core/hal.h"
 #include "../portall_bt/portall_bt.h"
 #include "probe_protocol.h"
+#include "link_probe.h"
 #include <atomic>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -26,9 +27,9 @@ class PortallCarPlay : public Component {
   void forget_peer();
   const char *state() const { return status_; }
  private:
-  enum Phase { IDLE, SDP_INIT, SPP_INIT, SEARCH, CONNECT, DETECT_REPLY, CLOSING, BLOCKED,
+  enum Phase { IDLE, SDP_INIT, SPP_INIT, SEARCH, CONNECT, DETECT_REPLY, LINK_SYNC, LINK_CONTROL, CONTROL_DONE, LINK_STOP, CLOSING, BLOCKED,
                SERVER_START, ADD_IAP, ADD_CARPLAY, LISTEN, REMOVE_CARPLAY, REMOVE_IAP, SERVER_STOP };
-  enum Kind { SDP_READY, SPP_READY, SEARCH_RESULT, OPEN_RESULT, CLOSE_RESULT, DATA, WRITE_ERROR, CONNECT_ERROR,
+  enum Kind { SDP_READY, SPP_READY, SEARCH_RESULT, OPEN_RESULT, CLOSE_RESULT, DATA, WRITE_DONE, CONNECT_ERROR,
               SERVER_READY, RECORD_ADDED, RECORD_REMOVED, INCOMING, SERVER_STOPPED };
   struct Event {
     Kind kind{};
@@ -39,7 +40,7 @@ class PortallCarPlay : public Component {
     uint32_t handle{};
     uint8_t peer[6]{};
     uint8_t length{};
-    uint8_t data[6]{};
+    uint8_t data[128]{};
   };
   static PortallCarPlay *instance_;
   static void on_sdp(esp_sdp_cb_event_t event, esp_sdp_cb_param_t *param);
@@ -53,6 +54,11 @@ class PortallCarPlay : public Component {
   void add_record(bool carplay);
   void start_window();
   void open_link(uint32_t handle);
+  void receive_data(const Event &event);
+  bool send_bytes(const uint8_t *data, size_t size);
+  bool send_frame(const SmallFrame &frame) { return send_bytes(frame.data, frame.size); }
+  bool link_active() const;
+  void begin_link_sync();
   void cleanup();
   void emergency_cleanup();
   bool discovery_pending() const;
@@ -77,8 +83,14 @@ class PortallCarPlay : public Component {
   uint8_t server_channel_{0};
   esp_bluetooth_sdp_record_t record_{};
   uint8_t peer_[6]{};
-  uint8_t detect_[sizeof(DETECT)]{};
   DetectReply reply_{};
+  LinkReader reader_{};
+  SmallFrame queued_tx_{};
+  uint8_t tx_[32]{};
+  bool tx_busy_{false};
+  uint8_t local_seq_{0}, peer_seq_{0}, control_session_{0}, syn_attempts_{0};
+  uint32_t next_syn_{0};
+  const char *control_result_{"portall-iap2:control_seen"};
   const char *status_{"portall-iap2:idle"};
 };
 }  // namespace esphome::portall_carplay

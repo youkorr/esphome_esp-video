@@ -157,12 +157,15 @@ def main():
                     assert rect and rect["x"] >= 0 and rect["y"] >= 0
                     assert rect["x"]+rect["width"] <= width+1 and rect["y"]+rect["height"] <= height+1
                 assert not calls
-            page.locator("#pair-accept").tap()
-            page.wait_for_function("document.querySelector('#control-note').textContent.includes('Commande envoyée')")
+            with page.expect_response(lambda r: r.url.endswith("/carplay/control") and r.request.method=="POST") as response:
+                page.locator("#pair-accept").tap()
+            assert response.value.status == 200
             assert calls == [{"action":"confirm","code":"012345"}]
+            page.locator("#control-note").filter(has_text="Commande envoyée").wait_for()
             page.locator("#pairing").wait_for(state="visible")
-            page.locator("#pair-reject").tap()
-            page.wait_for_function("document.querySelector('#control-note').textContent.includes('Commande envoyée')")
+            with page.expect_response(lambda r: r.url.endswith("/carplay/control") and r.request.method=="POST") as response:
+                page.locator("#pair-reject").tap()
+            assert response.value.status == 200
             assert calls[-1] == {"action":"stop"}
             browser.close()
         print("Receiver settings: touch, persistence, isolation and disabled stream OK")

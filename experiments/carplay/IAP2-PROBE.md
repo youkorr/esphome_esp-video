@@ -154,3 +154,26 @@ code is still sent to the existing HA text action and rechecked against the
 live state and the firmware's 25-second deadline. Diagnostics are collapsed
 by default. Bluetooth pairing and detection do not establish an Apple CarPlay
 session; no MFi or Wi-Fi handover is implemented.
+
+
+## Beta.44 link synchronization
+
+The physical beta.41 test established encrypted RFCOMM and a successful iAP2
+detection response. Incoming experiments now attempt v1 SYN/SYN-ACK/ACK,
+then observe one validated control frame. Limits: 512-byte frame, one
+outstanding packet, three SYN transmissions, six-second synchronization and
+ten-second first control timeout. Only standard SYN-ACK and one complete
+control message are supported; no full reliable transport or fragmented
+control-message reassembly yet. The outgoing test remains detect-only.
+If the phone requests an accessory authentication certificate (0xAA00),
+the UI reports auth_required. No certificate, signature or identity is
+fabricated. The bounded test ends after link ACK; Apple authentication and
+Wi-Fi handover remain separate work requiring a supported MFi provider.
+The close callback is awaited before SDP/server teardown. Hardware testing
+is required, particularly for negotiated receive sizes and phone behavior.
+
+Public interoperability references (independently implemented framing):
+- https://developer.apple.com/videos/play/wwdc2017/717/
+- https://gist.github.com/JJTech0130/78527c600f7b4d0a7aeb294eab06d8ba
+- https://wiomoc.de/misc/posts/mfi_iap.html
+- https://mfi.apple.com/faqs/

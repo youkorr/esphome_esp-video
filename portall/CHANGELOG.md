@@ -1,3 +1,7 @@
+## 4.72.25-beta.44 — bounded iAP2 link synchronization
+
+- Incoming RFCOMM lab now attempts v1 SYN/SYN-ACK/ACK after successful detection, validates checksums and lengths with a bounded 512-byte receiver, and observes the first control message without recording its payload. Reports certificate request separately, without implementing or bypassing MFi. Wait for RFCOMM close callback before tearing down service records; preserve outbound detect-only path. Fix beta.43 browser regression test without weakening CSP. Hardware synchronization still requires validation.
+
 ## 4.72.25-beta.43 — compact CarPlay pairing comparison
 
 - Compact touch layout with collapsible diagnostics and full-viewport comparison dialog. Explicit Codes match/Reject buttons replace manual typing. The displayed code is submitted only on a user press and revalidated against live HA state and the firmware deadline. Distinguish Bluetooth pairing and transport detection from unavailable CarPlay receiver. No firmware or Apple session changes.

@@ -177,11 +177,22 @@ void PortallCarPlay::on_spp(esp_spp_cb_event_t event, esp_spp_cb_param_t *p) {
     case ESP_SPP_DATA_IND_EVT:
       if (!p->data_ind.data || p->data_ind.len == 0) return;
       e.kind = DATA; e.handle = p->data_ind.handle;
-      e.length = p->data_ind.len < sizeof(e.data) ? p->data_ind.len : sizeof(e.data);
-      memcpy(e.data, p->data_ind.data, e.length); break;
+      // Preserve fragments and coalesced packets; never silently truncate.
+      if (p->data_ind.len > LINK_LIMIT + sizeof(DETECT)) {
+        self->overflow_.store(true);
+        return;
+      }
+      for (size_t offset = 0; offset < p->data_ind.len; ) {
+        const size_t remaining = p->data_ind.len - offset;
+        e.length = static_cast<uint8_t>(remaining < sizeof(e.data) ? remaining : sizeof(e.data));
+        memcpy(e.data, p->data_ind.data + offset, e.length);
+        self->enqueue(e);
+        offset += e.length;
+      }
+      return;
     case ESP_SPP_WRITE_EVT:
-      if (p->write.status == ESP_SPP_SUCCESS) return;
-      e.kind = WRITE_ERROR; e.handle = p->write.handle; break;
+      e.kind = WRITE_DONE; e.handle = p->write.handle;
+      e.ok = p->write.status == ESP_SPP_SUCCESS; break;
     default: return;
   }
   self->enqueue(e);
@@ -225,20 +236,27 @@ void PortallCarPlay::handle(const Event &e) {
       open_link(e.handle);
       break;
     case DATA:
-      if (phase_ == DETECT_REPLY && link_ == e.handle) {
-        auto result = reply_.feed(e.data, e.length);
-        if (result == DetectReply::MATCH) finish("portall-iap2:detect_ok");
-        else if (result == DetectReply::BAD) finish("portall-iap2:bad_reply");
-      }
+      if (link_active() && link_ == e.handle) receive_data(e);
       break;
-    case WRITE_ERROR:
-      if (phase_ == DETECT_REPLY && link_ == e.handle) finish("portall-iap2:failed");
+    case WRITE_DONE:
+      if (link_active() && link_ == e.handle && tx_busy_) {
+        tx_busy_ = false;
+        if (!e.ok) { finish("portall-iap2:failed"); break; }
+        if (queued_tx_.size) {
+          const auto next = queued_tx_;
+          queued_tx_.size = 0;
+          if (!send_frame(next)) finish("portall-iap2:failed");
+        }
+      }
       break;
     case CLOSE_RESULT:
       if (link_ && link_ == e.handle) {
         link_ = 0;
-        if (phase_ == CLOSING && e.ok) phase_ = IDLE;
-        else if (phase_ == DETECT_REPLY) finish("portall-iap2:failed");
+        if (phase_ == LINK_STOP) {
+          if (e.ok) cleanup(); else emergency_cleanup();
+        } else if (phase_ == CLOSING && e.ok) phase_ = IDLE;
+        else if (phase_ == CONTROL_DONE) finish(control_result_);
+        else if (link_active()) finish("portall-iap2:link_closed");
         else if (!discovery_cleaning() && phase_ != BLOCKED) phase_ = BLOCKED;
       }
       break;
@@ -276,12 +294,21 @@ void PortallCarPlay::loop() {
     finish("portall-iap2:cancelled", phase_ != DETECT_REPLY);
   Event e{};
   for (unsigned i = 0; i < 16 && xQueueReceive(queue_, &e, 0) == pdTRUE; ++i) handle(e);
+  if (phase_ == LINK_SYNC && syn_attempts_ < 3 && !tx_busy_ && !queued_tx_.size &&
+      static_cast<int32_t>(millis() - next_syn_) >= 0) {
+    ++syn_attempts_;
+    next_syn_ = millis() + 1000;
+    if (!send_frame(link_syn(local_seq_))) { finish("portall-iap2:failed"); return; }
+  }
   if (phase_ == IDLE || phase_ == BLOCKED || static_cast<int32_t>(millis() - deadline_) < 0) return;
   if (incoming_ && (discovery_pending() || discovery_cleaning())) emergency_cleanup();
   else if (phase_ == CLOSING) {
     phase_ = BLOCKED;
     report("portall-iap2:blocked");
-  } else finish("portall-iap2:timeout", phase_ != DETECT_REPLY);
+  } else if (phase_ == LINK_SYNC) finish("portall-iap2:link_timeout");
+  else if (phase_ == LINK_CONTROL) finish("portall-iap2:control_timeout");
+  else if (phase_ == CONTROL_DONE) finish(control_result_);
+  else finish("portall-iap2:timeout", phase_ != DETECT_REPLY);
 }
 
 // Incoming experiment: only after explicit user action, with a single
@@ -306,7 +333,7 @@ bool PortallCarPlay::discovery_pending() const {
                        phase_ == ADD_IAP || phase_ == ADD_CARPLAY);
 }
 bool PortallCarPlay::discovery_cleaning() const {
-  return phase_ == REMOVE_CARPLAY || phase_ == REMOVE_IAP || phase_ == SERVER_STOP;
+  return phase_ == LINK_STOP || phase_ == REMOVE_CARPLAY || phase_ == REMOVE_IAP || phase_ == SERVER_STOP;
 }
 void PortallCarPlay::begin_server() {
   esp_spp_start_srv_cfg_t cfg{};
@@ -375,19 +402,106 @@ void PortallCarPlay::close_window() {
     ESP_LOGW(TAG, "Could not queue hide request; restart panel if still discoverable");
   visible_ = false;
 }
+bool PortallCarPlay::link_active() const {
+  return phase_ == DETECT_REPLY || phase_ == LINK_SYNC ||
+         phase_ == LINK_CONTROL || phase_ == CONTROL_DONE;
+}
+bool PortallCarPlay::send_bytes(const uint8_t *data, size_t size) {
+  if (!link_ || !size || size > sizeof(tx_)) return false;
+  if (tx_busy_) {
+    if (queued_tx_.size) return false;
+    memcpy(queued_tx_.data, data, size);
+    queued_tx_.size = size;
+    return true;
+  }
+  memcpy(tx_, data, size);
+  tx_busy_ = true;
+  if (esp_spp_write(link_, static_cast<int>(size), tx_) == ESP_OK) return true;
+  tx_busy_ = false;
+  return false;
+}
+void PortallCarPlay::begin_link_sync() {
+  report("portall-iap2:detect_ok");
+  // The earlier outbound probe remains detect-only.
+  if (!incoming_) { finish("portall-iap2:detect_ok"); return; }
+  reader_ = LinkReader{};
+  local_seq_ = static_cast<uint8_t>(millis());
+  syn_attempts_ = 1;
+  next_syn_ = millis() + 1000;
+  report("portall-iap2:link_sync");
+  arm(LINK_SYNC, 6000);
+  if (!send_frame(link_syn(local_seq_))) finish("portall-iap2:failed");
+}
+void PortallCarPlay::receive_data(const Event &e) {
+  for (size_t i = 0; i < e.length && link_active(); ++i) {
+    if (phase_ == DETECT_REPLY) {
+      auto result = reply_.feed(e.data+i, 1);
+      if (result == DetectReply::MATCH) begin_link_sync();
+      else if (result == DetectReply::BAD) finish("portall-iap2:bad_reply");
+      continue;
+    }
+    if (phase_ == CONTROL_DONE) return;
+    const auto result = reader_.feed(e.data[i]);
+    if (result == LinkReader::BAD) { finish("portall-iap2:link_bad_frame"); return; }
+    if (result != LinkReader::PACKET) continue;
+    if (reader_.flags() & LINK_RST) { finish("portall-iap2:link_reset"); return; }
+    if (phase_ == LINK_SYNC) {
+      if (!reader_.sync_reply(local_seq_, control_session_)) {
+        finish("portall-iap2:link_unsupported"); return;
+      }
+      peer_seq_ = reader_.seq();
+      if (!send_frame(link_frame(LINK_ACK,local_seq_,peer_seq_,0))) {
+        finish("portall-iap2:failed"); return;
+      }
+      report("portall-iap2:link_ready");
+      arm(LINK_CONTROL, 10000);
+    } else if (phase_ == LINK_CONTROL) {
+      if (reader_.flags() == (LINK_SYN|LINK_ACK)) {
+        uint8_t sid = 0;
+        if (!reader_.sync_reply(local_seq_,sid) || sid != control_session_ ||
+            reader_.seq() != peer_seq_ ||
+            !send_frame(link_frame(LINK_ACK,local_seq_,peer_seq_,0))) {
+          finish("portall-iap2:link_unsupported"); return;
+        }
+        continue;
+      }
+      // A bare ACK is not a control message.
+      if (reader_.flags() == LINK_ACK && !reader_.payload_size() &&
+          reader_.session() == 0 && reader_.ack() == local_seq_) continue;
+      uint16_t message = 0;
+      if (!reader_.first_control(local_seq_,peer_seq_,control_session_,message)) {
+        finish("portall-iap2:link_unsupported"); return;
+      }
+      ESP_LOGI(TAG, "iAP2 first control message: id=0x%04x (metadata only)", static_cast<unsigned>(message));
+      control_result_ = message == 0xaa00 ? "portall-iap2:auth_required" : "portall-iap2:control_seen";
+      peer_seq_ = reader_.seq();
+      if (!send_frame(link_frame(LINK_ACK,local_seq_,peer_seq_,0))) {
+        finish("portall-iap2:failed"); return;
+      }
+      // Acknowledge the link frame only, never fabricate a certificate or
+      // authentication response. End this bounded experiment after the ACK.
+      arm(CONTROL_DONE, 1500);
+    }
+  }
+}
 void PortallCarPlay::open_link(uint32_t handle) {
   link_ = handle;
+  reply_ = DetectReply{};
+  tx_busy_ = false;
+  queued_tx_ = SmallFrame{};
   if (incoming_) close_window();
   report("portall-iap2:rfcomm_open");
   arm(DETECT_REPLY, 5000);
-  memcpy(detect_, DETECT, sizeof(DETECT));
-  if (esp_spp_write(link_, sizeof(detect_), detect_) != ESP_OK) finish("portall-iap2:failed");
+  if (!send_bytes(DETECT, sizeof(DETECT))) finish("portall-iap2:failed");
 }
 void PortallCarPlay::cleanup() {
   close_window();
   if (link_) {
-    esp_spp_disconnect(link_);
-    link_ = 0;
+    // Wait for the close callback before removing the server and SDP slots.
+    // Previously the teardown raced the open RFCOMM slot.
+    arm(LINK_STOP, 5000);
+    if (esp_spp_disconnect(link_) != ESP_OK) emergency_cleanup();
+    return;
   }
   if (carplay_record_ >= 0) {
     arm(REMOVE_CARPLAY, 5000);

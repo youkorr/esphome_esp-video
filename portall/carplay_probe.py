@@ -73,7 +73,7 @@ def inspect(sysroot=Path("/sys"),devroot=Path("/dev"),runroot=Path("/run"),ap_pr
 
 
 HCI_STATES = frozenset(("ready", "not_ready", "disabled", "unsupported"))
-IAP2_STATES = frozenset(("idle", "waiting_hci", "bad_peer", "initializing", "searching", "not_found", "ambiguous", "connecting", "rfcomm_open", "detect_ok", "bad_reply", "failed", "timeout", "blocked", "cancelled", "registering", "discoverable", "sdp_failed", "confirm_pairing", "pairing_confirmed", "paired", "pairing_failed", "bt_authenticated"))
+IAP2_STATES = frozenset(("idle", "waiting_hci", "bad_peer", "initializing", "searching", "not_found", "ambiguous", "connecting", "rfcomm_open", "detect_ok", "bad_reply", "failed", "timeout", "blocked", "cancelled", "registering", "discoverable", "sdp_failed", "confirm_pairing", "pairing_confirmed", "paired", "pairing_failed", "bt_authenticated", "link_sync", "link_ready", "auth_required", "control_seen", "link_timeout", "control_timeout", "link_bad_frame", "link_reset", "link_unsupported", "link_closed"))
 
 
 def panel_hardware(states, entity_ids):
@@ -177,7 +177,8 @@ def pairing_controls(states, entity_ids, now):
         code = ""
     idle = stage in ("idle", "cancelled", "timeout", "failed", "sdp_failed",
                      "pairing_failed", "detect_ok", "bad_reply", "not_found",
-                     "ambiguous", "bad_peer", "waiting_hci")
+                     "ambiguous", "bad_peer", "waiting_hci", "auth_required", "control_seen",
+                     "link_timeout", "control_timeout", "link_bad_frame", "link_reset", "link_unsupported", "link_closed")
     actions = []
     if ready:
         if idle and hardware.get("hci") == "ready" and "discover" in selected:

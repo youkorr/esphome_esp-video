@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../../components/portall_carplay/probe_protocol.h"
+#include "../../components/portall_carplay/link_probe.h"
 #include <cassert>
 #include "../../components/portall_bt/accessory_pairing.h"
 using namespace esphome::portall_carplay;
@@ -76,4 +77,30 @@ int main() {
   uint8_t bad[]={0xff,0x55,0x03};
   assert(wrong.feed(bad,sizeof(bad))==DetectReply::BAD);
   assert(wrong.feed(DETECT,sizeof(DETECT))==DetectReply::BAD);
+  auto syn = link_syn(99);
+  assert(syn.size == 23 && syn.data[4] == LINK_SYN && checksum(syn.data,9)==0);
+  assert(checksum(syn.data+9,syn.size-9)==0);
+  auto synack = link_frame(LINK_SYN|LINK_ACK,255,99,0,syn.data+9,syn.size-10);
+  LinkReader r;
+  for (auto v: DETECT) assert(r.feed(v)==LinkReader::WAIT);
+  for (size_t i=0;i<synack.size;++i)
+    assert(r.feed(synack.data[i]) == (i+1==synack.size ? LinkReader::PACKET : LinkReader::WAIT));
+  uint8_t sid=0;
+  assert(r.sync_reply(99,sid) && sid==CONTROL_SESSION && r.seq()==255);
+  assert(!r.sync_reply(98,sid));
+  uint8_t control[]={0x40,0x40,0,6,0xaa,0};
+  auto request=link_frame(LINK_ACK,0,99,sid,control,sizeof(control));
+  for (size_t i=0;i<request.size;++i)
+    assert(r.feed(request.data[i]) == (i+1==request.size ? LinkReader::PACKET : LinkReader::WAIT));
+  uint16_t message=0;
+  assert(r.first_control(99,255,sid,message) && message==0xaa00);
+  assert(!r.first_control(99,254,sid,message));
+  assert(!r.first_control(99,255,1,message));
+  LinkReader oversized;
+  for (uint8_t v : {0xff,0x5a,0x02}) assert(oversized.feed(v)==LinkReader::WAIT);
+  assert(oversized.feed(0x01)==LinkReader::BAD);
+  LinkReader corrupt;
+  request.data[request.size-1]^=1;
+  for (size_t i=0;i+1<request.size;++i) assert(corrupt.feed(request.data[i])==LinkReader::WAIT);
+  assert(corrupt.feed(request.data[request.size-1])==LinkReader::BAD);
 }
