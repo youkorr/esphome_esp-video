@@ -143,9 +143,6 @@ static void gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
       break;
 
     case ESP_BT_GAP_AUTH_CMPL_EVT:
-      g_bt->accessory_auth_result(param->auth_cmpl.bda,
-                                  param->auth_cmpl.stat == ESP_BT_STATUS_SUCCESS,
-                                  static_cast<int>(param->auth_cmpl.stat));
       say_addr(addr, param->auth_cmpl.bda);
       if (param->auth_cmpl.stat == ESP_BT_STATUS_SUCCESS) {
         ESP_LOGI(TAG, "paired with %s \"%s\" -- Bluedroid has the link key in NVS now", addr,
@@ -173,7 +170,6 @@ static void gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
       // A device old enough to want a PIN rather than Secure Simple Pairing.
       // 0000 is what every gamepad and remote that asks for one uses, and a
       // panel has no keyboard to type another with.
-      if (g_bt->accessory_reject_legacy(param->pin_req.bda, false)) break;
       say_addr(addr, param->pin_req.bda);
       ESP_LOGI(TAG, "%s asked for a PIN; answering 0000", addr);
       esp_bt_pin_code_t pin = {'0', '0', '0', '0'};
@@ -185,26 +181,9 @@ static void gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
       // Secure Simple Pairing wants a yes. With no screen and no buttons this
       // panel declares NoInputNoOutput, so the comparison is not shown to
       // anybody and accepting is the whole of the protocol's "just works".
-      if (!g_bt->accessory_confirm_request(param->cfm_req.bda, param->cfm_req.num_val))
-        esp_bt_gap_ssp_confirm_reply(param->cfm_req.bda, true);
+      esp_bt_gap_ssp_confirm_reply(param->cfm_req.bda, true);
       break;
 
-    case ESP_BT_GAP_REMOVE_BOND_DEV_COMPLETE_EVT:
-      g_bt->accessory_forget_result(param->remove_bond_dev_cmpl.bda,
-                                   param->remove_bond_dev_cmpl.status == ESP_BT_STATUS_SUCCESS,
-                                   static_cast<int>(param->remove_bond_dev_cmpl.status));
-      break;
-    case ESP_BT_GAP_KEY_REQ_EVT:
-      g_bt->accessory_reject_legacy(param->key_req.bda, true);
-      break;
-    case ESP_BT_GAP_KEY_NOTIF_EVT:
-      ESP_LOGI(TAG, "SSP passkey notification (value not logged)");
-      break;
-    case ESP_BT_GAP_CONFIG_EIR_DATA_EVT:
-      ESP_LOGI(TAG, "EIR configuration callback: status=%d types=%u",
-               static_cast<int>(param->config_eir_data.stat),
-               static_cast<unsigned>(param->config_eir_data.eir_type_num));
-      break;
     default:
       break;
   }
@@ -699,7 +678,7 @@ void PortallBT::drain_reports_() {
 
 void PortallBT::reconnect_tick_() {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
-  if (!this->profiles_up_ || this->bt_off_ || this->accessory_discovery_.load())
+  if (!this->profiles_up_ || this->bt_off_)
     return;
   const uint32_t at = now_ms_();
   if ((int32_t) (at - this->reconnect_due_ms_) < 0 || this->reconnect_backoff_ms_ == 0)
@@ -882,10 +861,6 @@ void PortallBT::heard_device(const uint8_t *addr, uint32_t cod, const char *name
 
 void PortallBT::pair() {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
-  if (this->accessory_discovery_) {
-    ESP_LOGW(TAG, "Close the CarPlay laboratory discovery before pairing a speaker or controller");
-    return;
-  }
   if (!this->profiles_up_) {
     ESP_LOGW(TAG, "nothing to pair with yet -- no dongle has answered");
     return;
@@ -1254,164 +1229,6 @@ void PortallBT::resume_reconnect() {
   this->reconnect_backoff_ms_ = RECONNECT_FIRST_MS;
   this->reconnect_due_ms_ = now_ms_() + RECONNECT_FIRST_MS;
 #endif
-}
-
-// The GAP callback remains owned by portall_bt. Mutex protects the comparison
-// across the Bluedroid callback task and the ESPHome loop/API actions.
-bool PortallBT::begin_accessory_pairing() {
-#ifdef CONFIG_BT_BLUEDROID_ENABLED
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  if (!this->accessory_discovery_.load() || this->accessory_iocap_changed_ || this->accessory_forget_pending_) return false;
-  esp_bt_io_cap_t cap = ESP_BT_IO_CAP_IO;
-  const auto err = esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &cap, sizeof(cap));
-  if (err != ESP_OK) {
-    ESP_LOGW(TAG, "SSP DisplayYesNo rejected: %s", esp_err_to_name(err));
-    return false;
-  }
-  this->accessory_iocap_changed_ = true;
-  this->accessory_pairing_.begin();
-  ESP_LOGI(TAG, "CarPlay SSP DisplayYesNo requested; explicit comparison required");
-  return true;
-#else
-  return false;
-#endif
-}
-bool PortallBT::end_accessory_pairing() {
-#ifdef CONFIG_BT_BLUEDROID_ENABLED
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  auto &p = this->accessory_pairing_;
-  bool ok = true;
-  if (p.state == AccessoryPairing::COMPARE)
-    ok = esp_bt_gap_ssp_confirm_reply(p.peer, false) == ESP_OK;
-  p.end();
-  if (this->accessory_iocap_changed_) {
-    esp_bt_io_cap_t cap = ESP_BT_IO_CAP_NONE;
-    if (esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &cap, sizeof(cap)) != ESP_OK) {
-      ESP_LOGE(TAG, "SSP mode restoration rejected; restart required");
-      return false;
-    }
-    this->accessory_iocap_changed_ = false;
-  }
-  return ok;
-#else
-  return true;
-#endif
-}
-bool PortallBT::accessory_confirm_request(uint8_t *peer, uint32_t code) {
-#ifdef CONFIG_BT_BLUEDROID_ENABLED
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  if (!this->accessory_discovery_.load()) return false;
-  if (this->accessory_pairing_.request(peer, code, now_ms_())) {
-    memcpy(this->accessory_last_peer_, peer, 6);
-    ESP_LOGI(TAG, "CarPlay SSP numeric comparison pending (25 s); compare in Home Assistant");
-  } else if (this->accessory_pairing_.state == AccessoryPairing::COMPARE &&
-             this->accessory_pairing_.same_peer(peer) && this->accessory_pairing_.code == code) {
-    // Duplicate notification must not replace the live comparison.
-  } else {
-    esp_bt_gap_ssp_confirm_reply(peer, false);
-    ESP_LOGW(TAG, "CarPlay SSP extra or out-of-window comparison rejected");
-  }
-  return true;
-#else
-  return false;
-#endif
-}
-bool PortallBT::accessory_reject_legacy(uint8_t *peer, bool passkey) {
-#ifdef CONFIG_BT_BLUEDROID_ENABLED
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  if (!this->accessory_discovery_.load()) return false;
-  if (passkey) esp_bt_gap_ssp_passkey_reply(peer, false, 0);
-  else {
-    esp_bt_pin_code_t pin{};
-    esp_bt_gap_pin_reply(peer, false, 0, pin);
-  }
-  ESP_LOGW(TAG, "CarPlay SSP unsupported input method rejected");
-  return true;
-#else
-  return false;
-#endif
-}
-void PortallBT::accessory_auth_result(const uint8_t *peer, bool ok, int status) {
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  if (!this->accessory_discovery_.load()) return;
-  auto &p = this->accessory_pairing_;
-  const auto before = p.state;
-  const bool matched = p.auth(peer, ok);
-  if (matched && ok) memcpy(this->accessory_last_peer_, peer, 6);
-  ESP_LOGI(TAG, "CarPlay SSP auth callback: status=%d peer_matched=%s stage=%d->%d",
-           status, matched ? "yes" : "no", static_cast<int>(before), static_cast<int>(p.state));
-  if (matched && p.state == AccessoryPairing::AUTHENTICATED && before == AccessoryPairing::READY)
-    ESP_LOGI(TAG, "CarPlay Bluetooth authentication observed; no numeric approval claimed");
-}
-void PortallBT::accessory_pairing_tick() {
-#ifdef CONFIG_BT_BLUEDROID_ENABLED
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  auto &p = this->accessory_pairing_;
-  if (p.expired(now_ms_())) {
-    esp_bt_gap_ssp_confirm_reply(p.peer, false);
-    p.state = AccessoryPairing::FAILED;
-    ESP_LOGW(TAG, "CarPlay SSP comparison expired");
-  }
-#endif
-}
-void PortallBT::confirm_accessory_code(const std::string &code) {
-#ifdef CONFIG_BT_BLUEDROID_ENABLED
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  auto &p = this->accessory_pairing_;
-  if (!this->accessory_discovery_.load() || !p.accepts(code, now_ms_())) {
-    ESP_LOGW(TAG, "CarPlay SSP confirmation refused: no matching live comparison");
-    return;
-  }
-  const auto err = esp_bt_gap_ssp_confirm_reply(p.peer, true);
-  p.state = err == ESP_OK ? AccessoryPairing::CONFIRMED : AccessoryPairing::FAILED;
-  ESP_LOGI(TAG, "CarPlay SSP confirmation request: %s", esp_err_to_name(err));
-#endif
-}
-std::string PortallBT::accessory_code() {
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  return this->accessory_pairing_.expired(now_ms_()) ? "" : this->accessory_pairing_.digits();
-}
-AccessoryPairing::State PortallBT::accessory_pairing_state() {
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  return this->accessory_pairing_.state;
-}
-
-bool PortallBT::accessory_accept_rfcomm(const uint8_t *peer) {
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  if (!this->accessory_discovery_.load() || !this->accessory_pairing_.allows_rfcomm(peer))
-    return false;
-  memcpy(this->accessory_last_peer_, peer, 6);
-  return true;
-}
-void PortallBT::forget_accessory_peer() {
-#ifdef CONFIG_BT_BLUEDROID_ENABLED
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  auto *peer = this->accessory_last_peer_;
-  if (!this->profiles_up_ || this->bt_off_ || this->accessory_discovery_.load() ||
-      this->reconnect_paused_ || this->accessory_forget_pending_ || !addr_set(peer)) {
-    ESP_LOGW(TAG, "CarPlay forget refused: stop the test, wait for cleanup, and observe a peer this boot");
-    return;
-  }
-  bool protected_role = this->remembered_input_(peer) || this->is_open_(peer);
-#ifdef CONFIG_BT_A2DP_ENABLE
-  protected_role |= (this->remembered_.has_sink && memcmp(peer, this->remembered_.sink, 6) == 0) ||
-                    this->sink_slot_(peer) >= 0;
-#endif
-  if (protected_role) {
-    ESP_LOGW(TAG, "CarPlay forget refused: peer is also an ordinary Bluetooth audio/input device");
-    return;
-  }
-  const auto err = esp_bt_gap_remove_bond_device(peer);
-  this->accessory_forget_pending_ = err == ESP_OK;
-  ESP_LOGI(TAG, "CarPlay last peer bond removal requested: %s", esp_err_to_name(err));
-#endif
-}
-void PortallBT::accessory_forget_result(const uint8_t *peer, bool ok, int status) {
-  std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  if (!this->accessory_forget_pending_ || memcmp(peer, this->accessory_last_peer_, 6) != 0) return;
-  this->accessory_forget_pending_ = false;
-  if (ok) memset(this->accessory_last_peer_, 0, 6);
-  ESP_LOGI(TAG, "CarPlay last peer bond removal completed: status=%d", status);
 }
 
 void PortallBT::set_bt_enabled(bool on) {

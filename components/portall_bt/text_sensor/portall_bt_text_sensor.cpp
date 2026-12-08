@@ -14,9 +14,7 @@ static const char *const TAG = "portall_bt.text_sensor";
 
 void PortallBTTextSensor::dump_config() {
   LOG_TEXT_SENSOR("", "Portall Bluetooth device", this);
-  if (this->controller_)
-    ESP_LOGCONFIG(TAG, "  Reporting USB HCI transport status");
-  else if (this->speaker_ && this->slot_ != 0)
+  if (this->speaker_ && this->slot_ != 0)
     ESP_LOGCONFIG(TAG, "  Reporting speaker slot %u", (unsigned) this->slot_);
   else if (this->speaker_)
     ESP_LOGCONFIG(TAG, "  Reporting the speaker");
@@ -30,9 +28,7 @@ void PortallBTTextSensor::update() {
   if (this->parent_ == nullptr)
     return;
   std::string now;
-  if (this->controller_)
-    now = this->parent_->describe_controller();
-  else if (this->slot_ == 0)
+  if (this->slot_ == 0)
     now = this->parent_->describe_role(this->speaker_);
   else if (this->speaker_)
     now = this->parent_->describe_speaker(this->slot_ - 1);

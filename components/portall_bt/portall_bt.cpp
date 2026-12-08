@@ -41,9 +41,6 @@
 #include <atomic>
 
 #include "hci_ledger.h"
-#ifdef USE_PORTALL_CARPLAY_WIRE
-#include "carplay_uuid_wire.h"
-#endif
 
 namespace esphome {
 namespace portall_bt {
@@ -1245,18 +1242,6 @@ static void ledger_unlock() {
     xSemaphoreGive(g_ledger_lock);
 }
 
-#ifdef USE_PORTALL_CARPLAY_WIRE
-static carplay_wire::SdpTrace g_carplay_sdp;
-static void trace_carplay_sdp(bool tx, const uint8_t *p, size_t n) {
-  ledger_lock();
-  const auto v = g_carplay_sdp.observe(tx,p,n);
-  ledger_unlock();
-  if (v.kind == 1) ESP_LOGI(TAG,"SDP %s L2CAP request cid=%04x",tx?"TX":"RX",v.cid);
-  else if (v.kind == 2) ESP_LOGI(TAG,"SDP %s L2CAP response cid=%04x result=%u",tx?"TX":"RX",v.cid,v.value);
-  else if (v.kind == 3) ESP_LOGI(TAG,"SDP %s pdu=%02x cid=%04x uuid_mask=%02x value=%u",tx?"TX":"RX",v.pdu,v.cid,v.uuid_mask,v.value);
-}
-#endif
-
 // With the ledger locked.
 static void outbox_put(const uint8_t *event, uint16_t len, void *arg) {
   (void) arg;
@@ -1469,17 +1454,6 @@ static void hci_drv_send(uint8_t *data, uint16_t len) {
   const uint8_t kind = data[0];
   const uint8_t *body = data + 1;
   const uint16_t body_len = (uint16_t) (len - 1);
-#ifdef USE_PORTALL_CARPLAY_WIRE
-  // Copy, never edit Bluedroid-owned memory. Record the normalized command
-  // in the ledger as well, so dongle recovery replays the same wire bytes.
-  uint8_t eir_cmd[244];
-  if (kind == H4_COMMAND && carplay_wire::is_eir_command(body,body_len)) {
-    memcpy(eir_cmd,body,body_len);
-    const auto fixed=carplay_wire::normalize_eir(eir_cmd,body_len);
-    if(fixed) ESP_LOGI(TAG,"CarPlay EIR normalized %u UUID(s)",fixed);
-    body=eir_cmd;
-  }
-#endif
 
   // One look, under the lock, at which dongle this goes to -- or whether it
   // goes to none and is answered here.
@@ -1500,10 +1474,6 @@ static void hci_drv_send(uint8_t *data, uint16_t len) {
   ledger_unlock();
 
   if (kind == H4_COMMAND) {
-    if (body_len >= 3 && body[0] == 0x1c && body[1] == 0x04)
-      ESP_LOGI(TAG, "HCI 041c sent");
-    if (body_len == 12 && body[0] == 0x2b && body[1] == 0x04)
-      ESP_LOGI(TAG, "HCI SSP local IO=%u OOB=%u auth=%u", body[9],body[10],body[11]);
     if (body_len > sizeof(g_tx_cmd)) {
       ESP_LOGE(TAG, "a %u-byte HCI command will not fit; dropping it", (unsigned) body_len);
       return;
@@ -1534,9 +1504,6 @@ static void hci_drv_send(uint8_t *data, uint16_t len) {
     if (g_link.acl_out == nullptr || body_len > sizeof(g_tx_acl)) {
       return;
     }
-    #ifdef USE_PORTALL_CARPLAY_WIRE
-    trace_carplay_sdp(true,body,body_len);
-    #endif
     memcpy(g_tx_acl, body, body_len);
     usbh_bulk_urb_fill(&g_acl_out_urb, g_link.hport, g_link.acl_out, g_tx_acl, body_len, 1000,
                        nullptr, nullptr);
@@ -1638,31 +1605,11 @@ static void hci_event_task(void *arg) {
       continue;  // the header has not arrived yet, or the event has not
     }
 
-    // Trace only event identifiers/status, not addresses, keys or payloads.
-    const uint8_t *evt = &g_rx_evt_frame[1];
-    if (evt[0] == 0x0f && want >= 6 && evt[4] == 0x1c && evt[5] == 0x04)
-      ESP_LOGI(TAG, "HCI 041c Command Status: %02x credits=%u", evt[2], evt[3]);
-    else if (evt[0] == 0x23 && want >= 3)
-      ESP_LOGI(TAG, "HCI remote extended features complete: %02x", evt[2]);
-    else if (evt[0] == 0x32 && want >= 11)
-      ESP_LOGI(TAG, "HCI SSP remote IO=%u OOB=%u auth=%u", evt[8],evt[9],evt[10]);
-    else if (evt[0] == 0x36 && want >= 3)
-      ESP_LOGI(TAG, "HCI SSP complete status=%02x",evt[2]);
-    else if (evt[0] == 0x18 && want >= 25)
-      ESP_LOGI(TAG, "HCI link key notification type=%u (key not logged)",evt[24]);
-    else if (evt[0] == 0x06 && want >= 3)
-      ESP_LOGI(TAG, "HCI authentication complete status=%02x",evt[2]);
-    else if (evt[0] == 0x31 || evt[0] == 0x33 || evt[0] == 0x17)
-      ESP_LOGI(TAG, "HCI SSP event %02x", evt[0]);
     say_frame("event", &g_rx_evt_frame[1], want);
     // Noted before it is handed up, so the ledger never shows Bluedroid
     // waiting on a command it has already been answered for.
     ledger_lock();
     g_ledger.note_received(&g_rx_evt_frame[1], (uint16_t) want);
-#ifdef USE_PORTALL_CARPLAY_WIRE
-    if (evt[0]==0x05 && want>=6 && evt[2]==0)
-      g_carplay_sdp.disconnect(carplay_wire::le16(evt+3)&0xfff);
-#endif
     ledger_unlock();
     g_rx_evt_frame[0] = H4_EVENT;
     if (g_host_cb != nullptr && g_host_cb->notify_host_recv != nullptr) {
@@ -1726,9 +1673,6 @@ static void hci_acl_task(void *arg) {
       continue;
     }
 
-    #ifdef USE_PORTALL_CARPLAY_WIRE
-    trace_carplay_sdp(false,&g_rx_acl_frame[1],want);
-    #endif
     say_frame("ACL", &g_rx_acl_frame[1], want, true);
     g_rx_acl_frame[0] = H4_ACL;
     if (g_host_cb != nullptr && g_host_cb->notify_host_recv != nullptr) {
@@ -2039,22 +1983,6 @@ void PortallBT::restart_mute_dongle_(uint32_t at) {
  *    ANSWER_LIMIT_MS is answered for. Bluedroid would wait for ever on it with
  *    its one credit spent -- every speaker, controller and remote silent until
  *    a restart, with nothing in the log after one line about a timeout. */
-const char *PortallBT::describe_controller() const {
-  if (!this->bt_enabled())
-    return "portall-hci:disabled";
-#ifdef CONFIG_BT_BLUEDROID_ENABLED
-  // These are the existing transport observations. No HCI command, USB
-  // request, inquiry, pairing, or profile change is issued by this sensor.
-  if (!this->host_stack_)
-    return "portall-hci:unsupported";
-  if (g_stack_up && g_link.up && !g_away && g_readers.load() >= 2)
-    return "portall-hci:ready";
-  return "portall-hci:not_ready";
-#else
-  return "portall-hci:unsupported";
-#endif
-}
-
 void PortallBT::transport_tick_() {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
   if (!this->stack_up_)

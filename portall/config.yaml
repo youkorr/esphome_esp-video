@@ -1,5 +1,5 @@
 name: Portall
-version: "4.72.25-beta.42"
+version: "4.72.25-beta.45"
 # Home Assistant identifies an add-on by its slug, so this one moving from
 # usb_display_panel to portall makes the Supervisor see a NEW add-on: options
 # are not carried over and /data starts empty, which means the browser
@@ -188,10 +188,6 @@ options:
     display_fps: 15
     display_width: 1280
     display_quality: 65
-  carplay:
-    enabled: false
-    panel: ""
-    name: Portall CarPlay
   airplay_lab:
     enabled: false
     panel: ""
@@ -518,10 +514,6 @@ schema:
     display_fps: int(1,60)?
     display_width: int(320,1920)?
     display_quality: int(20,90)?
-  carplay:
-    enabled: bool
-    panel: str
-    name: str
   airplay_lab:
     enabled: bool
     panel: str

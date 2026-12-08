@@ -102,11 +102,6 @@ try:
 except ImportError:  # the image was built without it
     entities = None
 
-try:
-    import carplay_probe
-except ImportError:  # an optional diagnostic must not cost the launcher
-    carplay_probe = None
-
 
 def page_links(links):
     """The links that are pages, without the tiles that act (entities.py).
@@ -549,8 +544,6 @@ class PanelStatus:
         self.devices = dict.fromkeys(self.wanted)
         self.url, self.token = url, token
         self.state = {}
-        self.carplay_samples = {}
-        self.carplay_lock = threading.Lock()
         self.entities = {}      # name -> set of entity ids, or a prefix str
         self._looked = {}       # name -> when it was last looked for
         self._said = set()
@@ -737,7 +730,6 @@ class PanelStatus:
                 self._said.add("read")
                 say(f"[status] could not read Home Assistant's states "
                     f"({err}) -- the launcher shows no Wi-Fi or Bluetooth")
-            self.carplay_samples.clear()
             return
         self._said.discard("read")
         for name in self.wanted:
@@ -752,31 +744,6 @@ class PanelStatus:
                     if isinstance(which, str) else
                     f"[{name}] its ESPHome device has no entity with a state")
             self.state[name] = found
-            if carplay_probe is not None:
-                self.carplay_samples[name] = (time.monotonic(), carplay_probe.panel_hardware(states, which))
-
-    def carplay_control(self, name, payload=None):
-        if carplay_probe is None:
-            raise ValueError("CarPlay controls unavailable")
-        with self.carplay_lock:
-            which = self.entities.get(name)
-            if not isinstance(which, set):
-                raise ValueError("ESPHome panel not verified")
-            states = json.loads(self._ask("/api/states"))
-            snapshot, actions = carplay_probe.pairing_controls(states, which, time.time())
-            if payload is not None:
-                path, body = carplay_probe.pairing_action(snapshot, actions, payload)
-                self._ask(path, body)
-                return {"submitted": True}
-            return snapshot
-
-    def get(self, name):
-        found = self.state.get(name)
-        if found is None:
-            return None
-        if carplay_probe is None:
-            return found
-        return {**found, "carplay_hardware": carplay_probe.fresh_panel(self.carplay_samples.get(name), time.monotonic())}
 
     def run(self):
         while True:
@@ -792,7 +759,7 @@ class PanelStatus:
         threading.Thread(target=self.run, name="status", daemon=True).start()
         say("Status: Wi-Fi and Bluetooth of " + ", ".join(self.wanted)
             + " shown on the launcher")
-        return self.get
+        return self.state.get
 
 
 def truthy(value):
@@ -999,15 +966,7 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
     links = list(config.get("links") or [])
     bridge = None
     airplay_receiver = None
-    carplay = None
     if launcher is not None:
-        carplay = launcher.receiver_settings.carplay_options(config.get("carplay"))
-        if not (carplay and len(screens)==1 and str(screens[0]).strip().casefold()==carplay["panel"].casefold()):
-            carplay = None
-        if carplay:
-            carplay = {**carplay, "panel": str(screens[0])}
-            links = [link for link in links if not isinstance(link, dict) or link.get("url") != launcher.receiver_settings.CARPLAY_PATH]
-            links.append({"name":"CarPlay","url":launcher.receiver_settings.CARPLAY_PATH,"icon":"portall-carplay"})
         bridge = launcher.display_bridge.for_screens(config.get("secondary_display"), screens)
         sd = config.get("secondary_display")
         if isinstance(sd, dict) and sd.get("enabled") is True:
@@ -1079,8 +1038,6 @@ def start_launcher(config, port=None, house_links=(), label="", panel_name=None,
         links,
         secondary_display=bridge,
         airplay_receiver=airplay_receiver,
-        carplay=carplay,
-        carplay_control=getattr(getattr(STATUS, "__self__", None), "carplay_control", None),
         security_cameras=config.get("security_cameras") or [],
         camera_route=(camera_access.url, camera_access.token),
         camera_origin=camera_origin,
@@ -1265,19 +1222,6 @@ def start_launchers(config, panels):
         if isinstance(raw,dict) and raw.get("enabled") is True:
             say("AirPlay lab: select one enabled launcher screen and a valid Bonjour name; IP overrides are optional")
         config={**config,"airplay_lab":{"enabled":False}}
-    cp = launcher.receiver_settings.carplay_options(config.get("carplay")) if launcher else None
-    cp_target = None
-    if cp:
-        matches = [p for p in panels if screen_key(p).casefold()==cp["panel"].casefold()
-                   and in_use(p) and not kiosk_enabled(p)
-                   and str(p.get("url") or "").strip().lower()==LAUNCHER_KEYWORD]
-        if len(matches)==1:
-            cp_target=screen_key(matches[0])
-    if cp_target is None:
-        raw=config.get("carplay")
-        if isinstance(raw,dict) and raw.get("enabled") is True:
-            say("CarPlay lab: select one enabled launcher screen")
-        config={**config,"carplay":{"enabled":False}}
     entries = own_launchers(config, panels)
     house = config.get("links") or []
     own = {}
@@ -1319,14 +1263,13 @@ def start_launchers(config, panels):
     # screen an isolated copy at runtime, without requiring the user to
     # duplicate links or add a launchers: entry. Other panels never see the
     # receiver route. Existing individually configured homes are untouched.
-    for receiver_target in dict.fromkeys((target,ap_target,cp_target)):
+    for receiver_target in dict.fromkeys((target,ap_target)):
         if receiver_target is None or len(on_house)<=1 or receiver_target not in on_house:
             continue
         selected = next(p for p in panels if screen_key(p) == receiver_target)
         name = str(selected.get("name") or "").strip()
         label = (f" [Secondary display: {name}]" if receiver_target==target
-                 else f" [AirPlay: {name}]" if receiver_target==ap_target
-                 else f" [CarPlay: {name}]")
+                 else f" [AirPlay: {name}]")
         seed_secondary_appearance(label)
         address = start_launcher(config, port=launcher.ANY_PORT,
                                  label=label, screens=(receiver_target,))

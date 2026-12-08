@@ -545,7 +545,7 @@ JS = """<script>
       const state = await response.json();
       if (generation !== receiverGeneration || !grid.isConnected) return;
       grid.replaceChildren();
-      for (const [key,title] of [['secondary_display',fr?'Écran secondaire':'Secondary display'],['airplay','AirPlay'],['carplay','CarPlay']]) {
+      for (const [key,title] of [['secondary_display',fr?'Écran secondaire':'Secondary display'],['airplay','AirPlay']]) {
         const current = state[key];
         if (!current || typeof current.available !== 'boolean' || typeof current.enabled !== 'boolean') throw new Error('state');
         const card = document.createElement('div'); card.className = 'appearance-field';
@@ -577,9 +577,6 @@ JS = """<script>
              (current.native ? (fr?'Récepteur natif expérimental. Choisissez Portall depuis votre iPhone.':'Experimental native receiver. Select Portall on your iPhone.') : (fr?'Laboratoire Bonjour : iOS peut ne pas afficher ce récepteur. Recopie et audio non disponibles.':'Bonjour lab: iOS may hide this receiver. Mirroring and audio are not available.'))) :
             !current.available ? (fr?'À configurer pour cet écran dans l’add-on.':'Configure this screen in the add-on first.') :
             (fr?'Application immédiate. Arrête ou autorise la réception sur cet écran.':'Applies immediately. Stops or allows reception on this screen.');
-          if(key==='carplay'){
-            note.textContent=!current.available?(fr?'Autoriser CarPlay dans la configuration de l’add-on et choisir cet écran.':'Provision CarPlay in the add-on configuration and select this screen.'):(fr?'Interface expérimentale uniquement. Le récepteur iPhone sans fil reste indisponible. Ce réglage ne démarre aucune connexion.':'Experimental interface only. Wireless iPhone receiver unavailable. This switch starts no connection.');
-          }
           if(live && current.available){
             const messages=fr?{starting:'Le récepteur démarre. Attendez l’état Prêt.',ready:'Portall est annoncé sur le réseau. Sélectionnez-le depuis votre iPhone.',connected:'Une session AirPlay est active.',stopping:'Retrait du récepteur du réseau.',error:'Le récepteur a échoué. Consultez le journal de l’add-on (Native AirPlay), puis réessayez.',off:'AirPlay est arrêté. Activez le récepteur pour le rendre visible.'}:
               {starting:'Receiver starting. Wait for Ready.',ready:'Portall is advertised on the network. Select it from your iPhone.',connected:'An AirPlay session is active.',stopping:'Withdrawing the receiver from the network.',error:'Receiver failed. Check the add-on log (Native AirPlay), then retry.',off:'AirPlay is stopped. Enable the receiver to advertise it.'};

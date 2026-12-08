@@ -141,16 +141,6 @@ configuration:
             description: 'Activé si vide. Chaque image porte des tables de compression faites pour elle : 8 à
               15 % plus légère, jusqu''à 40 % sur un petit changement, même image. Désactivez seulement si l''écran
               n''affiche plus rien.'
-  carplay:
-    name: CarPlay — laboratoire
-    description: Interface expérimentale uniquement. Récepteur iPhone sans fil non disponible.
-    fields:
-      enabled:
-        name: Autoriser l’interface CarPlay
-      panel:
-        name: Écran cible
-      name:
-        name: Nom du futur récepteur
   airplay_lab:
     name: AirPlay — laboratoire
     description: Diagnostic Bonjour et appairage uniquement. Recopie et audio non disponibles.

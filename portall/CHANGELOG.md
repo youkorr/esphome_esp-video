@@ -1,63 +1,7 @@
-## 4.72.25-beta.42 — CarPlay pairing controls (experimental)
+## 4.72.25-beta.45 — restore AirPlay beta.30 baseline
 
-- Selected-panel CarPlay page exposes explicit discovery, matching-code approval, stop/reject and targeted forget through existing Home Assistant ESPHome entities. Fresh verified config-entry observations, same-origin JSON controls, exact six-digit input and firmware-side timeout remain mandatory. No automatic approval, Apple authentication or full receiver. Existing audio and HID protections remain in firmware.
-
-## 4.72.25-beta.41 — CarPlay Bluetooth authentication stages
-
-- Track initial successful GAP authentication separately from explicit SSP numeric approval. Bind later comparison to the same peer, handle repeated success callbacks, accept an existing bond only through the authenticated/encrypted RFCOMM listener, and never approve an unseen code. Add security capability and key-type metadata logs (no key bytes). Optional targeted forget of the last observed CarPlay peer during this boot, only after test cleanup, with remembered/active A2DP and HID protection. No automatic reconnect or MFi session yet.
-
-## 4.72.25-beta.40 — SDP/EIR UUID wire order
-
-- Use canonical UUID byte order for SDP records and outbound searches. With the optional CarPlay component enabled, normalize only the two known accessory UUIDs in HCI Write Extended Inquiry Response's 128-bit UUID AD fields. Store normalized settings for dongle recovery. Add bounded SDP/L2CAP metadata tracing and host regression tests; preserve other UUIDs and the SSP confirmation policy. Discovery window is 180 seconds. This is a targeted workaround for the ESP-IDF 6.1.1 byte-order mismatch; hardware verification remains required.
-
-## 4.72.25-beta.39 — experimental SSP numeric comparison
-
-- Dedicated DisplayYesNo pairing during the explicit incoming CarPlay experiment. Compare the phone's six digits with the HA sensor and submit the same digits via the optional template text action; no automatic confirmation in this window. One peer, 25-second comparison, restore ordinary IO capability on cleanup. Pause new ordinary profile reconnect attempts, without intentionally dropping existing links. Add GAP, RFCOMM and HCI 041c diagnostics; leave HCI watchdog behavior unchanged. No MFi authentication or Wi-Fi handover.
-
-## 4.72.25-beta.38 — SDP registration fix
-
-- Fix the NUL-inclusive service name length required by ESP-IDF's SDP record integrity check. Add regression assertions for both names and log RFCOMM/SDP request errors, callbacks and GAP/EIR request errors. No YAML changes, no change to authentication or security policy.
-
-## 4.72.25-beta.37 — experimental incoming Bluetooth discovery
-
-- Opt-in 60-second discoverability window, encrypted RFCOMM listener, two experimental Wireless iAP and CarPlay SDP records with UUID inclusion in EIR, and bounded teardown. No address entry is needed for the inbound test. Existing A2DP/HID profiles stay initialized; ordinary Pair is refused during the window. No MFi authentication or Wi-Fi handover is implemented. Radio compatibility and iOS filtering require hardware verification.
-- Log SDP status and record count for outbound testing; distinguish failed search from no usable RFCOMM service.
-
-## 4.72.25-beta.36 — experimental outbound iAP2 transport probe
-
-- Optional `portall_carplay` ESPHome component reuses the panel's USB HCI stack for one explicitly selected Bluetooth peer: SDP search for phone-side iAP2, authenticated/encrypted RFCOMM, six-byte iAP2 detection and bounded disconnect. No background inquiry, CarPlay EIR advertisement, authentication emulation, Wi-Fi credentials or full receiver. Failed or late operations cannot be reused for another peer. Existing configurations remain unchanged unless the component is selected.
-- Read-only selected-panel iAP2 test status in the add-on; no connection claim. Compile fixture enables A2DP and HID with the probe; host test checks peer parsing and fragmented detection responses.
-
-## 4.72.25-beta.35 — firmware compilation and diagnostic isolation (experimental)
-
-- Compile a standalone ESP32-P4 ESPHome configuration with the USB Bluetooth controller diagnostic, A2DP and HID. Browser regression verifies the selected panel's transport status without claiming CarPlay connection. The add-on treats the diagnostic module as optional when reading panel status.
-
-## 4.72.25-beta.34 — selected panel USB HCI diagnostics (experimental)
-
-- Optional `portall_bt` controller text sensor reports existing USB HCI/Bluedroid transport observations without transmitting Bluetooth packets or changing profiles. Distinguish disabled, unsupported, not ready and transport active.
-- CarPlay diagnostic separates the server hardware from the selected ESPHome panel using the existing verified Home Assistant ESPHome config entry. Fail to unknown on stale or ambiguous reports. No Apple pairing, iAP2, MFi or CarPlay receiver implemented. No audio, HID, Wi-Fi or AirPlay changes.
-
-## 4.72.25-beta.33 — restore update version ordering
-
-- Restore the established numeric beta suffix for Home Assistant update detection. A user running beta.31 reported the update entity displayed the newer beta.32-carplay.2 but marked it up to date and disabled the update button.
-- Retain all CarPlay.2 interface and hardware diagnostic changes. No change to receiver capabilities, saved options or browser profiles. The real wireless CarPlay receiver is still not implemented.
-
-## 4.72.25-beta.32-carplay.2 — hardware feasibility report
-
-- Read-only, cached hardware observations on the selected CarPlay page. Check Wi-Fi AP capabilities using iw, visible Bluetooth controllers, system bus socket and apparent I²C node access. Never claim authentication, connectivity, or receiver readiness from these observations.
-- No radio reconfiguration, I²C transaction, privileged mode, receiver installation or real iPhone pairing. CI tests diagnostic parsing, cache, access isolation and dashboard display.
-
-## 4.72.25-beta.32-carplay.1 — CarPlay UI laboratory (experimental branch only)
-
-- Optional CarPlay app with original icon in Prism Applications, movable to Home through the existing composition editor; target screen isolation.
-- New top-level CarPlay provisioning and receiver settings toggle. The toggle controls only the UI during this process lifetime. No Apple receiver, pairing, wireless advertising or authentication is implemented.
-- Explicit unavailable/disabled page. Browser and configuration regression tests; stable main remains beta.31.
-
-## 4.72.25-beta.31 — automatic YouTube TV handoff
-
-- Auto-transfer a recognized active HLS video once the first frame is ready and the Portall sender binding is available. Use the existing configured TV root plus the experimental `#/watch?v=` route; preserve the normal browser profile, user agent and per-link settings.
-- No automatic stop when the video ID is absent, the configured link is ambiguous, or the sender binding is unavailable. Keep manual confirmed handoff and HLS fallback. Native AirPlay is stopped during a successful transfer to avoid competing audio; it must be enabled again afterwards.
-- Test automatic and missing-ID routes and failed-transfer retry suppression in Chromium. Real iPhone metadata and actual YouTube TV playback remain unverified.
+- Restore the exact Portall beta.30 source tree, including ESPHome components, AirPlay, secondary display, documentation and tests. Suspend the experimental CarPlay work, which remains preserved on experimental-portall-carplay at beta.44.
+- Use a new, monotonically increasing add-on version so Home Assistant can update existing beta.42 installations without reusing an already published Docker tag. The YouTube TV handoff is the beta.30 confirmed-transfer behavior, not beta.31 automatic transfer. Remove CarPlay YAML entries from existing add-on and ESPHome configurations before installing/compiling this baseline; no persistent data deletion is requested.
 
 ## 4.72.25-beta.30 — experimental YouTube TV handoff
 

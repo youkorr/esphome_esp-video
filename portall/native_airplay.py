@@ -46,7 +46,7 @@ def youtube_tv_url(links,video_id=""):
     if video_id:
         if not isinstance(video_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}",video_id):
             return None
-        return target+"#/watch?v="+video_id
+        return target+"?launch=launcher&v="+video_id
     return target
 
 
@@ -148,7 +148,7 @@ class Receiver:
             return {"enabled":True,"registered":False,"pin":"","active":False}
 
     def handoff_youtube(self,links,require_video=False):
-        """Local transfer; wait for native audio shutdown first."""
+        """Explicit local transfer; wait for native audio shutdown first."""
         with self.lock:
             if self.handoff_busy:
                 raise ValueError("handoff already in progress")
@@ -173,7 +173,7 @@ class Receiver:
                 cleanup.join(timeout=15)
                 if cleanup.is_alive():
                     raise OSError("native AirPlay is still stopping")
-            print("Native AirPlay: handoff to configured YouTube TV",flush=True)
+            print("Native AirPlay: explicit handoff to configured YouTube TV",flush=True)
             return url
         finally:
             with self.lock:
@@ -224,7 +224,7 @@ a{position:fixed;right:16px;top:16px;color:#fff;padding:12px;background:#21324a;
 <pre id="pin"></pre><p id="status">Connexion…</p></section><a href="/">Accueil</a><button id="youtube" hidden></button></main>
 <script>
 const frame=document.getElementById('frame'),wait=document.getElementById('wait'),pin=document.getElementById('pin'),status=document.getElementById('status');
-let active=false,busy=false,frameBusy=false,transferring=false,exact=false,confirmUntil=0,autoTried=false;
+let active=false,busy=false,frameBusy=false,transferring=false,exact=false,confirmUntil=0;
 const youtube=document.getElementById("youtube"),fr=(navigator.language||"").toLowerCase().startsWith("fr");
 async function state(){
  if(busy)return;busy=true;
@@ -236,12 +236,6 @@ async function state(){
   youtube.hidden=transferring||!s.youtube_tv||!s.active||s.media!=='hls'||!!s.pin;
   youtube.textContent=Date.now()<confirmUntil?(fr?'Confirmer : arrêter AirPlay':'Confirm: stop AirPlay'):(exact?(fr?'Lire dans YouTube TV':'Play in YouTube TV'):(fr?'Ouvrir YouTube TV':'Open YouTube TV'));
   youtube.title=fr?'Arrête la diffusion AirPlay et ouvre votre application YouTube TV':'Stops AirPlay and opens your YouTube TV app';
-  // Only an explicitly identified HLS video may auto-transfer. The native
-  // sender binding preserves the per-link UA/profile and ordinary navigation.
-  if(!autoTried&&!transferring&&!youtube.hidden&&exact&&s.frame_ready&&typeof window.__udispFollow==='function'){
-   autoTried=true;
-   transfer(true);
-  }
   const visible=active&&!!frame.getAttribute('src');
   wait.hidden=visible;frame.hidden=!visible;
   if(!active){const old=frame.src;frame.removeAttribute('src');if(old.startsWith('blob:'))URL.revokeObjectURL(old);}
@@ -260,21 +254,17 @@ async function picture(){
   wait.hidden=true;frame.hidden=false;
  }catch(_){}finally{frameBusy=false;}
 }
-async function transfer(requireVideo){
- if(transferring)return;
+youtube.addEventListener('click',async()=>{
+ if(transferring||youtube.hidden)return;
+ if(Date.now()>=confirmUntil){confirmUntil=Date.now()+5000;youtube.textContent=fr?'Confirmer : arrêter AirPlay':'Confirm: stop AirPlay';return;}
  confirmUntil=0;transferring=true;youtube.hidden=true;
  try{
-  const r=await fetch('/airplay-native/youtube',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({require_video:requireVideo})});
+  const r=await fetch('/airplay-native/youtube',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({require_video:exact})});
   if(!r.ok)throw Error();
   const data=await r.json();
   if(window.__udispFollow)await window.__udispFollow(data.url);
   else location.assign(data.url);
  }catch(_){transferring=false;status.textContent=fr?'Transfert indisponible':'Transfer unavailable';}
-}
-youtube.addEventListener('click',()=>{
- if(transferring||youtube.hidden)return;
- if(Date.now()>=confirmUntil){confirmUntil=Date.now()+5000;youtube.textContent=fr?'Confirmer : arrêter AirPlay':'Confirm: stop AirPlay';return;}
- transfer(exact);
 });
 state();setInterval(state,350);setInterval(picture,67);
 </script></html>"""

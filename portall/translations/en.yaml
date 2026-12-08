@@ -138,16 +138,6 @@ configuration:
             description: 'On when empty. Every picture carries compression tables made for it: 8 to 15%
               lighter, up to 40% on a small change, same picture. Turn off only if the screen stops showing
               anything.'
-  carplay:
-    name: CarPlay laboratory
-    description: Experimental interface only. Wireless iPhone receiver not available.
-    fields:
-      enabled:
-        name: Provision CarPlay interface
-      panel:
-        name: Target screen
-      name:
-        name: Future receiver name
   airplay_lab:
     name: AirPlay laboratory
     description: Discovery and pairing diagnostics only. No mirroring or audio.

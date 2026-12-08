@@ -245,7 +245,7 @@ def dither_565(picture):
 # zero, because each look is a round trip into the browser.
 # Pages of the add-on's own launcher that fill the screen and carry their own
 # way about (the PC desktop): no bar above them.
-LAUNCHER_FULL_PAGES = ("/secondary-display", "/airplay-native", "/carplay")
+LAUNCHER_FULL_PAGES = ("/secondary-display", "/airplay-native")
 
 PUMP_MS = 8
 VIDEO_PUMP_MS = 4
