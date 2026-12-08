@@ -20,6 +20,8 @@ class PortallCarPlay : public Component {
   float get_setup_priority() const override { return setup_priority::LATE; }
   void probe(const std::string &peer);
   void discover();
+  std::string pairing_code() { return parent_ ? parent_->accessory_code() : ""; }
+  void confirm_pairing(const std::string &code) { if (parent_) parent_->confirm_accessory_code(code); }
   void stop();
   const char *state() const { return status_; }
  private:
@@ -69,6 +71,7 @@ class PortallCarPlay : public Component {
   uint32_t link_{0};
   bool sdp_ready_{false}, spp_ready_{false};
   bool incoming_{false}, cancelled_{false}, visible_{false};
+  portall_bt::AccessoryPairing::State last_pairing_{portall_bt::AccessoryPairing::INACTIVE};
   int iap_record_{-1}, carplay_record_{-1};
   uint8_t server_channel_{0};
   esp_bluetooth_sdp_record_t record_{};

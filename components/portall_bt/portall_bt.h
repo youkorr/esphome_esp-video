@@ -8,6 +8,8 @@
 #include "esphome/core/preferences.h"
 
 #include <atomic>
+#include <mutex>
+#include "accessory_pairing.h"
 #include <functional>
 #include <new>
 #include <string>
@@ -615,7 +617,16 @@ class PortallBT : public Component {
   /// An optional outbound accessory probe must not run during a normal pairing scan.
   bool accessory_probe_allowed() const { return this->profiles_up_ && !this->bt_off_ && !this->reconnect_paused_; }
   // Serialize the optional discovery window with the existing Pair button.
-  void set_accessory_discovery(bool active) { this->accessory_discovery_ = active; }
+  void set_accessory_discovery(bool active) { this->accessory_discovery_.store(active); }
+  bool begin_accessory_pairing();
+  bool end_accessory_pairing();
+  bool accessory_confirm_request(uint8_t *peer, uint32_t code);
+  bool accessory_reject_legacy(uint8_t *peer, bool passkey);
+  void accessory_auth_result(const uint8_t *peer, bool ok, int status);
+  void accessory_pairing_tick();
+  void confirm_accessory_code(const std::string &code);
+  std::string accessory_code();
+  AccessoryPairing::State accessory_pairing_state();
 
   /// Forget by ROLE rather than every bond at once: the speaker, or every
   /// input device. One device at a time is forget_input(slot), for a screen
@@ -987,7 +998,10 @@ class PortallBT : public Component {
   bool reconnect_paused_{false};
   /// See set_bt_enabled: a flag, because the clock is re-armed elsewhere.
   bool bt_off_{false};
-  bool accessory_discovery_{false};
+  std::atomic<bool> accessory_discovery_{false};
+  std::mutex accessory_mutex_;
+  AccessoryPairing accessory_pairing_;
+  bool accessory_iocap_changed_{false};
   uint16_t heard_{0};
   uint16_t skipped_known_{0};
   /* WHICH device this pairing run actually reached for, and whether it

@@ -155,7 +155,8 @@ void PortallCarPlay::on_spp(esp_spp_cb_event_t event, esp_spp_cb_param_t *p) {
       e.detail = static_cast<int>(p->start.status); break;
     case ESP_SPP_SRV_OPEN_EVT:
       e.kind = INCOMING; e.ok = p->srv_open.status == ESP_SPP_SUCCESS;
-      e.handle = p->srv_open.handle; break;
+      e.handle = p->srv_open.handle;
+      e.detail = static_cast<int>(p->srv_open.status); break;
     case ESP_SPP_SRV_STOP_EVT:
       e.kind = SERVER_STOPPED; e.ok = p->srv_stop.status == ESP_SPP_SUCCESS;
       e.channel = p->srv_stop.scn; break;
@@ -240,6 +241,18 @@ void PortallCarPlay::handle(const Event &e) {
 }
 void PortallCarPlay::loop() {
   if (!queue_) return;
+  if (incoming_ && parent_ && phase_ == LISTEN) {
+    parent_->accessory_pairing_tick();
+    const auto pairing = parent_->accessory_pairing_state();
+    if (pairing != last_pairing_) {
+      last_pairing_ = pairing;
+      using P = portall_bt::AccessoryPairing;
+      if (pairing == P::COMPARE) report("portall-iap2:confirm_pairing");
+      else if (pairing == P::CONFIRMED) report("portall-iap2:pairing_confirmed");
+      else if (pairing == P::PAIRED) report("portall-iap2:paired");
+      else if (pairing == P::FAILED) finish("portall-iap2:pairing_failed");
+    }
+  }
   if (overflow_.exchange(false)) {
     auto handle = orphan_.exchange(0);
     if (handle) esp_spp_disconnect(handle);
@@ -275,6 +288,7 @@ void PortallCarPlay::discover() {
   incoming_ = true;
   cancelled_ = false;
   reply_ = DetectReply{};
+  last_pairing_ = portall_bt::AccessoryPairing::INACTIVE;
   parent_->set_accessory_discovery(true);
   begin_profiles();
 }
@@ -324,6 +338,7 @@ void PortallCarPlay::add_record(bool carplay) {
   }
 }
 void PortallCarPlay::start_window() {
+  if (!parent_->begin_accessory_pairing()) { finish("portall-iap2:failed"); return; }
   esp_bt_eir_data_t eir{};
   eir.fec_required = true;
   eir.include_name = true;
@@ -375,6 +390,7 @@ void PortallCarPlay::cleanup() {
     arm(SERVER_STOP, 5000);
     if (esp_spp_stop_srv_scn(server_channel_) != ESP_OK) emergency_cleanup();
   } else {
+    if (!parent_->end_accessory_pairing()) { emergency_cleanup(); return; }
     parent_->set_accessory_discovery(false);
     incoming_ = false;
     cancelled_ = false;
@@ -383,6 +399,8 @@ void PortallCarPlay::cleanup() {
 }
 void PortallCarPlay::emergency_cleanup() {
   close_window();
+  // Retain the guard until restart if teardown is uncertain; no auto-confirm.
+  parent_->end_accessory_pairing();
   // Only the optional lab owns these APIs. Deinit also removes records whose
   // creation callback was lost. No retry until reboot if cleanup is uncertain.
   if (link_) esp_spp_disconnect(link_);
@@ -421,6 +439,7 @@ void PortallCarPlay::handle_discovery(const Event &e) {
       }
       return;
     case INCOMING:
+      ESP_LOGI(TAG, "RFCOMM incoming callback: status=%d", e.detail);
       if (!e.ok || !e.handle) return;
       if (phase_ != LISTEN || !incoming_ || cancelled_ || !available()) {
         esp_spp_disconnect(e.handle);

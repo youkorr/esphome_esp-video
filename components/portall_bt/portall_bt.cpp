@@ -1474,6 +1474,8 @@ static void hci_drv_send(uint8_t *data, uint16_t len) {
   ledger_unlock();
 
   if (kind == H4_COMMAND) {
+    if (body_len >= 3 && body[0] == 0x1c && body[1] == 0x04)
+      ESP_LOGI(TAG, "HCI 041c sent");
     if (body_len > sizeof(g_tx_cmd)) {
       ESP_LOGE(TAG, "a %u-byte HCI command will not fit; dropping it", (unsigned) body_len);
       return;
@@ -1605,6 +1607,14 @@ static void hci_event_task(void *arg) {
       continue;  // the header has not arrived yet, or the event has not
     }
 
+    // Trace only event identifiers/status, not addresses, keys or payloads.
+    const uint8_t *evt = &g_rx_evt_frame[1];
+    if (evt[0] == 0x0f && want >= 6 && evt[4] == 0x1c && evt[5] == 0x04)
+      ESP_LOGI(TAG, "HCI 041c Command Status: %02x credits=%u", evt[2], evt[3]);
+    else if (evt[0] == 0x23 && want >= 3)
+      ESP_LOGI(TAG, "HCI remote extended features complete: %02x", evt[2]);
+    else if (evt[0] == 0x31 || evt[0] == 0x32 || evt[0] == 0x33 || evt[0] == 0x36)
+      ESP_LOGI(TAG, "HCI SSP event %02x", evt[0]);
     say_frame("event", &g_rx_evt_frame[1], want);
     // Noted before it is handed up, so the ledger never shows Bluedroid
     // waiting on a command it has already been answered for.

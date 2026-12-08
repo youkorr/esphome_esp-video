@@ -24,6 +24,10 @@ portall_bt:
   device_name: "Portall HCI CI"
 text_sensor:
   - platform: template
+    name: "CarPlay pairing code"
+    update_interval: 1s
+    lambda: 'return id(carplay_lab).pairing_code();'
+  - platform: template
     name: "Portall iAP2 test"
     update_interval: 2s
     lambda: 'return std::string(id(carplay_lab).state());'
@@ -55,3 +59,13 @@ button:
     name: "Stop iAP2 fixture"
     on_press:
       - lambda: 'id(carplay_lab).stop();'
+
+text:
+  - platform: template
+    name: "Confirm CarPlay pairing code"
+    mode: text
+    min_length: 0
+    max_length: 6
+    optimistic: false
+    set_action:
+      - lambda: 'id(carplay_lab).confirm_pairing(x);'

@@ -1,3 +1,7 @@
+## 4.72.25-beta.39 — experimental SSP numeric comparison
+
+- Dedicated DisplayYesNo pairing during the explicit incoming CarPlay experiment. Compare the phone's six digits with the HA sensor and submit the same digits via the optional template text action; no automatic confirmation in this window. One peer, 25-second comparison, restore ordinary IO capability on cleanup. Pause new ordinary profile reconnect attempts, without intentionally dropping existing links. Add GAP, RFCOMM and HCI 041c diagnostics; leave HCI watchdog behavior unchanged. No MFi authentication or Wi-Fi handover.
+
 ## 4.72.25-beta.38 — SDP registration fix
 
 - Fix the NUL-inclusive service name length required by ESP-IDF's SDP record integrity check. Add regression assertions for both names and log RFCOMM/SDP request errors, callbacks and GAP/EIR request errors. No YAML changes, no change to authentication or security policy.
