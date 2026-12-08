@@ -1,3 +1,7 @@
+## 4.72.25-beta.41 — CarPlay Bluetooth authentication stages
+
+- Track initial successful GAP authentication separately from explicit SSP numeric approval. Bind later comparison to the same peer, handle repeated success callbacks, accept an existing bond only through the authenticated/encrypted RFCOMM listener, and never approve an unseen code. Add security capability and key-type metadata logs (no key bytes). Optional targeted forget of the last observed CarPlay peer during this boot, only after test cleanup, with remembered/active A2DP and HID protection. No automatic reconnect or MFi session yet.
+
 ## 4.72.25-beta.40 — SDP/EIR UUID wire order
 
 - Use canonical UUID byte order for SDP records and outbound searches. With the optional CarPlay component enabled, normalize only the two known accessory UUIDs in HCI Write Extended Inquiry Response's 128-bit UUID AD fields. Store normalized settings for dongle recovery. Add bounded SDP/L2CAP metadata tracing and host regression tests; preserve other UUIDs and the SSP confirmation policy. Discovery window is 180 seconds. This is a targeted workaround for the ESP-IDF 6.1.1 byte-order mismatch; hardware verification remains required.

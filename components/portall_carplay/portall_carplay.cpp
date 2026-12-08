@@ -93,6 +93,13 @@ void PortallCarPlay::finish(const char *state, bool pending) {
     phase_ = pending ? BLOCKED : IDLE;
   }
 }
+void PortallCarPlay::forget_peer() {
+  if (phase_ != IDLE || !parent_) {
+    ESP_LOGW(TAG, "Stop CarPlay and wait for cleanup before forgetting its peer");
+    return;
+  }
+  parent_->forget_accessory_peer();
+}
 void PortallCarPlay::stop() {
   if (phase_ == IDLE || phase_ == BLOCKED || phase_ == CLOSING || discovery_cleaning()) return;
   finish("portall-iap2:cancelled", phase_ != DETECT_REPLY);
@@ -156,7 +163,8 @@ void PortallCarPlay::on_spp(esp_spp_cb_event_t event, esp_spp_cb_param_t *p) {
     case ESP_SPP_SRV_OPEN_EVT:
       e.kind = INCOMING; e.ok = p->srv_open.status == ESP_SPP_SUCCESS;
       e.handle = p->srv_open.handle;
-      e.detail = static_cast<int>(p->srv_open.status); break;
+      e.detail = static_cast<int>(p->srv_open.status);
+      memcpy(e.peer, p->srv_open.rem_bda, 6); break;
     case ESP_SPP_SRV_STOP_EVT:
       e.kind = SERVER_STOPPED; e.ok = p->srv_stop.status == ESP_SPP_SUCCESS;
       e.channel = p->srv_stop.scn; break;
@@ -247,7 +255,8 @@ void PortallCarPlay::loop() {
     if (pairing != last_pairing_) {
       last_pairing_ = pairing;
       using P = portall_bt::AccessoryPairing;
-      if (pairing == P::COMPARE) report("portall-iap2:confirm_pairing");
+      if (pairing == P::AUTHENTICATED) report("portall-iap2:bt_authenticated");
+      else if (pairing == P::COMPARE) report("portall-iap2:confirm_pairing");
       else if (pairing == P::CONFIRMED) report("portall-iap2:pairing_confirmed");
       else if (pairing == P::PAIRED) report("portall-iap2:paired");
       else if (pairing == P::FAILED) finish("portall-iap2:pairing_failed");
@@ -441,7 +450,8 @@ void PortallCarPlay::handle_discovery(const Event &e) {
     case INCOMING:
       ESP_LOGI(TAG, "RFCOMM incoming callback: status=%d", e.detail);
       if (!e.ok || !e.handle) return;
-      if (phase_ != LISTEN || !incoming_ || cancelled_ || !available()) {
+      if (phase_ != LISTEN || !incoming_ || cancelled_ || !available() ||
+          !parent_->accessory_accept_rfcomm(e.peer)) {
         esp_spp_disconnect(e.handle);
         return;
       }

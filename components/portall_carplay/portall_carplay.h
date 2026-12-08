@@ -23,6 +23,7 @@ class PortallCarPlay : public Component {
   std::string pairing_code() { return parent_ ? parent_->accessory_code() : ""; }
   void confirm_pairing(const std::string &code) { if (parent_) parent_->confirm_accessory_code(code); }
   void stop();
+  void forget_peer();
   const char *state() const { return status_; }
  private:
   enum Phase { IDLE, SDP_INIT, SPP_INIT, SEARCH, CONNECT, DETECT_REPLY, CLOSING, BLOCKED,

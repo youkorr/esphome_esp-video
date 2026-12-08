@@ -19,6 +19,25 @@ int main() {
   assert(!pairing.accepts("000042", 101));
   pairing.end();
   assert(pairing.digits().empty() && !pairing.same_peer(phone));
+  pairing.begin();
+  assert(pairing.auth(phone,true) && pairing.state==P::AUTHENTICATED);
+  assert(pairing.digits().empty() && !pairing.accepts("000042",101));
+  assert(pairing.allows_rfcomm(phone) && !pairing.allows_rfcomm(other));
+  assert(!pairing.request(other,42,100) && pairing.request(phone,42,100));
+  assert(!pairing.allows_rfcomm(phone));
+  assert(pairing.auth(phone,true) && pairing.state==P::COMPARE);
+  assert(!pairing.auth(other,true) && pairing.state==P::COMPARE);
+  pairing.state=P::CONFIRMED;
+  assert(pairing.auth(phone,true) && pairing.state==P::PAIRED);
+  assert(pairing.auth(phone,true) && pairing.state==P::PAIRED);
+  assert(pairing.allows_rfcomm(phone));
+  assert(!pairing.request(phone,42,100));
+  pairing.end();
+  pairing.begin();
+  assert(pairing.allows_rfcomm(phone)); // previously bonded, encrypted/authenticated listener
+  assert(pairing.request(phone,123456,100));
+  assert(pairing.auth(phone,false) && pairing.state==P::FAILED);
+  assert(!pairing.allows_rfcomm(phone));
   static_assert(sdp_name_length("Wireless iAP") == 13);
   static_assert(sdp_name_length("CarPlay") == 8);
   assert(sizeof(ACCESSORY_UUID)==16 && ACCESSORY_UUID[15]==0xff && PHONE_UUID[15]==0xfe);

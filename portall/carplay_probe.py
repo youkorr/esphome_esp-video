@@ -73,7 +73,7 @@ def inspect(sysroot=Path("/sys"),devroot=Path("/dev"),runroot=Path("/run"),ap_pr
 
 
 HCI_STATES = frozenset(("ready", "not_ready", "disabled", "unsupported"))
-IAP2_STATES = frozenset(("idle", "waiting_hci", "bad_peer", "initializing", "searching", "not_found", "ambiguous", "connecting", "rfcomm_open", "detect_ok", "bad_reply", "failed", "timeout", "blocked", "cancelled", "registering", "discoverable", "sdp_failed", "confirm_pairing", "pairing_confirmed", "paired", "pairing_failed"))
+IAP2_STATES = frozenset(("idle", "waiting_hci", "bad_peer", "initializing", "searching", "not_found", "ambiguous", "connecting", "rfcomm_open", "detect_ok", "bad_reply", "failed", "timeout", "blocked", "cancelled", "registering", "discoverable", "sdp_failed", "confirm_pairing", "pairing_confirmed", "paired", "pairing_failed", "bt_authenticated"))
 
 
 def panel_hardware(states, entity_ids):

@@ -1502,6 +1502,8 @@ static void hci_drv_send(uint8_t *data, uint16_t len) {
   if (kind == H4_COMMAND) {
     if (body_len >= 3 && body[0] == 0x1c && body[1] == 0x04)
       ESP_LOGI(TAG, "HCI 041c sent");
+    if (body_len == 12 && body[0] == 0x2b && body[1] == 0x04)
+      ESP_LOGI(TAG, "HCI SSP local IO=%u OOB=%u auth=%u", body[9],body[10],body[11]);
     if (body_len > sizeof(g_tx_cmd)) {
       ESP_LOGE(TAG, "a %u-byte HCI command will not fit; dropping it", (unsigned) body_len);
       return;
@@ -1642,7 +1644,15 @@ static void hci_event_task(void *arg) {
       ESP_LOGI(TAG, "HCI 041c Command Status: %02x credits=%u", evt[2], evt[3]);
     else if (evt[0] == 0x23 && want >= 3)
       ESP_LOGI(TAG, "HCI remote extended features complete: %02x", evt[2]);
-    else if (evt[0] == 0x31 || evt[0] == 0x32 || evt[0] == 0x33 || evt[0] == 0x36)
+    else if (evt[0] == 0x32 && want >= 11)
+      ESP_LOGI(TAG, "HCI SSP remote IO=%u OOB=%u auth=%u", evt[8],evt[9],evt[10]);
+    else if (evt[0] == 0x36 && want >= 3)
+      ESP_LOGI(TAG, "HCI SSP complete status=%02x",evt[2]);
+    else if (evt[0] == 0x18 && want >= 25)
+      ESP_LOGI(TAG, "HCI link key notification type=%u (key not logged)",evt[24]);
+    else if (evt[0] == 0x06 && want >= 3)
+      ESP_LOGI(TAG, "HCI authentication complete status=%02x",evt[2]);
+    else if (evt[0] == 0x31 || evt[0] == 0x33 || evt[0] == 0x17)
       ESP_LOGI(TAG, "HCI SSP event %02x", evt[0]);
     say_frame("event", &g_rx_evt_frame[1], want);
     // Noted before it is handed up, so the ledger never shows Bluedroid

@@ -48,6 +48,10 @@ portall_carplay:
 
 button:
   - platform: template
+    name: "Forget last CarPlay peer"
+    on_press:
+      - lambda: 'id(carplay_lab).forget_peer();'
+  - platform: template
     name: "Discover CarPlay fixture"
     on_press:
       - lambda: 'id(carplay_lab).discover();'

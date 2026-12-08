@@ -108,3 +108,19 @@ Open HA controls before discovery. Start the existing test, choose the panel fro
 ## Beta.40: SDP/EIR byte order
 
 SDP record creation and service search now use canonical UUID bytes. The optional CarPlay build normalizes only the two accessory UUIDs in HCI Write EIR 128-bit UUID fields; the original buffer is not modified and the normalized command is kept in the HCI recovery ledger. The workaround is idempotent and preserves other UUIDs. SDP logs report L2CAP channel setup, PDU type, known UUID matches (mask 1=Wireless iAP, 2=CarPlay, 4=phone, 8=reversed known UUID), and response metadata for complete unfragmented packets only. No raw payloads or credentials are logged. The explicit discovery window is now 180 seconds; code confirmation still expires after 25 seconds. No YAML changes from beta.39. This is not a full CarPlay session or MFi implementation.
+
+## Beta.41: separate authentication and numeric approval
+
+The initial GAP success is recorded as `bt_authenticated`, not numeric approval. A second comparison for that same peer still requires the actual matching phone code. If the phone does not display a code, do not enter the HA code alone. A prior bond can reach the authenticated/encrypted RFCOMM listener without a fresh comparison. Logs include local/remote IO capability, OOB and authentication requirements, SSP completion status and key type, never the key. These diagnostics do not prove that the phone will display a second prompt.
+
+Optional button (append to the existing list):
+
+```yaml
+button:
+  - platform: template
+    name: "Forget last CarPlay peer"
+    on_press:
+      - lambda: 'id(carplay_lab).forget_peer();'
+```
+
+Stop the lab and wait for cleanup before pressing. The button targets only the most recent peer observed during the current boot. It refuses to delete remembered or currently active A2DP/HID peers; it does not enumerate or erase all bonds. Wait for the removal completion log, then forget the panel on the phone and retry. After reboot, observe a peer again before using this button. Automatic CarPlay reconnection and Apple's accessory authentication are not implemented.

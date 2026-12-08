@@ -627,6 +627,9 @@ class PortallBT : public Component {
   void confirm_accessory_code(const std::string &code);
   std::string accessory_code();
   AccessoryPairing::State accessory_pairing_state();
+  bool accessory_accept_rfcomm(const uint8_t *peer);
+  void forget_accessory_peer();
+  void accessory_forget_result(const uint8_t *peer, bool ok, int status);
 
   /// Forget by ROLE rather than every bond at once: the speaker, or every
   /// input device. One device at a time is forget_input(slot), for a screen
@@ -1002,6 +1005,9 @@ class PortallBT : public Component {
   std::mutex accessory_mutex_;
   AccessoryPairing accessory_pairing_;
   bool accessory_iocap_changed_{false};
+  // Last peer actually observed during the current boot, not a guessed MAC.
+  uint8_t accessory_last_peer_[6]{};
+  bool accessory_forget_pending_{false};
   uint16_t heard_{0};
   uint16_t skipped_known_{0};
   /* WHICH device this pairing run actually reached for, and whether it
