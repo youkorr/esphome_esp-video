@@ -1,0 +1,79 @@
+name: SDK 0.9 - K60E handoff
+on:
+  push:
+    branches: [sdk/esp32p4-3d-v0.9-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S sdk -B build/host
+          cmake --build build/host -j2
+          ctest --test-dir build/host --output-on-failure
+  target:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile headless SDK for ESP32-P4
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          cd sdk/examples/idf
+          idf.py set-target esp32p4
+          idf.py build
+  karting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned upstream revisions
+        shell: bash
+        run: |
+          git init /tmp/e3d
+          git -C /tmp/e3d fetch --depth=1 https://github.com/giltal/ESP32_P4_3D_Engine.git "$(cat sdk/reference/E3D_REVISION.txt)"
+          git -C /tmp/e3d checkout --detach FETCH_HEAD
+          git -C /tmp/e3d submodule update --init --recursive
+          git init /tmp/launcher
+          git -C /tmp/launcher fetch --depth=1 https://github.com/giltal/ESP32_P4_Launcher.git "$(cat sdk/reference/LAUNCHER_SDK_REVISION.txt)"
+          git -C /tmp/launcher checkout --detach FETCH_HEAD
+          git -C /tmp/launcher submodule update --init --recursive
+      - name: Build exact K60E variants
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /tmp/e3d
+          git config --global --add safe.directory /tmp/launcher
+          python build_karting.py --engine /tmp/e3d --launcher /tmp/launcher
+          test "$(find build/SDcard/apps -name '*.papp' | wc -l)" -eq 3
+          mkdir -p /tmp/dist
+          cp -r build/SDcard /tmp/dist/
+          cp README.md K60E_README.md SOURCE_REVISION.txt LICENSE /tmp/dist/
+          git rev-parse HEAD > /tmp/dist/BUILD_REVISION.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spacekarting-sdk09-k60e
+          path: /tmp/dist/
+          if-no-files-found: error
+  package:
+    needs: [host, target, karting]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package clean source handoff
+        run: |
+          mkdir -p /tmp/dist
+          git archive --format=zip --prefix=ESP32-P4-3D-SDK-v0.9-preview/ HEAD > /tmp/dist/ESP32-P4-3D-SDK-v0.9-preview.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ESP32-P4-3D-SDK-v0.9-preview
+          path: /tmp/dist/
+          if-no-files-found: error

@@ -1,45 +1,6 @@
-esphome_esp-video License
-
-Copyright (c) 2024-2026 youkorr
-
-The ORIGINAL ESPHome integration code in this repository — the Python
-configuration/codegen and the C++ glue that wires Espressif's video stack into
-ESPHome (for example esp_video_component.*, esp_cam_sensor_camera.*,
-lvgl_camera_display.*, the *_custom_formats.h sensor tables, the build helpers
-and the __init__.py files) — is licensed under the MIT License (reproduced
-below).
-
-That original code includes Portall: the components portall, portall_bt,
-wired_portall, usb_display, usb_display_tusb and cherryusb_patch, the
-stand-alone usb_bluetooth/ folder (which carries a copy of this licence), and
-the Home Assistant add-on in portall/. Each of their source files names its
-licence and its copyright in an SPDX header; the few parts inside them that
-belong to somebody else are named in that header and in the NOTICE file.
-
-This repository ALSO bundles ("vendors") substantial third-party source code
-that is NOT licensed under MIT and is NOT relicensed by this file. Each such
-component remains governed by the license of its original copyright owner. In
-particular, the vendored Espressif Systems sources — the esp_video pipeline and
-the esp_cam_sensor / esp_ipa / esp_sccb_intf drivers, together with their src/,
-include/, private_include/, sensor/ trees and their idf_component / CMake /
-linker files — are licensed under the Apache License, Version 2.0, and carry
-their own SPDX headers. See the NOTICE file for the full list and
-LICENSES/Apache-2.0.txt for the Apache-2.0 text.
-
-These components are also ESPHome external components: they build on ESPHome,
-which is itself dual-licensed (Python under MIT, C++/runtime under GPLv3). A
-firmware compiled from this repository is a combined work and is, as a whole,
-subject to ESPHome's terms as well.
-
-When you build, distribute, or otherwise use this software you must comply with
-BOTH the MIT License below AND the licenses of the bundled / upstream components
-described in the NOTICE file.
-
--------------------------------------------------------------------------------
-
 MIT License
 
-Copyright (c) 2024-2026 youkorr
+Copyright (c) 2026 Gil Tal
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -58,3 +19,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+Third-party code
+
+This license covers the original code of this project. It does not cover the
+third-party emulator cores and game engines under apps/, or other third-party
+components, which remain under their own licenses and copyright notices. See
+"Credits and licensing" in README.md.

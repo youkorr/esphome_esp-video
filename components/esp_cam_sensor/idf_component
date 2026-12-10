@@ -1,5 +1,0 @@
-version: "1.0.0"
-description: ESP Camera Sensor drivers
-url: https://github.com/espressif/esp-video
-dependencies:
-  idf: ">=5.0"
