@@ -55,6 +55,9 @@ jobs:
           git config --global --add safe.directory /tmp/launcher
           python build_karting.py --engine /tmp/e3d --launcher /tmp/launcher
           test "$(find build/SDcard/apps -name '*.papp' | wc -l)" -eq 3
+          python sdk/tools/build_papp.py --launcher /tmp/launcher --only p4g_sprite_demo
+          test -f sdk/build/SDcard/apps/p4g_sprite_demo/p4g_sprite_demo.papp
+          cp -r sdk/build/SDcard/apps/p4g_sprite_demo build/SDcard/apps/
           mkdir -p /tmp/dist
           cp -r build/SDcard /tmp/dist/
           cp README.md K60E_README.md SOURCE_REVISION.txt LICENSE /tmp/dist/

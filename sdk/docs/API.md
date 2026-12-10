@@ -78,3 +78,9 @@ that is not a sprite of this version, that is shorter than its header says, or t
 is at an odd address. The `.e3ds` layout is in `e3d_sprite.h`. PNGs are not decoded
 on the panel: the tool does it once, on the computer, where it costs nothing.
 
+`examples/sprite_demo/` shows the four formats over a moving background on the
+Launcher, with each format's drawing time on the panel, and writes
+`/sd/sprite_demo.csv` after 600 frames (microseconds a frame and nanoseconds a
+pixel, by format). Its pictures are drawn by `make_assets.py` and converted by the
+tool; `python tools/build_papp.py --launcher DIR --only p4g_sprite_demo` builds it.
+

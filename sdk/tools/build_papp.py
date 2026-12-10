@@ -15,7 +15,8 @@ def icon(path):
             data.extend(c)
     path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",64,64,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(data))+chunk(b"IEND",b""))
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument("--launcher",required=True,type=Path);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument("--launcher",required=True,type=Path)
+    parser.add_argument("--only",action="append",help="build only these apps (repeatable)");args=parser.parse_args()
     launcher=args.launcher.resolve()
     expected=(ROOT/"reference/LAUNCHER_SDK_REVISION.txt").read_text().strip()
     actual=subprocess.check_output(["git","-C",str(launcher),"rev-parse","HEAD"],text=True).strip()
@@ -31,7 +32,12 @@ def main():
     variants=[("p4g_material_demo","material_demo",[]),
               ("neon_r13_400","neon_r13",["-DR13_W=400","-DR13_FAST_MAP=1"]),
               ("neon_r13_480","neon_r13",["-DR13_W=480","-DR13_FAST_MAP=1"]),
-              ("neon_r13_ref480","neon_r13",["-DR13_W=480","-DR13_FAST_MAP=0"])]
+              ("neon_r13_ref480","neon_r13",["-DR13_W=480","-DR13_FAST_MAP=0"]),
+              ("p4g_sprite_demo","sprite_demo",[])]
+    if args.only:
+        unknown=set(args.only)-{v[0] for v in variants}
+        if unknown:raise SystemExit("No such app: "+", ".join(sorted(unknown)))
+        variants=[v for v in variants if v[0] in args.only]
     for name,example,flags in variants:
         out=ROOT/"build/papp"/name
         papp_build.build(name,[str(ROOT/"examples"/example/"main.c"),*engine],
