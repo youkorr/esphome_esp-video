@@ -54,7 +54,8 @@ def from565(c):
 
 
 def luma(c):
-    return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    """brightness, in whole numbers so e3d_sprite_from_rgba gets the same; ties by colour"""
+    return (299 * c[0] + 587 * c[1] + 114 * c[2], tuple(c))
 
 
 def header(fmt, flags, w, h, key=0, fg=0, bg=0, ncolors=0):

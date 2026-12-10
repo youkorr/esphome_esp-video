@@ -3,7 +3,10 @@
 """tools/make_sprite.py end to end: pictures made here -> the tool -> e3d_sprite_draw
 (the C of the SDK, through sprite_render) -> compared with the picture itself.
 
-  python sprite_tool_test.py PATH/TO/sprite_render
+  python sprite_tool_test.py PATH/TO/sprite_render PATH/TO/sprite_rgba_render
+
+The second half makes the same pictures into sprites on the "panel" instead,
+with e3d_sprite_from_rgba from raw RGBA, and requires the very same sprite.
 """
 import struct
 import subprocess
@@ -17,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
 import make_sprite as ms  # noqa: E402
 
-RENDER = sys.argv[1]
+RENDER, RGBA_RENDER = sys.argv[1], sys.argv[2]
 fails = 0
 
 
@@ -83,6 +86,33 @@ for name, img, want, tol in cases:
         check(got == ms.pixels(ms.render(blob, bg)), f"{name}: the C draws what --preview shows, over {bg}")
         e = worst(got, expected(img, bg))
         check(e <= tol, f"{name}: as the picture within {tol} a channel over {bg} (worst {e})")
+
+# the same pictures decoded "on the panel": raw RGBA -> e3d_sprite_from_rgba
+for name, img, want, tol in cases:
+    w, h = img.size
+    raw = tmp / f"{name}.rgba"
+    raw.write_bytes(img.convert("RGBA").tobytes())
+    blob = (tmp / f"{name}.e3ds").read_bytes()
+    for bg in ((0, 0, 0), (40, 90, 200)):
+        r = subprocess.run([RGBA_RENDER, str(raw), str(w), str(h), "0", f"{ms.to565(*bg):04x}"],
+                           check=True, capture_output=True)
+        got = [ms.from565(c) for c in struct.unpack(f"<{w * h}H", r.stdout)]
+        check(int(r.stderr) == want, f"{name}: from RGBA chooses the tool's format")
+        check(got == ms.pixels(ms.render(blob, bg)), f"{name}: from RGBA draws exactly what the tool's sprite draws, over {bg}")
+for name, forced in (("glyph", ms.RGB565), ("pal", ms.RGBA), ("grad", ms.MONO)):
+    img = dict((c[0], c[1]) for c in cases)[name]
+    w, h = img.size
+    png = tmp / f"{name}.png"
+    out = tmp / f"{name}_forced.e3ds"
+    subprocess.run([sys.executable, str(HERE.parent / "tools" / "make_sprite.py"), str(png), "-o", str(out),
+                    "--format", {v: k for k, v in ms.NAMES.items()}[forced]], check=True, capture_output=True)
+    r = subprocess.run([RGBA_RENDER, str(tmp / f"{name}.rgba"), str(w), str(h), str(forced), "1234"],
+                       check=True, capture_output=True)
+    got = [ms.from565(c) for c in struct.unpack(f"<{w * h}H", r.stdout)]
+    check(got == ms.pixels(ms.render(out.read_bytes(), ms.from565(0x1234))),
+          f"{name}: format {forced} asked for, the same as the tool's")
+r = subprocess.run([RGBA_RENDER, str(tmp / "grad.rgba"), "64", "32", str(ms.PAL8), "0000"], capture_output=True)
+check(r.returncode == 4, "256 colours asked of a picture with thousands is refused, not guessed")
 
 # forced formats and the C header
 png = tmp / "grad.png"

@@ -73,6 +73,24 @@ e3d_sprite_draw_tinted(fb, stride, W, H, x, y, &icon, 0xF800);   /* a MONO sprit
 e3d_sprite_draw_part(fb, stride, W, H, x, y, &sheet, 16 * frame, 0, 16, 16);   /* a sheet */
 ```
 
+A picture decoded on the panel (a PNG from the SD card through any decoder that
+gives RGBA, such as a graphics library's loader) is made into a sprite once, when
+it is loaded, and drawn like the others:
+
+```c
+e3d_sprite s;
+if (e3d_sprite_from_rgba(&s, rgba, w, h, 0, 0)) {   /* stride 0: w * 4; format 0: chosen */
+    free(rgba);                                        /* the sprite keeps nothing of it */
+    e3d_sprite_draw(fb, stride, W, H, x, y, &s);
+    e3d_sprite_free(&s);                               /* when the picture is no longer needed */
+}
+```
+
+It picks the format by the same rules as the tool and makes the same sprite, pixel
+for pixel (tests/sprite_tool_test.py checks it), in one block of PSRAM. A format
+can be asked for, except 256 colours from a picture that has more: the tool
+quantizes, this refuses rather than guess.
+
 Drawing is clipped to the frame on every side. `e3d_sprite_from_blob` refuses a blob
 that is not a sprite of this version, that is shorter than its header says, or that
 is at an odd address. The `.e3ds` layout is in `e3d_sprite.h`. PNGs are not decoded

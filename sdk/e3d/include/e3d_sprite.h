@@ -16,6 +16,11 @@
  * alpha), into a .e3ds file to load from the SD card or a C header to build in.
  * Both are the same bytes, read in place by e3d_sprite_from_blob: nothing is
  * decoded or copied on the panel.
+ *
+ * A picture decoded on the panel instead (a PNG from the SD card, through any
+ * decoder that gives RGBA) is made into a sprite once, when it is loaded, by
+ * e3d_sprite_from_rgba: converted to the same formats, in PSRAM, then drawn like
+ * the others. Nothing is decoded while drawing either way.
  */
 #ifndef E3D_SPRITE_H
 #define E3D_SPRITE_H
@@ -48,6 +53,7 @@ typedef struct {
     const void *pixels;       /* MONO: rows of (w+7)/8 bytes, first pixel in the top bit;
                                  PAL8: w*h bytes; RGB565, RGB565A8: w*h uint16_t */
     const uint8_t *alpha;     /* RGB565A8: w*h bytes, 0 transparent .. 255 opaque */
+    void *owned;              /* e3d_sprite_from_rgba's memory; NULL for a blob */
 } e3d_sprite;
 
 /* The .e3ds layout, little-endian, 24 bytes of header:
@@ -60,6 +66,21 @@ typedef struct {
 /* Points s into blob (no copy: blob must outlive s). False, and s untouched,
  * when blob is not a sprite this version reads, or is shorter than it says. */
 bool e3d_sprite_from_blob(e3d_sprite *s, const void *blob, size_t n);
+
+/* Makes s from RGBA pixels decoded elsewhere (4 bytes a pixel: red, green, blue,
+ * alpha; rows `stride` bytes apart, 0 for w * 4), as a PNG decoder gives them.
+ * format 0 picks the smallest format that keeps the picture exact, by the same
+ * rules and to the same result as tools/make_sprite.py: MONO for two colours or
+ * one and transparency, PAL8 for up to 256 colours, RGB565A8 for soft alpha or
+ * more colours with transparency, RGB565 otherwise. A format can be asked for;
+ * PAL8 from more than 256 colours is refused (the tool quantizes, this does not).
+ * Alpha under 128 is transparent in the keyed formats. The pixels are converted
+ * once into one block of PSRAM, which e3d_sprite_free gives back; rgba is not
+ * kept. False, and s untouched, when it cannot be done. */
+bool e3d_sprite_from_rgba(e3d_sprite *s, const uint8_t *rgba, int w, int h, int stride, int format);
+
+/* Gives back what e3d_sprite_from_rgba took; nothing for a blob. s is emptied. */
+void e3d_sprite_free(e3d_sprite *s);
 
 /* Draws s with its top-left corner at (x, y) of a w x h RGB565 frame whose
  * rows are stride pixels apart. Clipped to the frame on every side. */
