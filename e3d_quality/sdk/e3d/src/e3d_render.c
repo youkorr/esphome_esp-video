@@ -1874,33 +1874,20 @@ E3D_FAST static void raster_tri(const e3d_t *e, const prim_t *p, tile_t *tl)
         if (dfast | pfast) {
             int32_t cr = (int32_t)(rr + drdx * dx), cg = (int32_t)(gr + dgdx * dx), cb = (int32_t)(br + dbdx * dx);
             if (dfast) {
-                /* the row's four thresholds, already shifted and in the span's
-                 * order, then four pixels a turn: each lane's threshold stays
-                 * in a register instead of being looked up per pixel */
                 const uint8_t *bt = k_bayer4[y & 3];
-                const int32_t t0 = bt[xs & 3], t1 = bt[(xs + 1) & 3], t2 = bt[(xs + 2) & 3], t3 = bt[(xs + 3) & 3];
-                const int32_t r0 = t0 << 15, r1 = t1 << 15, r2 = t2 << 15, r3 = t3 << 15;
-                const int32_t q0 = t0 << 14, q1 = t1 << 14, q2 = t2 << 14, q3 = t3 << 14;
-                int i = 0;
                 if (mode == M_FLOOR) {
                     uint8_t *sb = tl->s + row0 + xs;
-#define FLOOR_PX(R, Q) zb[i] = w; sb[i] = 1; fb[i] = pack565(cr + R, cg + Q, cb + R); i++, w += dw, cr += dr, cg += dg, cb += db
-                    for (; i + 4 <= n;) {
-                        FLOOR_PX(r0, q0); FLOOR_PX(r1, q1); FLOOR_PX(r2, q2); FLOOR_PX(r3, q3);
+                    for (int i = 0; i < n; i++, w += dw, cr += dr, cg += dg, cb += db) {
+                        zb[i] = w;
+                        sb[i] = 1;
+                        fb[i] = pack565_dn(cr, cg, cb, bt[(xs + i) & 3]);
                     }
-                    if (i < n) { FLOOR_PX(r0, q0); }
-                    if (i < n) { FLOOR_PX(r1, q1); }
-                    if (i < n) { FLOOR_PX(r2, q2); }
-#undef FLOOR_PX
                 } else {
-#define DEPTH_PX(R, Q) if (w > zb[i]) { zb[i] = w; fb[i] = pack565(cr + R, cg + Q, cb + R); } i++, w += dw, cr += dr, cg += dg, cb += db
-                    for (; i + 4 <= n;) {
-                        DEPTH_PX(r0, q0); DEPTH_PX(r1, q1); DEPTH_PX(r2, q2); DEPTH_PX(r3, q3);
-                    }
-                    if (i < n) { DEPTH_PX(r0, q0); }
-                    if (i < n) { DEPTH_PX(r1, q1); }
-                    if (i < n) { DEPTH_PX(r2, q2); }
-#undef DEPTH_PX
+                    for (int i = 0; i < n; i++, w += dw, cr += dr, cg += dg, cb += db)
+                        if (w > zb[i]) {
+                            zb[i] = w;
+                            fb[i] = pack565_dn(cr, cg, cb, bt[(xs + i) & 3]);
+                        }
                 }
             } else if (mode == M_FLOOR) {
                 uint8_t *sb = tl->s + row0 + xs;

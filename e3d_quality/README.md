@@ -99,11 +99,23 @@ frame only while SRAM_RESERVE and DMA_RESERVE stay free, and the dithered
 pixel loop does four pixels a turn with the row's thresholds in registers;
 the pixels are identical, checked by hashing a whole race.
 
-### The third series (k60c_*), measured on the Waveshare 7B
+### The third and fourth series (k60c_*, k60d_*), measured on the Waveshare 7B
 
-It started with 65 KB less free SRAM than the second, Wi-Fi and Bluetooth off
-both times, and only 6 chunks of primitives fitted in SRAM whatever the cap:
-q16 took 22.5 ms against 20.6 with 16 chunks. So 10 chunks of primitives in
-PSRAM cost about 2 ms a frame, and SRAM is the main lever. The dither now
-costs 1.9 ms (q16 against q16_nd, 22.5 against 20.6 ms).
+| q16, dithered | frame | geometry | raster | chunks in SRAM |
+|---|---|---|---|---|
+| k60b, plain dither loop, tiles of 16 | 20.6 ms | 7.2 | 10.4 | 16 |
+| k60c and k60d_t16, unrolled loop, tiles of 16 | 22.5 ms | 7.9 | 11.5 | 6 |
+| k60d_t8, unrolled loop, tiles of 8 | 22.9 ms | 7.5 | 12.2 | 11 |
+| k60c_nd, no dither | 20.6 ms | 7.9 | 9.5 | 6 |
 
+The third series was first read as "10 chunks of primitives in PSRAM cost
+2 ms". The fourth corrects it: primitives in SRAM are worth about 0.7 ms of
+geometry from 6 chunks to 16, and the rest of the 2 ms was the dithered
+loop unrolled by four, which is 1.1 ms SLOWER on the board than the plain
+one (on a PC it was as fast). It is undone. Tiles of 8 rows bought 0.4 ms of
+geometry and cost 0.7 ms of raster: tiles stay at 16. How much SRAM a run
+gets still varies from one launch to the next (6 to 16 chunks with Wi-Fi and
+Bluetooth off), which is up to 0.7 ms.
+
+Shown on the panel, q16 ran at 52 FPS (game60_400x240.csv), with a 9 ms PPA
+pass to 1000x600: a frame over 16.7 ms is not held to 30 FPS here.
