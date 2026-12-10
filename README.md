@@ -4,11 +4,11 @@ Prepared for Gil Tal and Michael Blostien by **Mallow (youkorr)**.
 
 This is a focused handoff of the K60E engine and game benchmarks developed with Claude, not a new game engine or an official upstream release. The goal is to share useful, hardware-oriented work with Gil while retaining the existing E3D/PAPP architecture.
 
-Source: `youkorr/esphome_esp-video` commit `e1de1548e4812e5439e8e6f157acfbca01741ac3`, directory `e3d_quality/`. The SDK source, build scripts, examples, tests and original copyright/license notices are preserved unchanged. No 0.7/0.8 triangle-cache experiments are merged. The original source documentation is retained in [K60E_README.md](K60E_README.md) and [sdk/README.md](sdk/README.md); the historical 0.1 heading in the latter refers to the base snapshot.
+Source: `youkorr/esphome_esp-video` commit `e1de1548e4812e5439e8e6f157acfbca01741ac3`, directory `e3d_quality/`. The SDK source, build scripts, examples, tests and original copyright/license notices are preserved; the only code change since is edge smoothing (`aa`) off by default. No 0.7/0.8 triangle-cache experiments are merged. The original source documentation is retained in [K60E_README.md](K60E_README.md) and [sdk/README.md](sdk/README.md); the historical 0.1 heading in the latter refers to the base snapshot.
 
 ## Contents
 
-- `sdk/e3d/`: E3D geometry, tiled rasterizer, K60E RGB565 dithering, triangle/span colour shortcuts, optional tiled edge smoothing and detailed geometry profiling. Existing separate PIE/ESPV SIMD lighting and memory backends.
+- `sdk/e3d/`: E3D geometry, tiled rasterizer, K60E RGB565 dithering, triangle/span colour shortcuts, optional tiled edge smoothing (off by default: 14.7 ms of CPU a frame measured on the Waveshare 7B at 320x240) and detailed geometry profiling. Existing separate PIE/ESPV SIMD lighting and memory backends.
 - `sdk/include/`: memory render target and PAPP presentation adapter.
 - `sdk/examples/`, `sdk/tests/`: host and headless ESP-IDF examples, material/visual tests.
 - `build_karting.py`, `karting_bench.py`, `hd_hud.h`: reproducible K60E builds using Gil's pinned engine and Launcher SDK; no changes to upstream repositories.

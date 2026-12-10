@@ -265,7 +265,7 @@ e3d_t *e3d_create(int width, int height, int threads)
         .ambient = 0.35f, .diffuse = 0.95f, .specular = 0.85f, .shininess = 24.f,
         .shadow_y = 1.f, .shadow_dark = 0.45f, .fog_density = 0.f,
         .fog_rgb565 = 0xA514, .clear_rgb565 = 0, .shadows = true,
-        .dither = true, .aa = 1,
+        .dither = true, .aa = 0,   /* aa: 14.7 ms of CPU a frame on a Waveshare 7B at 320x240 */
     };
     e->light = (e3d_light){ .pos = { 0, 1000, 0 }, .r = 240, .g = 240, .b = 220 };
     for (int i = 0; i <= 256; i++)   /* fog factor for depth * density * 32 = i */

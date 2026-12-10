@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Gil Tal
+Copyright (c) 2026 youkorr (Mallow)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -21,9 +21,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-Third-party code
-
-This license covers the original code of this project. It does not cover the
-third-party emulator cores and game engines under apps/, or other third-party
-components, which remain under their own licenses and copyright notices. See
-"Credits and licensing" in README.md.
+This license covers the K60E additions of this package: the build and
+benchmark scripts at its root and the changes made in sdk/. The e3d engine in
+sdk/ is Gil Tal's (giltal/ESP32_P4_3D_Engine), from the lineage of Michael
+Blostien's engine; it stays under its own license and notices in sdk/LICENSE.
+See sdk/docs/CREDITS.md.

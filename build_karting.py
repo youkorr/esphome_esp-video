@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2024-2026 youkorr
-# Part of Portall: https://github.com/youkorr/esphome_esp-video
+# Part of the ESP32-P4 3D SDK K60E preview (developed in youkorr/esphome_esp-video, e3d_quality/)
 """Gil's Space Karting on the improved e3d of sdk/, as automatic benchmarks for
 60 frames a second: the 3D at 320x240 in Gil's own 400x240 surface, the race
 driven by itself for 2400 frames with the FPS counter on, then a CSV and a
@@ -20,7 +20,7 @@ gone: measured on the board it cost 14.7 ms of CPU a frame. The status file
 also says where the frame's memory went (prim_chunks, prim_chunks_sram,
 tile_bufs_psram): primitives and tiles in PSRAM are the next suspect.
 
-  python e3d_quality/build_karting.py --engine /tmp/e3d --launcher /tmp/launcher
+  python build_karting.py --engine /tmp/e3d --launcher /tmp/launcher
 """
 import argparse
 import os

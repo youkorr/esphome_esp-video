@@ -1,6 +1,11 @@
 <!-- SPDX-License-Identifier: MIT
      Copyright (c) 2024-2026 youkorr
-     Part of Portall: https://github.com/youkorr/esphome_esp-video -->
+     Part of the ESP32-P4 3D SDK K60E preview (developed in youkorr/esphome_esp-video, e3d_quality/) -->
+
+> In this package the paths are from its root: `e3d_quality/sdk` is `sdk/`, and
+> `e3d_quality/build_karting.py` is `build_karting.py`. The CI is "SDK 0.9 - K60E
+> handoff", artifact `spacekarting-sdk09-k60e`. Edge smoothing (`aa`) is now OFF by
+> default: measured on the Waveshare 7B it cost 14.7 ms of CPU a frame at 320x240.
 # e3d quality: a smoother picture for every game on the 3D SDK
 
 `sdk/` is the ESP32-P4 3D SDK preview (youkorr/ESP32_P4_Launcher, branch
@@ -16,7 +21,7 @@ on by default, so a game rebuilt on it changes look without a line changed:
 Both are settings in `e3d_params` (`dither`, `aa`); `e3d_stats.t_aa_us` says
 what the edge pass costs. See `sdk/docs/API.md`.
 
-## The apps (CI: "e3d quality (3D SDK apps)", artifact `e3d-quality-SDcard`)
+## The apps (CI: "SDK 0.9 - K60E handoff", artifact `spacekarting-sdk09-k60e`)
 
 Gil's Space Karting on this SDK, aimed at 60 frames a second: the 3D at
 320x240 in Gil's own 400x240 surface, the HUD as Gil draws it. Each app

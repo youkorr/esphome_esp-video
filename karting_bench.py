@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2024-2026 youkorr
-# Part of Portall: https://github.com/youkorr/esphome_esp-video
+# Part of the ESP32-P4 3D SDK K60E preview (developed in youkorr/esphome_esp-video, e3d_quality/)
 """The automatic Space Karting benchmark, unchanged: replace(), region(), prepare()
 and benchmark() are copied from tools/prepare_karting_sdk.py of
 youkorr/ESP32_P4_Launcher, branch sdk/esp32p4-3d-v0.3-preview (b165052), so

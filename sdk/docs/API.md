@@ -28,10 +28,10 @@ e3d_end(engine);
 
 ## Picture quality, on for every game
 
-Two settings in `e3d_params`, on by default, so a game rebuilt on this SDK gets them without a change:
+Two settings in `e3d_params`: dithering on by default, edge smoothing off by default:
 
 - `dither` (default `true`): smooth shading and floors are packed to RGB565 through a fixed 4x4 ordered pattern, so a gradient keeps its in-between shades instead of falling into bands of 8 (red, blue) and 4 (green). Fixed in screen space: a still picture does not shimmer. Flat-coloured triangles, lines and textures are unchanged. Spans that cannot reach full white skip the per-pixel clamps.
-- `aa` (default `1`): after the frame, each pixel is compared with its four neighbours, and on a stair step it is moved up to 3/8 of the way towards the neighbour across the edge (FXAA's sub-pixel idea). Straight edges, flat areas and the stride padding are never changed. It runs on each band in its internal-SRAM tile, on the core that drew it, and only the two rows at each band seam are done afterwards from the frame; the bands can be drawn in any order and give one picture. Thin one-pixel lines lose some brightness. The HUD is drawn after `e3d_end`, so text is not touched.
+- `aa` (default `0`; measured on a Waveshare 7B at 320x240 it cost 14.7 ms of CPU a frame and roughly doubled the raster time, so turn it on only where the frame rate allows): after the frame, each pixel is compared with its four neighbours, and on a stair step it is moved up to 3/8 of the way towards the neighbour across the edge (FXAA's sub-pixel idea). Straight edges, flat areas and the stride padding are never changed. It runs on each band in its internal-SRAM tile, on the core that drew it, and only the two rows at each band seam are done afterwards from the frame; the bands can be drawn in any order and give one picture. Thin one-pixel lines lose some brightness. The HUD is drawn after `e3d_end`, so text is not touched.
 - `e3d_stats.t_aa_us` reports the edge pass as CPU time, both cores added; it is included in `t_raster_us`. Set `aa = 0` or `dither = false` to compare or to win the time back.
 
 Single producer controls begin/draw/end and material registration. The upstream engine may use two internal worker threads. Destroy renderer before freeing assets if unsure about active frame lifetime. No API/ABI stability guarantee at preview stage.
