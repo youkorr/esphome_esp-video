@@ -18,6 +18,9 @@
 #define F (W*11/20)
 #define Q 256
 #define FRAMES 1800
+#ifndef R13_SPRITES
+#define R13_SPRITES 0
+#endif
 #ifndef R13_FAST_MAP
 #define R13_FAST_MAP 1
 #endif
@@ -294,7 +297,15 @@ int main(int argc,char **argv){
     return 0;
 }
 #else
-#if !R13_FAST_MAP
+#if R13_SPRITES
+/* the ship's race with 18 sprites over it, drawn in turn by nobody, the CPU and
+ * the PPA (examples/sprite_bench/sprite_overlay.h); writes a status file */
+#include "../sprite_bench/sprite_overlay.h"
+#define APP_ID "youkorr.neon_r13_spr"
+#define APP_NAME "Neon R13 Sprites CPU/PPA"
+#define CSV "/sd/neon_r13_spr.csv"
+#define STATUS "/sd/neon_r13_spr_status.txt"
+#elif !R13_FAST_MAP
 #define APP_ID "youkorr.neon_r13_ref480"
 #define APP_NAME "Neon R13 REF 480"
 #define CSV "/sd/neon_r13_ref480.csv"
@@ -325,15 +336,25 @@ int main(int argc,char **argv){
     if(!samples)goto done;
     memset(samples,0,60*sizeof(*samples));configure(e,&t);rc=0;
     sample_t a={0};unsigned fps=0;
+#if R13_SPRITES
+    static spr_overlay ov;
+    if(!spr_overlay_init(&ov)){rc=5;goto done;}
+#endif
     for(int frame=0;frame<FRAMES&&!papp_exit_requested();++frame){
         int64_t start=papp_time_us();
         if(!p4g_begin(&display.target)){rc=2;break;}
         scene(e,&assets,&t,display.target.pixels,display.target.stride,frame);
+#if R13_SPRITES
+        spr_overlay_draw(&ov,display.target.pixels,display.target.stride,W,H,&display);
+#endif
         p4g_draw_fps(display.target.pixels,display.target.stride,W,H,fps,fps>0);
         int64_t p0=papp_time_us();
         int pr=p4g_end(&display.target);
         int64_t p1=papp_time_us();
         if(pr){rc=3;break;}
+#if R13_SPRITES
+        spr_overlay_frame(&ov,p1-start);
+#endif
         const e3d_stats *st=e3d_get_stats(e);
         ++a.n;a.time+=p1-start;a.present+=p1-p0;a.geometry+=st->t_geom_us;a.raster+=st->t_raster_us;a.tri+=st->tris_drawn;
         if(a.n==60){a.dma=papp_mem_free_size(PAPP_MEM_FAST|PAPP_MEM_DMA);
@@ -347,6 +368,11 @@ int main(int argc,char **argv){
             fprintf(f,"%lu,%.2f,%.2f,%.2f,%.2f,%.2f,%lu\n",(unsigned long)s->n,s->time/n,s->geometry/n,s->raster/n,s->present/n,s->tri/n,(unsigned long)s->dma);}
         fclose(f);
     }else{papp_log("R13: CSV open failed\n");rc=4;}
+#if R13_SPRITES
+    f=fopen(STATUS,"w");
+    if(f){fprintf(f,"app=%s\n",APP_ID);spr_overlay_report(&ov,f);fclose(f);}
+    spr_overlay_free(&ov);
+#endif
 done:
     if(samples)papp_free(samples);if(t.atlas)papp_free(t.atlas);if(t.rays)papp_free(t.rays);
     if(e)e3d_destroy(e);assets_close(&assets);

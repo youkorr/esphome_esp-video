@@ -10,6 +10,8 @@ status file on the card (karting_bench.py, the SDK 0.3 format plus mean_aa_us).
   k60e_q16        dithering and the round kart (16 sides), Gil's light
   k60e_q16_l58    the same with more light: ambient 0.58, diffuse 0.80
   k60e_q16_l66    the same with more still: ambient 0.66, diffuse 0.75
+  k60e_spr        k60e_q16 with 18 sprites over the race, drawn by nobody, the
+                  CPU and the PPA in turn; the status file compares them
 
 The CSV also splits the geometry: mean_geo_work_us (all of it, CPU time over
 both cores), of it mean_geo_shadow_us, mean_geo_xform_us, mean_geo_light_us.
@@ -168,18 +170,48 @@ def bench_main(game, name, label, scale):
     p.write_text(replace(p.read_text(), 'papp_common.build("spacekarting"', f'papp_common.build("{name}"'))
 
 
+def sprites(game, name):
+    """18 sprites over the race, drawn in turn by nobody, the CPU and the PPA (300 racing
+    frames each, sdk/examples/sprite_bench/sprite_overlay.h); the status file says what each cost"""
+    bench = SDK / "examples" / "sprite_bench" / "sprite_overlay.h"
+    o = bench.read_text()
+    for asset in ("icon_mono", "kart_pal8", "orb_rgba"):
+        o = replace(o, f'#include "../sprite_demo/assets/{asset}.h"', f'#include "{asset}.h"')
+        shutil.copyfile(SDK / "examples" / "sprite_demo" / "assets" / f"{asset}.h", game / f"{asset}.h")
+    (game / "sprite_overlay.h").write_text(o)
+    shutil.copyfile(SDK / "include" / "p4g_ppa_sprite.h", game / "p4g_ppa_sprite.h")
+    m = game / "main.c"
+    s = m.read_text()
+    s = replace(s, '#include "p4g_papp.h"', '#include "p4g_papp.h"\n#include "sprite_overlay.h"\nstatic spr_overlay g_ov;\nstatic bool g_ov_ok;')
+    s = replace(s, "        if (g_show_fps && !g_icon) p4g_draw_fps(px, W, W, H, hud_fps, hud_valid);",
+                "        if (racing && g_ov_ok) spr_overlay_draw(&g_ov, px, stride, W, H, &g_present);\n"
+                "        if (g_show_fps && !g_icon) p4g_draw_fps(px, W, W, H, hud_fps, hud_valid);")
+    s = replace(s, "        if (profile && racing) {\n            const e3d_stats *st = e3d_get_stats(e);\n            ++accum.frames;",
+                "        if (racing && g_ov_ok) spr_overlay_frame(&g_ov, p1 - now);\n"
+                "        if (profile && racing) {\n            const e3d_stats *st = e3d_get_stats(e);\n            ++accum.frames;")
+    s = replace(s, "bench_chunks,bench_chunks_sram,bench_tiles_psram);\n        fclose(status_file);",
+                "bench_chunks,bench_chunks_sram,bench_tiles_psram);\n        if (g_ov_ok) spr_overlay_report(&g_ov, status_file);\n"
+                "        fclose(status_file);")
+    s = replace(s, "    if (p4g_papp_open(&g_present, W, H, PAPP_SCALE_FIT_ASPECT))",
+                "    g_ov_ok = spr_overlay_init(&g_ov);\n    if (!g_ov_ok) papp_log(\"%s: no sprites\\n\", \"" + name + "\");\n"
+                "    if (p4g_papp_open(&g_present, W, H, PAPP_SCALE_FIT_ASPECT))")
+    m.write_text(s)
+
+
 FIT, INT = "PAPP_SCALE_FIT_ASPECT", "PAPP_SCALE_INTEGER"
 VARIANTS = (  # name, label, dither, aa, sides of the round kart's tub (0: Gil's), 640x480,
-              # SRAM chunks a thread (None: the SDK's 14), tile rows, (ambient, diffuse) or None, scale
-    ("k60e_q16", "K60E Q16", True, False, 16, False, None, 16, None, FIT),
-    ("k60e_q16_l58", "K60E Q16 L58", True, False, 16, False, None, 16, ("0.58", "0.80"), FIT),
-    ("k60e_q16_l66", "K60E Q16 L66", True, False, 16, False, None, 16, ("0.66", "0.75"), FIT),
+              # SRAM chunks a thread (None: the SDK's 14), tile rows, (ambient, diffuse) or None, scale,
+              # the sprite benchmark over the race
+    ("k60e_q16", "K60E Q16", True, False, 16, False, None, 16, None, FIT, False),
+    ("k60e_q16_l58", "K60E Q16 L58", True, False, 16, False, None, 16, ("0.58", "0.80"), FIT, False),
+    ("k60e_q16_l66", "K60E Q16 L66", True, False, 16, False, None, 16, ("0.66", "0.75"), FIT, False),
+    ("k60e_spr", "K60E Sprites CPU/PPA", True, False, 16, False, None, 16, None, FIT, True),
 )
 
 
 def prepare(engine, work, variant):
     """a copy of the engine checkout with sdk/'s e3d in it, the game changed for one app"""
-    name, label, dither, aa, sides, hd, sram, tile, light, scale = variant
+    name, label, dither, aa, sides, hd, sram, tile, light, scale, spr = variant
     shutil.copytree(engine, work, ignore=shutil.ignore_patterns(".git", "build"))
     for part in ("include", "src"):
         shutil.rmtree(work / "e3d" / part)
@@ -197,6 +229,8 @@ def prepare(engine, work, variant):
         lighting(game, *light)
     quality(game, dither, aa)
     bench_main(game, name, label, scale)
+    if spr:
+        sprites(game, name)
     if hd:
         highres(game)
     return game

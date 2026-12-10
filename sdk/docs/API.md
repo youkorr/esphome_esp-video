@@ -102,3 +102,59 @@ Launcher, with each format's drawing time on the panel, and writes
 pixel, by format). Its pictures are drawn by `make_assets.py` and converted by the
 tool; `python tools/build_papp.py --launcher DIR --only p4g_sprite_demo` builds it.
 
+### Sprites drawn by the PPA
+
+The Launcher (0.29.1 and later) already has a picture engine for sprites:
+`papp_disp_blit` hands a picture to the P4's PPA, which blends it into the frame
+with a colour key, alpha per pixel, one colour for an A8 mask, scaling, quarter
+turns and mirroring. `p4g_ppa_sprite.h` draws e3d sprites through it. The PPA
+reads by DMA, which cannot reach flash, so a sprite is converted once, when it is
+loaded, into PSRAM it can read:
+
+| e3d format | becomes | tinted | scaled, turned |
+|---|---|---|---|
+| RGB565 | RGB565, the same key | - | yes |
+| RGB565A8 | ARGB8888 | - | yes |
+| PAL8 | RGB565, keyed by a colour no palette entry draws | - | yes |
+| MONO with `E3D_SPRITE_KEY` | A8 in one colour | yes | no (the PPA has no A8 scaling) |
+| MONO without | RGB565 | - | yes |
+
+```c
+#include "p4g_ppa_sprite.h"
+
+p4g_ppa_sprite orb;
+p4g_ppa_sprite_make(&orb, &orb_sprite);              /* once, when it is loaded */
+/* every frame, after e3d_end, between p4g_begin and p4g_end: */
+if (p4g_papp_sprite_draw(&display, &orb, x, y, NULL))
+    e3d_sprite_draw(fb, stride, W, H, x, y, &orb_sprite);   /* no PPA here: the CPU */
+p4g_ppa_look big = { .scale = 512, .rotate = 1 };      /* twice the size, a quarter turn */
+p4g_papp_sprite_draw(&display, &orb, x, y, &big);
+p4g_ppa_sprite_free(&orb);
+```
+
+The PPA works in memory, beside the CPU's cache: draw with it after the CPU has
+finished what is under it (e3d_end, the HUD), and draw with the CPU over it after.
+It draws the same picture as the CPU, exactly for the keyed and opaque formats and
+within two steps of RGB565 for blended alpha (the CPU blends in 32 levels, the PPA
+in 256): `tests/sprite_ppa_test.c` checks it against a model of the PPA's blend.
+
+Whether it is faster is what the board says. Each blit goes through the Launcher's
+lock and the PPA driver, and waits for the PPA, so many small sprites may cost
+more than the CPU drawing them; a large, scaled or turned one is where the PPA
+should win. Two apps measure it on a real game, with 18 sprites over the race
+(6 orbs with soft edges, 4 karts from a PAL8 sheet, 8 tinted icons), drawn by
+nobody, by the CPU and by the PPA in turn, 300 frames each
+(`examples/sprite_bench/sprite_overlay.h`):
+
+- `neon_r13_spr`, the ship of Neon R13: `/sd/neon_r13_spr_status.txt`
+- `k60e_spr`, Gil's Space Karting (`build_karting.py`): `/sd/k60e_spr_status.txt`
+
+Each status file gives, for `none`, `cpu` and `ppa`: frames, mean and worst frame
+time, mean sprite time and frames a second; `ppa_errors` and
+`ppa_fallback_frames` say if the PPA ever refused (its sprites are then drawn by
+the CPU, so no frame is ever missing them).
+
+The double buffer and the scaling to the panel are the Launcher's too: a
+two-buffer surface is shown by a worker that waits for the flip and scales with
+the PPA while the app draws its next frame. Nothing in the SDK repeats that.
+

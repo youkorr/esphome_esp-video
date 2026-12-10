@@ -33,6 +33,7 @@ def main():
               ("neon_r13_400","neon_r13",["-DR13_W=400","-DR13_FAST_MAP=1"]),
               ("neon_r13_480","neon_r13",["-DR13_W=480","-DR13_FAST_MAP=1"]),
               ("neon_r13_ref480","neon_r13",["-DR13_W=480","-DR13_FAST_MAP=0"]),
+              ("neon_r13_spr","neon_r13",["-DR13_W=400","-DR13_FAST_MAP=1","-DR13_SPRITES=1"]),
               ("p4g_sprite_demo","sprite_demo",[])]
     if args.only:
         unknown=set(args.only)-{v[0] for v in variants}
