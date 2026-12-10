@@ -1,7 +1,7 @@
 name: SDK 0.9 - K60E handoff
 on:
   push:
-    branches: [sdk/esp32p4-3d-v0.9-preview, sdk/esp32p4-3d-v0.9-sprites]
+    branches: [sdk/esp32p4-3d-v0.9-preview, sdk/esp32p4-3d-v0.9-sprites, sdk/esp32p4-3d-v0.9-showcase]
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,8 +55,8 @@ jobs:
           git config --global --add safe.directory /tmp/launcher
           python build_karting.py --engine /tmp/e3d --launcher /tmp/launcher
           test "$(find build/SDcard/apps -name '*.papp' | wc -l)" -eq 4
-          python sdk/tools/build_papp.py --launcher /tmp/launcher --only p4g_sprite_demo --only neon_r13_spr
-          for app in p4g_sprite_demo neon_r13_spr; do
+          python sdk/tools/build_papp.py --launcher /tmp/launcher --only p4g_sprite_demo --only neon_r13_spr --only neon_duel --only neon_duel_smooth
+          for app in p4g_sprite_demo neon_r13_spr neon_duel neon_duel_smooth; do
             test -f sdk/build/SDcard/apps/$app/$app.papp
             cp -r sdk/build/SDcard/apps/$app build/SDcard/apps/
           done

@@ -636,3 +636,7 @@ void e3d_object_color(e3d_object *o, int r, int g, int b)
 /* ── Sprites ──────────────────────────────────────────────────────────────── */
 
 #include "e3d_sprite_impl.h"
+
+/* ── Shapes ───────────────────────────────────────────────────────────────── */
+
+#include "e3d_shape_impl.h"

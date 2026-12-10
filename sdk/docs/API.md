@@ -158,3 +158,20 @@ The double buffer and the scaling to the panel are the Launcher's too: a
 two-buffer surface is shown by a worker that waits for the flip and scales with
 the PPA while the app draws its next frame. Nothing in the SDK repeats that.
 
+
+## Rounder shapes and Neon Duel
+
+`e3d_shape.h`: `e3d_mesh_subdivide(m, crease_deg)` makes a new mesh, every
+triangle four (Loop subdivision), each point moved towards the smooth surface its
+neighbours describe. Edges sharper than `crease_deg`, colour boundaries and open
+edges stay sharp, and their corners do not move: a box stays exactly a box
+(`tests/shape_test.c`). Done once when a model is loaded; four times the triangles.
+
+`examples/neon_r13` built with `R13_DUEL=1` is **Neon Duel**: a new fighter, after a
+dark angular concept (pointed hull, a large swept wing and a raised upper wing each
+side, pods, antennas, orange light strips drawn unlit), races Gil's Space Karting kart
+(his own model, built by his builder carried in `builder.inc`) down the R13 tunnel.
+`neon_duel` draws the models as built, `neon_duel_smooth` subdivided once, to see
+on the panel what subdivision buys and costs. On a computer at 400x240 the two look
+almost alike: at that size the picture is set by the silhouettes and the pixels
+more than by the triangle count.

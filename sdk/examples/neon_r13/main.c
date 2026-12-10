@@ -227,6 +227,13 @@ static bool verify_map(tunnel_t *t){
 }
 #endif
 #include "combat.inc"
+#ifndef R13_DUEL
+#define R13_DUEL 0
+#endif
+#if R13_DUEL
+#include "duel.inc"
+static duel_assets g_duel;
+#endif
 static void configure(e3d_t *e,tunnel_t *t){
     e3d_set_focal(e,F);
     e3d_params *p=e3d_params_get(e);
@@ -243,11 +250,15 @@ static void scene(e3d_t *e,const r13_assets *assets,tunnel_t *t,uint16_t *px,int
     light->pos[0]=5;light->pos[1]=2.7f;light->pos[2]=-2.8f;
     light->r=240;light->g=232;light->b=215;
     e3d_begin(e,px,stride);
+#if R13_DUEL
+    duel(e,assets,&g_duel,frame);
+#else
     combat(e,assets,frame,0);
+#endif
     e3d_end(e);
     char speed[32];snprintf(speed,sizeof(speed),"%d KPH",360+(int)(25*sinf(frame*.018f)));
-    e3d_text(px,stride,W,H,8,8,"NEON CIRCUIT",0xFFFF,2);
-    e3d_text(px,stride,W,H,8,26,R13_FAST_MAP?"METAL UV  AUTO":"METAL UV  REF",0x07FF,1);
+    e3d_text(px,stride,W,H,8,8,R13_DUEL?"NEON DUEL":"NEON CIRCUIT",0xFFFF,2);
+    e3d_text(px,stride,W,H,8,26,R13_DUEL?"GUEST: SPACE KARTING":R13_FAST_MAP?"METAL UV  AUTO":"METAL UV  REF",0x07FF,1);
     e3d_text(px,stride,W,H,W-100,H-22,speed,0xFFE0,2);
     char score[32];snprintf(score,sizeof(score),"TARGETS %02d",frame/100+(frame%100>=50));
     e3d_text(px,stride,W,H,8,H-18,score,0xFFE0,1);
@@ -259,6 +270,10 @@ int main(int argc,char **argv){
     uint16_t *p=calloc((W+8)*H,sizeof(*p));
     t.atlas=malloc(ATLAS_SIZE*2);t.rays=malloc(W*H*sizeof(*t.rays));
     if(!e||!p||!t.atlas||!t.rays||!init_rays(t.rays)||!assets_open(&assets))return 2;
+#if R13_DUEL
+    if(!duel_open(&g_duel))return 10;
+    printf("R13 duel: fighter %d triangles, kart %d\n",g_duel.fighter->ntris,g_duel.kart->ntris);
+#endif
     if(assets.ship->ntris!=488||!model_test())return 3;
     init_atlas(t.atlas);if(!verify_map(&t))return 7;
     if(R13_FAST_MAP)pack_rays(t.rays);configure(e,&t);
@@ -271,7 +286,7 @@ int main(int argc,char **argv){
     for(int y=0;y<H;++y)for(int x=0;x<W;++x)changed+=p[y*(W+8)+x]!=untextured[y*W+x];
     free(untextured);
     printf("R13: UV changed %u pixels on identical frame\n",changed);
-    if(changed<100)return 9;
+    if(!R13_DUEL&&changed<100)return 9;
     const int frames[]={0,38,44,49,50,56,66,76,99,144,156,299};
     for(unsigned i=0;i<sizeof(frames)/sizeof(frames[0]);++i){
         for(int j=0;j<(W+8)*H;++j)p[j]=0x1234;
@@ -280,7 +295,7 @@ int main(int argc,char **argv){
         for(int y=0;y<H;++y)for(int x=W;x<W+8;++x)
             if(p[y*(W+8)+x]!=0x1234)return 5;
         if(argc>1){
-            char name[256];snprintf(name,sizeof(name),"%s/r13_%d_%03d.ppm",argv[1],W,frames[i]);
+            char name[256];snprintf(name,sizeof(name),"%s/r13%s_%d_%03d.ppm",argv[1],R13_DUEL?"d":"",W,frames[i]);
             FILE *f=fopen(name,"wb");if(!f)return 6;
             fprintf(f,"P6\n%d %d\n255\n",W,H);
             for(int y=0;y<H;++y)for(int x=0;x<W;++x){
@@ -297,7 +312,17 @@ int main(int argc,char **argv){
     return 0;
 }
 #else
-#if R13_SPRITES
+#if R13_DUEL
+#if DUEL_SMOOTH
+#define APP_ID "youkorr.neon_duel_smooth"
+#define APP_NAME "Neon Duel Smooth"
+#define CSV "/sd/neon_duel_smooth.csv"
+#else
+#define APP_ID "youkorr.neon_duel"
+#define APP_NAME "Neon Duel"
+#define CSV "/sd/neon_duel.csv"
+#endif
+#elif R13_SPRITES
 /* the ship's race with 18 sprites over it, drawn in turn by nobody, the CPU and
  * the PPA (examples/sprite_bench/sprite_overlay.h); writes a status file */
 #include "../sprite_bench/sprite_overlay.h"
@@ -328,6 +353,9 @@ int main(int argc,char **argv){
     if(!p4g_papp_open(&display,W,H,PAPP_SCALE_FIT_ASPECT))goto done;
     e=e3d_create(W,H,2);
     if(!e||!assets_open(&assets))goto done;
+#if R13_DUEL
+    if(!duel_open(&g_duel))goto done;
+#endif
     t.atlas=papp_alloc(ATLAS_SIZE*2,PAPP_MEM_LARGE,64);
     t.rays=papp_alloc(W*H*sizeof(*t.rays),PAPP_MEM_LARGE,64);
     if(!t.atlas||!t.rays||!init_rays(t.rays))goto done;init_atlas(t.atlas);
@@ -376,6 +404,9 @@ int main(int argc,char **argv){
 done:
     if(samples)papp_free(samples);if(t.atlas)papp_free(t.atlas);if(t.rays)papp_free(t.rays);
     if(e)e3d_destroy(e);assets_close(&assets);
+#if R13_DUEL
+    duel_close(&g_duel);
+#endif
     p4g_papp_close(&display);
     return rc;
 }
