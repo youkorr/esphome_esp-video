@@ -7,11 +7,10 @@
 driven by itself for 2400 frames with the FPS counter on, then a CSV and a
 status file on the card (karting_bench.py, the SDK 0.3 format plus mean_aa_us).
 
-  k60b_ref     Gil's picture and kart, no dither
-  k60b_d       the same with dithering: what the dither costs
-  k60b_q16     dithering and the round kart with 16 sides: the candidate for 60 FPS
-  k60b_q24     dithering and the round kart with 24 sides, as k60_q_int was
-  k60b_hd16    as k60b_q16 with the 3D at 640x480 (SDK 0.3's high resolution): sharper, slower
+  k60c_ref       Gil's picture and kart, no dither
+  k60c_q16_s8    dithering and the round kart (16 sides), 8 SRAM chunks a thread as before
+  k60c_q16       the same with 14: what more primitives in SRAM buy
+  k60c_q16_nd    the same without dithering: what the dither costs now
 
 All fill the Waveshare 7B's 1024x600 panel (scaled to fit: 400x240 to 1000x600,
 800x480 to 1000x600). The AA is
@@ -159,22 +158,25 @@ def bench_main(game, name, label, scale):
 
 
 FIT, INT = "PAPP_SCALE_FIT_ASPECT", "PAPP_SCALE_INTEGER"
-VARIANTS = (  # name, label, dither, aa, sides around the round kart's tub (0: Gil's), 640x480, scale
-    ("k60b_ref", "K60B REF", False, False, 0, False, FIT),
-    ("k60b_d", "K60B D", True, False, 0, False, FIT),
-    ("k60b_q16", "K60B Q16", True, False, 16, False, FIT),
-    ("k60b_q24", "K60B Q24", True, False, 24, False, FIT),
-    ("k60b_hd16", "K60B HD16", True, False, 16, True, FIT),
+VARIANTS = (  # name, label, dither, aa, sides of the round kart's tub (0: Gil's), 640x480,
+              # SRAM chunks a thread (None: the SDK's 14), scale
+    ("k60c_ref", "K60C REF", False, False, 0, False, None, FIT),
+    ("k60c_q16_s8", "K60C Q16 S8", True, False, 16, False, 8, FIT),
+    ("k60c_q16", "K60C Q16", True, False, 16, False, None, FIT),
+    ("k60c_q16_nd", "K60C Q16 ND", False, False, 16, False, None, FIT),
 )
 
 
 def prepare(engine, work, variant):
     """a copy of the engine checkout with sdk/'s e3d in it, the game changed for one app"""
-    name, label, dither, aa, sides, hd, scale = variant
+    name, label, dither, aa, sides, hd, sram, scale = variant
     shutil.copytree(engine, work, ignore=shutil.ignore_patterns(".git", "build"))
     for part in ("include", "src"):
         shutil.rmtree(work / "e3d" / part)
         shutil.copytree(SDK / "e3d" / part, work / "e3d" / part)
+    if sram is not None:   # the primitives' chunks one thread may keep in internal SRAM
+        r = work / "e3d" / "src" / "e3d_render.c"
+        r.write_text(replace(r.read_text(), "#define E3D_SRAM_CHUNKS 14", f"#define E3D_SRAM_CHUNKS {sram}"))
     game = work / "game" / "spacekarting"
     if sides:
         rounded(game, sides)

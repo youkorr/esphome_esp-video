@@ -36,7 +36,15 @@
 #define alloc_fast e3d_port_alloc_any
 #define free_fast  e3d_port_free_aligned
 
-#define SRAM_CHUNKS  8             /* per thread: 8 x 6 KB */
+/* per thread, chunks of 128 primitives (4.5 KB) in internal SRAM; the rest go to PSRAM,
+ * several times slower to write and read back. 8 was full on the Waveshare 7B with
+ * Space Karting (16 of 25 chunks in SRAM, the internal heap still above its reserves).
+ * Added one a frame while SRAM_RESERVE and DMA_RESERVE stay free, so a larger cap
+ * only takes what is there. */
+#ifndef E3D_SRAM_CHUNKS
+#define E3D_SRAM_CHUNKS 14
+#endif
+#define SRAM_CHUNKS  E3D_SRAM_CHUNKS
 #define SRAM_RESERVE (40 * 1024)
 #define DMA_RESERVE  (48 * 1024)   /* of that, DMA-capable: SD card transfers and Wi-Fi buffers */
 #define NEAR    2.0f               /* view-space x of the near plane */
@@ -1866,20 +1874,33 @@ E3D_FAST static void raster_tri(const e3d_t *e, const prim_t *p, tile_t *tl)
         if (dfast | pfast) {
             int32_t cr = (int32_t)(rr + drdx * dx), cg = (int32_t)(gr + dgdx * dx), cb = (int32_t)(br + dbdx * dx);
             if (dfast) {
+                /* the row's four thresholds, already shifted and in the span's
+                 * order, then four pixels a turn: each lane's threshold stays
+                 * in a register instead of being looked up per pixel */
                 const uint8_t *bt = k_bayer4[y & 3];
+                const int32_t t0 = bt[xs & 3], t1 = bt[(xs + 1) & 3], t2 = bt[(xs + 2) & 3], t3 = bt[(xs + 3) & 3];
+                const int32_t r0 = t0 << 15, r1 = t1 << 15, r2 = t2 << 15, r3 = t3 << 15;
+                const int32_t q0 = t0 << 14, q1 = t1 << 14, q2 = t2 << 14, q3 = t3 << 14;
+                int i = 0;
                 if (mode == M_FLOOR) {
                     uint8_t *sb = tl->s + row0 + xs;
-                    for (int i = 0; i < n; i++, w += dw, cr += dr, cg += dg, cb += db) {
-                        zb[i] = w;
-                        sb[i] = 1;
-                        fb[i] = pack565_dn(cr, cg, cb, bt[(xs + i) & 3]);
+#define FLOOR_PX(R, Q) zb[i] = w; sb[i] = 1; fb[i] = pack565(cr + R, cg + Q, cb + R); i++, w += dw, cr += dr, cg += dg, cb += db
+                    for (; i + 4 <= n;) {
+                        FLOOR_PX(r0, q0); FLOOR_PX(r1, q1); FLOOR_PX(r2, q2); FLOOR_PX(r3, q3);
                     }
+                    if (i < n) { FLOOR_PX(r0, q0); }
+                    if (i < n) { FLOOR_PX(r1, q1); }
+                    if (i < n) { FLOOR_PX(r2, q2); }
+#undef FLOOR_PX
                 } else {
-                    for (int i = 0; i < n; i++, w += dw, cr += dr, cg += dg, cb += db)
-                        if (w > zb[i]) {
-                            zb[i] = w;
-                            fb[i] = pack565_dn(cr, cg, cb, bt[(xs + i) & 3]);
-                        }
+#define DEPTH_PX(R, Q) if (w > zb[i]) { zb[i] = w; fb[i] = pack565(cr + R, cg + Q, cb + R); } i++, w += dw, cr += dr, cg += dg, cb += db
+                    for (; i + 4 <= n;) {
+                        DEPTH_PX(r0, q0); DEPTH_PX(r1, q1); DEPTH_PX(r2, q2); DEPTH_PX(r3, q3);
+                    }
+                    if (i < n) { DEPTH_PX(r0, q0); }
+                    if (i < n) { DEPTH_PX(r1, q1); }
+                    if (i < n) { DEPTH_PX(r2, q2); }
+#undef DEPTH_PX
                 }
             } else if (mode == M_FLOOR) {
                 uint8_t *sb = tl->s + row0 + xs;

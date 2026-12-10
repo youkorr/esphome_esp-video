@@ -24,19 +24,16 @@ drives the race by itself for 2400 frames with the FPS counter on, then
 writes `/sd/<app>.csv` (the SDK 0.3 columns plus `mean_aa_us`) and
 `/sd/<app>_status.txt`, and quits.
 
-| App | Dither | Round kart, smoother walls | 3D |
+| App | Dither | Round kart | Primitive chunks in SRAM, a thread |
 |---|---|---|---|
-| K60B REF | off | no (Gil's) | 320x240 |
-| K60B D | on | no | 320x240 |
-| K60B Q16 | on | yes, 16 sides | 320x240 |
-| K60B Q24 | on | yes, 24 sides | 320x240 |
-| K60B HD16 | on | yes, 16 sides | 640x480 |
+| K60C REF | off | no (Gil's) | 14 |
+| K60C Q16 S8 | on | 16 sides | 8, as before |
+| K60C Q16 | on | 16 sides | 14 |
+| K60C Q16 ND | off | 16 sides | 14 |
 
-REF against D is what the dither costs, D against Q16 and Q24 what the round
-kart costs, Q16 against HD16 what the resolution costs. Every app is scaled to
-fit the Waveshare 7B's 1024x600 panel: 1000x600. HD16 is SDK 0.3's high
-resolution (`hd_hud.h`, unchanged): the 3D at 640x480 in an 800x480 surface,
-Gil's HUD drawn at 400x240 and doubled. The
+Q16 S8 against Q16 is what more primitives in SRAM buy, Q16 ND against Q16
+what the dither costs. Every app is scaled to fit the Waveshare 7B's 1024x600
+panel: 1000x600. The
 status file also says where the frame's memory went: `prim_chunks` (chunks
 of 128 primitives used at the busiest frame), `prim_chunks_sram` (of them in
 internal SRAM, the rest in PSRAM) and `tile_bufs_psram` (tile buffers that
@@ -80,4 +77,23 @@ checks on every span: most spans are a few pixels long. The pixels are
 identical, checked by hashing every frame of a race with the old and the new
 engine; on a PC the raster is 8 to 15 % faster. A round kart only near the
 camera was tried and dropped: in a race the karts stay within 35 m of it.
+
+### The second series (k60b_*), measured on the Waveshare 7B
+
+| App | frame | geometry | raster | triangles |
+|---|---|---|---|---|
+| k60b_ref | 17.8 ms | 6.0 | 8.8 | 1508 |
+| k60b_d, dithered | 19.2 ms | 6.0 | 10.1 | 1508 |
+| k60b_q16, and the 16-sided kart | 20.6 ms | 7.2 | 10.4 | 1825 |
+| k60b_hd16, at 640x480 | about 17 FPS | | | |
+
+The colour checks once per triangle took the raster from 9.3 to 8.8 ms. The
+dither costs 1.3 ms, the round kart 1.4 ms, nearly all of it geometry: about
+4 us a triangle on the board against a quarter of the frame on a PC. The
+status file said why in part: `prim_chunks=25, prim_chunks_sram=16`, which is
+the engine's own cap of 8 a thread, reached with the internal heap still above
+both reserves. So the cap is 14 now (`E3D_SRAM_CHUNKS`), still added one a
+frame only while SRAM_RESERVE and DMA_RESERVE stay free, and the dithered
+pixel loop does four pixels a turn with the row's thresholds in registers;
+the pixels are identical, checked by hashing a whole race.
 
