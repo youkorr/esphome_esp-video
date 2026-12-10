@@ -24,17 +24,18 @@ drives the race by itself for 2400 frames with the FPS counter on, then
 writes `/sd/<app>.csv` (the SDK 0.3 columns plus `mean_aa_us`) and
 `/sd/<app>_status.txt`, and quits.
 
-| App | Dither | Round kart | Tile rows |
+| App | Dither | Round kart | Light (ambient, diffuse) |
 |---|---|---|---|
-| K60D Q16 T16 | on | 16 sides | 16, as before |
-| K60D Q16 T8 | on | 16 sides | 8 |
-| K60D Q16ND T8 | off | 16 sides | 8 |
-| K60D REF T8 | off | no (Gil's) | 8 |
+| K60E Q16 | on | 16 sides | Gil's, 0.42 and 0.85 |
+| K60E Q16 L58 | on | 16 sides | 0.58 and 0.80 |
+| K60E Q16 L66 | on | 16 sides | 0.66 and 0.75 |
 
-Two tiles of 16 rows take 72 KB of internal SRAM; of 8 rows, 36 KB, left to
-the primitives, which otherwise go to PSRAM. T16 against T8 is what that
-buys. Run them straight after restarting the board, so that each starts from
-the same free memory. Every app is scaled to fit the Waveshare 7B's 1024x600
+Gil's light leaves the faces turned from the sun at 42 % of their colour,
+which reads as too dark on the panel; the two others raise that floor and
+trim the direct light so the lit side does not wash out. They cost nothing.
+The CSV also splits the geometry, CPU time over both cores: all of
+draw_object (`mean_geo_work_us`), and of it the planar shadows, transforming
+the vertices and lighting them. Every app is scaled to fit the Waveshare 7B's 1024x600
 panel: 1000x600. The
 status file also says where the frame's memory went: `prim_chunks` (chunks
 of 128 primitives used at the busiest frame), `prim_chunks_sram` (of them in

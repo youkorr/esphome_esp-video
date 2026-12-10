@@ -211,6 +211,10 @@ typedef struct {
      * many of them in internal SRAM (the rest in PSRAM, several times slower to
      * write and to read back), and the tile buffers that had to go to PSRAM */
     int prim_chunks, prim_chunks_sram, tile_bufs_psram;
+    /* where the geometry goes, CPU time added over both cores: all of draw_object,
+     * and of it the planar shadows, transforming the vertices and lighting them;
+     * the rest is building and clipping the triangles */
+    int t_geo_work_us, t_geo_shadow_us, t_geo_xform_us, t_geo_light_us;
 } e3d_stats;
 const e3d_stats *e3d_get_stats(e3d_t *e);
 

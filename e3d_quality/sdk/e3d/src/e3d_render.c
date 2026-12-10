@@ -131,6 +131,7 @@ typedef struct {
     int nnorm_cap;
     uint32_t tag;
     int tris_drawn, shadow_tris;
+    int32_t t_work, t_shadow, t_xform, t_light;   /* microseconds this frame, e3d_stats */
 } geo_t;
 
 /* an object recorded by e3d_draw, drawn in e3d_end */
@@ -467,6 +468,7 @@ void e3d_begin(e3d_t *e, uint16_t *pixels, int stride)
         for (int i = 0; i < NLAYERS; i++)
             e->geo[k].list[i].n = 0;
         e->geo[k].tris_drawn = e->geo[k].shadow_tris = 0;
+        e->geo[k].t_work = e->geo[k].t_shadow = e->geo[k].t_xform = e->geo[k].t_light = 0;
         for (int i = 0; i < e->nbands * NLAYERS; i++)
             e->geo[k].bins[i].n = 0;
     }
@@ -1281,13 +1283,18 @@ E3D_FAST static void draw_object(e3d_t *e, geo_t *g, const job_t *j)
     if (!ensure_scratch(g, mesh->nverts, mesh->nnorm))
         return;
 
-    if (shadow)
+    if (shadow) {
+        int64_t ts = now_us();
         draw_shadow(e, g, o);
+        g->t_shadow += (int32_t)(now_us() - ts);
+    }
     if (!visible)
         return;
     e3d_mat mv = e->view;
     e3d_mul(&mv, &o->m);
+    int64_t tx = now_us();
     xform_verts(e, g, &mv, (const float (*)[3])mesh->pos, mesh->nverts);
+    g->t_xform += (int32_t)(now_us() - tx);
 
     /* lit in view space (the view is a rotation, so normals turn with it) */
     float nm[3][3];
@@ -1302,7 +1309,9 @@ E3D_FAST static void draw_object(e3d_t *e, geo_t *g, const job_t *j)
     uint32_t tag = ++g->tag ? g->tag : ++g->tag;   /* lit-corner cache of this draw */
     int16_t K[16] __attribute__((aligned(16)));
     bool back = wire || (o->flags & E3D_DOUBLE_SIDED);   /* back faces drawn often enough to batch */
+    int64_t tli = now_us();
     bool batch = !unlit && !flat && light_object(e, g, mesh, nm, K, back);
+    g->t_light += (int32_t)(now_us() - tli);
     int np = (mesh->nnorm + 7) & ~7;
 
     const uint8_t *cl = g->clip;
@@ -2297,7 +2306,9 @@ static void geo_run(e3d_t *e, int tid)
         int i = __atomic_fetch_add(&e->next_job, 1, __ATOMIC_RELAXED);
         if (i >= e->njobs)
             break;
+        int64_t tw = now_us();
         draw_object(e, g, &e->jobs[i]);
+        g->t_work += (int32_t)(now_us() - tw);
     }
 }
 
@@ -2351,6 +2362,10 @@ void e3d_end(e3d_t *e)
         const geo_t *g = &e->geo[k];
         e->st_frame.prim_chunks += g->pool_used;
         e->st_frame.prim_chunks_sram += g->pool_used < g->npool_sram ? g->pool_used : g->npool_sram;
+        e->st_frame.t_geo_work_us += g->t_work;
+        e->st_frame.t_geo_shadow_us += g->t_shadow;
+        e->st_frame.t_geo_xform_us += g->t_xform;
+        e->st_frame.t_geo_light_us += g->t_light;
     }
     e->st_frame.tile_bufs_psram = s_tile_bufs_psram;
     e->st = e->st_frame;

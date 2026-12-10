@@ -7,10 +7,12 @@
 driven by itself for 2400 frames with the FPS counter on, then a CSV and a
 status file on the card (karting_bench.py, the SDK 0.3 format plus mean_aa_us).
 
-  k60d_q16_t16    dithering and the round kart (16 sides), tiles of 16 rows as before
-  k60d_q16_t8     the same with tiles of 8 rows: 36 KB of SRAM left to the primitives
-  k60d_q16nd_t8   the same without dithering
-  k60d_ref_t8     Gil's picture and kart, tiles of 8 rows
+  k60e_q16        dithering and the round kart (16 sides), Gil's light
+  k60e_q16_l58    the same with more light: ambient 0.58, diffuse 0.80
+  k60e_q16_l66    the same with more still: ambient 0.66, diffuse 0.75
+
+The CSV also splits the geometry: mean_geo_work_us (all of it, CPU time over
+both cores), of it mean_geo_shadow_us, mean_geo_xform_us, mean_geo_light_us.
 
 All fill the Waveshare 7B's 1024x600 panel (scaled to fit: 400x240 to 1000x600,
 800x480 to 1000x600). The AA is
@@ -87,6 +89,13 @@ def rounded(game, sides=24):
     track.write_text(s)
 
 
+def lighting(game, ambient, diffuse):
+    """more light: Gil's ambient 0.42 and diffuse 0.85 leave the faces turned from the sun dark"""
+    p = game / "render.c"
+    s = replace(p.read_text(), "par->ambient = 0.42f;", f"par->ambient = {ambient}f;")
+    p.write_text(replace(s, "par->diffuse = 0.85f;", f"par->diffuse = {diffuse}f;"))
+
+
 def quality(game, dither, aa):
     """the two passes, set explicitly whatever the SDK's defaults"""
     p = game / "render.c"
@@ -138,17 +147,19 @@ def bench_main(game, name, label, scale):
     """the automatic race with the FPS counter and the CSV, one column more: mean_aa_us"""
     s = karting_bench.benchmark(karting_bench.prepare(game))
     s = replace(s, "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris;",
-                "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris, aa_us;")
+                "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris, aa_us, gwork, gshadow, gxform, glight;")
     s = replace(s, "accum.tris += st->tris_drawn;", "accum.tris += st->tris_drawn;\n            accum.aa_us += (uint64_t)st->t_aa_us;\n"
+                "            accum.gwork += (uint64_t)st->t_geo_work_us; accum.gshadow += (uint64_t)st->t_geo_shadow_us;\n"
+                "            accum.gxform += (uint64_t)st->t_geo_xform_us; accum.glight += (uint64_t)st->t_geo_light_us;\n"
                 "            if (st->prim_chunks > bench_chunks) { bench_chunks = st->prim_chunks; bench_chunks_sram = st->prim_chunks_sram; }\n"
                 "            bench_tiles_psram = st->tile_bufs_psram;")
     # the memory the frame used, at its busiest: primitives in SRAM or PSRAM, tiles in PSRAM
     s = replace(s, "    unsigned bench_frames = 0;", "    unsigned bench_frames = 0;\n    int bench_chunks = 0, bench_chunks_sram = 0, bench_tiles_psram = 0;")
     s = replace(s, r'profile_allocated=%d\ncomplete=%d\n",', r'profile_allocated=%d\ncomplete=%d\nprim_chunks=%d\nprim_chunks_sram=%d\ntile_bufs_psram=%d\n",')
     s = replace(s, "profile!=NULL,bench_frames==2400);", "profile!=NULL,bench_frames==2400,bench_chunks,bench_chunks_sram,bench_tiles_psram);")
-    s = replace(s, r"dma_sram_free,psram_free\n", r"dma_sram_free,psram_free,mean_aa_us\n")
-    s = replace(s, r"%.2f,%lu,%lu,%lu,%lu\n", r"%.2f,%lu,%lu,%lu,%lu,%.2f\n")
-    s = replace(s, "(unsigned long)r->psram);", "(unsigned long)r->psram, r->aa_us/n);")
+    s = replace(s, r"dma_sram_free,psram_free\n", r"dma_sram_free,psram_free,mean_aa_us,mean_geo_work_us,mean_geo_shadow_us,mean_geo_xform_us,mean_geo_light_us\n")
+    s = replace(s, r"%.2f,%lu,%lu,%lu,%lu\n", r"%.2f,%lu,%lu,%lu,%lu,%.2f,%.2f,%.2f,%.2f,%.2f\n")
+    s = replace(s, "(unsigned long)r->psram);", "(unsigned long)r->psram, r->aa_us/n, r->gwork/n, r->gshadow/n, r->gxform/n, r->glight/n);")
     if scale != "PAPP_SCALE_FIT_ASPECT":
         s = replace(s, "p4g_papp_open(&g_present, W, H, PAPP_SCALE_FIT_ASPECT)", f"p4g_papp_open(&g_present, W, H, {scale})")
     s = s.replace("spacekarting_r5", name).replace("Space Karting R5", label)
@@ -159,17 +170,16 @@ def bench_main(game, name, label, scale):
 
 FIT, INT = "PAPP_SCALE_FIT_ASPECT", "PAPP_SCALE_INTEGER"
 VARIANTS = (  # name, label, dither, aa, sides of the round kart's tub (0: Gil's), 640x480,
-              # SRAM chunks a thread (None: the SDK's 14), tile rows, scale
-    ("k60d_q16_t16", "K60D Q16 T16", True, False, 16, False, None, 16, FIT),
-    ("k60d_q16_t8", "K60D Q16 T8", True, False, 16, False, None, 8, FIT),
-    ("k60d_q16nd_t8", "K60D Q16ND T8", False, False, 16, False, None, 8, FIT),
-    ("k60d_ref_t8", "K60D REF T8", False, False, 0, False, None, 8, FIT),
+              # SRAM chunks a thread (None: the SDK's 14), tile rows, (ambient, diffuse) or None, scale
+    ("k60e_q16", "K60E Q16", True, False, 16, False, None, 16, None, FIT),
+    ("k60e_q16_l58", "K60E Q16 L58", True, False, 16, False, None, 16, ("0.58", "0.80"), FIT),
+    ("k60e_q16_l66", "K60E Q16 L66", True, False, 16, False, None, 16, ("0.66", "0.75"), FIT),
 )
 
 
 def prepare(engine, work, variant):
     """a copy of the engine checkout with sdk/'s e3d in it, the game changed for one app"""
-    name, label, dither, aa, sides, hd, sram, tile, scale = variant
+    name, label, dither, aa, sides, hd, sram, tile, light, scale = variant
     shutil.copytree(engine, work, ignore=shutil.ignore_patterns(".git", "build"))
     for part in ("include", "src"):
         shutil.rmtree(work / "e3d" / part)
@@ -183,6 +193,8 @@ def prepare(engine, work, variant):
     game = work / "game" / "spacekarting"
     if sides:
         rounded(game, sides)
+    if light:
+        lighting(game, *light)
     quality(game, dither, aa)
     bench_main(game, name, label, scale)
     if hd:
