@@ -29,12 +29,7 @@ def main():
           str(src/"e3d_simd_espv.c"):["-march=rv32imafc_zicsr_zifencei_xespv"]}
     assets=ROOT/"build/papp_assets";assets.mkdir(parents=True,exist_ok=True)
     icon(assets/"icon.png");(assets/"version.txt").write_text("0.1.0\n")
-    variants=[("p4g_material_demo","material_demo",[]),
-              ("neon_r13_400","neon_r13",["-DR13_W=400","-DR13_FAST_MAP=1"]),
-              ("neon_r13_480","neon_r13",["-DR13_W=480","-DR13_FAST_MAP=1"]),
-              ("neon_r13_ref480","neon_r13",["-DR13_W=480","-DR13_FAST_MAP=0"]),
-              ("neon_r13_spr","neon_r13",["-DR13_W=400","-DR13_FAST_MAP=1","-DR13_SPRITES=1"]),
-              ("p4g_sprite_demo","sprite_demo",[])]
+    variants=[("p4g_sprite_demo","sprite_demo",[])]
     if args.only:
         unknown=set(args.only)-{v[0] for v in variants}
         if unknown:raise SystemExit("No such app: "+", ".join(sorted(unknown)))

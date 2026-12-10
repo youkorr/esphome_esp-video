@@ -3,38 +3,36 @@
 The public engine API is e3d/include/e3d.h. It retains e3d names and existing geometry calls. Create a renderer with e3d_create(width,height,1 or 2), create/finalize meshes with e3d_mesh_create/e3d_mesh_finish, and initialize objects with e3d_object_init. Compose matrices T*R*S explicitly; the move/scale/rotate calls each construct a matrix. Camera looks along +X, +Y up, +Z right.
 
 ```c
-static const uint16_t pixels[4]={0xf800,0x07e0,0x001f,0xffff};
-static const uint8_t uv[4][2]={{0,0},{255,0},{255,255},{0,255}};
-e3d_material mat={.pixels={pixels},.width=2,.height=2,
-                   .levels=1,.filter=E3D_FILTER_BILINEAR,.emission=0};
-/* mesh is an already finalized 4-vertex mesh with white triangle colors */
 e3d_object obj;
-e3d_object_init(&obj,mesh);
-e3d_material_set(engine,0,&mat);
-e3d_object_set_material(&obj,0,uv,4);
-e3d_begin(engine,framebuffer,stride_pixels);
-e3d_draw(engine,&obj);
+e3d_object_init(&obj, mesh);          /* mesh: made by e3d_mesh_create + e3d_mesh_finish */
+e3d_begin(engine, framebuffer, stride_pixels);
+e3d_draw(engine, &obj);
 e3d_end(engine);
 ```
 
-- Eight material slots per renderer. The descriptor is copied; texture pointers and UV arrays are borrowed and must remain alive and immutable until the frame ends. Do not mutate meshes or textures while workers are drawing.
-- Material slots are set only between frames. Passing NULL to e3d_material_set clears a slot; passing NULL UV to e3d_object_set_material disables the object's selection.
-- Texture format RGB565, 1..256 pixels in each dimension, tightly packed, up to four levels. Caller supplies every level; dimensions halve by right shift, clamped to 1. No automatic mip generation. UV bytes 0..255 map to texture edges; duplicate vertices for seams. Nearest/bilinear selectable per material.
-- Mip selection is a conservative projected-edge heuristic per triangle, not exact per-fragment LOD. Texture coordinates are perspective-correct in the fast projected path. Near/guard-band-clipped triangles fall back to Gouraud in this preview. Floor, flat and wire modes retain original behavior.
-- Lighting is Gouraud-derived luminance modulating RGB565; emission sets a minimum luminance, not physically based light or bloom. Set triangle colors white for neutral texture colors. E3D_UNLIT can be used with white mesh colors for full-bright materials.
-- The 36-byte primitive layout is retained; texture modes carry two UV bytes and luminance per corner plus slot/LOD encoded in mode.
-- Legacy E3D_TEXTURED is the R13 fixed procedural-metal compatibility mode, not the general API. Use e3d_object_set_material for new code.
+`examples/hello/hello.h` is a whole frame in forty lines: a floor, three lit balls
+and a sprite.
+
 - Use p4g_target.h with your own backend callbacks; p4g_papp.h implements a two-buffer PAPP surface. Borrow writable pixels only between p4g_begin and p4g_end; submit invalidates the borrow. Do not write to submitted buffers. The compositor performs scale/rotation through its existing PPA path. Zero intermediate copies does not mean zero memory traffic: e3d still copies raster tiles to the target, and PPA writes panel buffers.
 
-## Picture quality, on for every game
+## Dithering and timing
 
-Two settings in `e3d_params`: dithering on by default, edge smoothing off by default:
+- `e3d_params.dither` (default `false`): smooth shading and floors are packed to
+  RGB565 through a fixed 4x4 ordered pattern, so a gradient keeps its in-between
+  shades instead of falling into bands of 8 (red, blue) and 4 (green). Fixed in
+  screen space: a still picture does not shimmer. Flat-coloured triangles and lines
+  are unchanged. Off by default so a game keeps its look until it asks for it.
+- Shading: each triangle is checked once for whether its colours can leave 0..255;
+  when they cannot, its spans skip the per-pixel clamps. The picture is the same.
+- `e3d_stats` adds where the frame goes: `t_geo_work_us` (all of the geometry, CPU
+  time over both cores) and of it `t_geo_shadow_us`, `t_geo_xform_us` and
+  `t_geo_light_us` (four clock reads an object); `prim_chunks`, `prim_chunks_sram`
+  (the primitives' chunks used, and of them in internal SRAM) and `tile_bufs_psram`.
+- Primitive chunks in internal SRAM: 8 a thread, as in the engine. A game may build
+  with `-DE3D_SRAM_CHUNKS=n`; more was worth about 0.7 ms of geometry on Space
+  Karting, and internal SRAM running short is what failed the Launcher's `sdio_write`.
 
-- `dither` (default `true`): smooth shading and floors are packed to RGB565 through a fixed 4x4 ordered pattern, so a gradient keeps its in-between shades instead of falling into bands of 8 (red, blue) and 4 (green). Fixed in screen space: a still picture does not shimmer. Flat-coloured triangles, lines and textures are unchanged. Spans that cannot reach full white skip the per-pixel clamps.
-- `aa` (default `0`; measured on a Waveshare 7B at 320x240 it cost 14.7 ms of CPU a frame and roughly doubled the raster time, so turn it on only where the frame rate allows): after the frame, each pixel is compared with its four neighbours, and on a stair step it is moved up to 3/8 of the way towards the neighbour across the edge (FXAA's sub-pixel idea). Straight edges, flat areas and the stride padding are never changed. It runs on each band in its internal-SRAM tile, on the core that drew it, and only the two rows at each band seam are done afterwards from the frame; the bands can be drawn in any order and give one picture. Thin one-pixel lines lose some brightness. The HUD is drawn after `e3d_end`, so text is not touched.
-- `e3d_stats.t_aa_us` reports the edge pass as CPU time, both cores added; it is included in `t_raster_us`. Set `aa = 0` or `dither = false` to compare or to win the time back.
-
-Single producer controls begin/draw/end and material registration. The upstream engine may use two internal worker threads. Destroy renderer before freeing assets if unsure about active frame lifetime. No API/ABI stability guarantee at preview stage.
+Single producer controls begin/draw/end. The upstream engine may use two internal worker threads. Destroy renderer before freeing assets if unsure about active frame lifetime. No API/ABI stability guarantee at preview stage.
 
 ## Sprites
 
@@ -141,12 +139,11 @@ in 256): `tests/sprite_ppa_test.c` checks it against a model of the PPA's blend.
 Whether it is faster is what the board says. Each blit goes through the Launcher's
 lock and the PPA driver, and waits for the PPA, so many small sprites may cost
 more than the CPU drawing them; a large, scaled or turned one is where the PPA
-should win. Two apps measure it on a real game, with 18 sprites over the race
+should win. An app measures it on a real game, with 18 sprites over the race
 (6 orbs with soft edges, 4 karts from a PAL8 sheet, 8 tinted icons), drawn by
 nobody, by the CPU and by the PPA in turn, 300 frames each
 (`examples/sprite_bench/sprite_overlay.h`):
 
-- `neon_r13_spr`, the ship of Neon R13: `/sd/neon_r13_spr_status.txt`
 - `k60e_spr`, Gil's Space Karting (`build_karting.py`): `/sd/k60e_spr_status.txt`
 
 Each status file gives, for `none`, `cpu` and `ppa`: frames, mean and worst frame

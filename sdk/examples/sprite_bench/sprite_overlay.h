@@ -6,7 +6,7 @@
  * A game's sprites over a game's 3D, drawn three ways in turn so one run
  * compares them on the same race: no sprites, sprites by the CPU
  * (e3d_sprite_draw), sprites by the PPA (p4g_ppa_sprite.h). 300 frames each,
- * round and round. Used by Neon R13 (the ship) and by Gil's Space Karting.
+ * round and round. Used by the k60e_spr build of Gil's Space Karting.
  *
  * The set is what a HUD over a race holds: 6 glowing orbs with soft edges
  * (RGB565A8 / ARGB8888), 4 karts from one PAL8 sheet, 8 icons in one MONO

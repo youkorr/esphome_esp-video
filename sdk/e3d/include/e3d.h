@@ -109,7 +109,6 @@ enum {
     E3D_FLAT         = 1u << 3,   /* one colour per triangle */
     E3D_WIRE         = 1u << 4,   /* edges only */
     E3D_HIDDEN       = 1u << 5,
-    E3D_TEXTURED     = 1u << 7,   /* R13 reference metal mode */
     E3D_UNLIT        = 1u << 6,   /* the triangle colours as they are */
 };
 
@@ -118,8 +117,6 @@ typedef struct {
     e3d_mat  m;                   /* model -> world */
     uint32_t flags;               /* E3D_* */
     int32_t  color;               /* 0xRRGGBB for the whole object, -1 = mesh colours */
-    const uint8_t (*material_uv)[2]; /* one pair per vertex, borrowed through e3d_end */
-    uint8_t material_slot;          /* internal: slot + 1; zero = disabled */
 } e3d_object;
 
 void e3d_object_init(e3d_object *o, const e3d_mesh *mesh);
@@ -154,30 +151,11 @@ typedef struct {
     bool  shadows;
     bool  fog_keep_bg;            /* true: pixels nothing was drawn on (a painted sky) keep their
                                      colours; false (default): they get all fog */
-    bool  dither;                 /* true (default): smooth shading keeps its in-between shades in
-                                     RGB565 through a fixed 4x4 pattern instead of turning into bands */
-    uint8_t aa;                   /* edge smoothing after the frame: 0 (default) off, 1 on; costly */
+    bool  dither;                 /* false (default); true: smooth shading keeps its in-between shades
+                                     in RGB565 through a fixed 4x4 pattern instead of turning into bands */
 } e3d_params;
 
 typedef struct e3d e3d_t;
-
-/* ESP32-P4 3D SDK v0.1 preview. Texture buffers are immutable, borrowed RGB565
- * arrays. Level 0 is width*height; next levels halve each dimension, min 1.
- * UV uses 0..255 on both axes with clamp addressing. Duplicate vertices for
- * UV seams. Use white mesh colours for neutral lighting. */
-#define E3D_MATERIAL_SLOTS 8
-#define E3D_MATERIAL_LEVELS 4
-enum { E3D_FILTER_NEAREST=0, E3D_FILTER_BILINEAR=1 };
-typedef struct {
-    const uint16_t *pixels[E3D_MATERIAL_LEVELS];
-    uint16_t width,height;
-    uint8_t levels,filter,emission; /* emission: minimum light, 0..255 */
-} e3d_material;
-/* Between frames only. NULL clears slot. Descriptor copied; pixel data borrowed. */
-bool e3d_material_set(e3d_t *e,unsigned slot,const e3d_material *m);
-/* Exactly one UV pair per mesh vertex. NULL uv disables material. */
-bool e3d_object_set_material(e3d_object *o,unsigned slot,const uint8_t (*uv)[2],int count);
-
 
 /* width x height target. threads: 1, or 2 to rasterise half the rows on core 1. */
 e3d_t *e3d_create(int width, int height, int threads);
@@ -205,8 +183,7 @@ void e3d_end(e3d_t *e);
 
 typedef struct {
     int objects, tris_in, tris_drawn, shadow_tris;
-    int t_geom_us, t_raster_us;   /* raster includes the edge smoothing */
-    int t_aa_us;                  /* of which the edge smoothing */
+    int t_geom_us, t_raster_us;
     /* where the frame's memory is: the primitives' chunks used (CHUNK each), how
      * many of them in internal SRAM (the rest in PSRAM, several times slower to
      * write and to read back), and the tile buffers that had to go to PSRAM */

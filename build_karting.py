@@ -5,11 +5,10 @@
 """Gil's Space Karting on the improved e3d of sdk/, as automatic benchmarks for
 60 frames a second: the 3D at 320x240 in Gil's own 400x240 surface, the race
 driven by itself for 2400 frames with the FPS counter on, then a CSV and a
-status file on the card (karting_bench.py, the SDK 0.3 format plus mean_aa_us).
+status file on the card (karting_bench.py, the SDK 0.3 format plus the geometry split).
 
-  k60e_q16        dithering and the round kart (16 sides), Gil's light
-  k60e_q16_l58    the same with more light: ambient 0.58, diffuse 0.80
-  k60e_q16_l66    the same with more still: ambient 0.66, diffuse 0.75
+  k60e_q16        dithering asked for (it is off by default) and the round kart
+                  (16 sides), Gil's light
   k60e_spr        k60e_q16 with 18 sprites over the race, drawn by nobody, the
                   CPU and the PPA in turn; the status file compares them
 
@@ -17,8 +16,7 @@ The CSV also splits the geometry: mean_geo_work_us (all of it, CPU time over
 both cores), of it mean_geo_shadow_us, mean_geo_xform_us, mean_geo_light_us.
 
 All fill the Waveshare 7B's 1024x600 panel (scaled to fit: 400x240 to 1000x600,
-800x480 to 1000x600). The AA is
-gone: measured on the board it cost 14.7 ms of CPU a frame. The status file
+800x480 to 1000x600). The status file
 also says where the frame's memory went (prim_chunks, prim_chunks_sram,
 tile_bufs_psram): primitives and tiles in PSRAM are the next suspect.
 
@@ -98,12 +96,11 @@ def lighting(game, ambient, diffuse):
     p.write_text(replace(s, "par->diffuse = 0.85f;", f"par->diffuse = {diffuse}f;"))
 
 
-def quality(game, dither, aa):
-    """the two passes, set explicitly whatever the SDK's defaults"""
+def quality(game, dither):
+    """dithering, set explicitly whatever the SDK's default (off)"""
     p = game / "render.c"
     p.write_text(replace(p.read_text(), "    par->fog_keep_bg = true;",
-                         f"    par->fog_keep_bg = true;\n    par->dither = {'true' if dither else 'false'};\n"
-                         f"    par->aa = {1 if aa else 0};"))
+                         f"    par->fog_keep_bg = true;\n    par->dither = {'true' if dither else 'false'};"))
 
 
 def highres(game):
@@ -146,11 +143,11 @@ def highres(game):
 
 
 def bench_main(game, name, label, scale):
-    """the automatic race with the FPS counter and the CSV, one column more: mean_aa_us"""
+    """the automatic race with the FPS counter and the CSV, with the geometry split"""
     s = karting_bench.benchmark(karting_bench.prepare(game))
     s = replace(s, "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris;",
-                "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris, aa_us, gwork, gshadow, gxform, glight;")
-    s = replace(s, "accum.tris += st->tris_drawn;", "accum.tris += st->tris_drawn;\n            accum.aa_us += (uint64_t)st->t_aa_us;\n"
+                "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris, gwork, gshadow, gxform, glight;")
+    s = replace(s, "accum.tris += st->tris_drawn;", "accum.tris += st->tris_drawn;\n"
                 "            accum.gwork += (uint64_t)st->t_geo_work_us; accum.gshadow += (uint64_t)st->t_geo_shadow_us;\n"
                 "            accum.gxform += (uint64_t)st->t_geo_xform_us; accum.glight += (uint64_t)st->t_geo_light_us;\n"
                 "            if (st->prim_chunks > bench_chunks) { bench_chunks = st->prim_chunks; bench_chunks_sram = st->prim_chunks_sram; }\n"
@@ -159,9 +156,9 @@ def bench_main(game, name, label, scale):
     s = replace(s, "    unsigned bench_frames = 0;", "    unsigned bench_frames = 0;\n    int bench_chunks = 0, bench_chunks_sram = 0, bench_tiles_psram = 0;")
     s = replace(s, r'profile_allocated=%d\ncomplete=%d\n",', r'profile_allocated=%d\ncomplete=%d\nprim_chunks=%d\nprim_chunks_sram=%d\ntile_bufs_psram=%d\n",')
     s = replace(s, "profile!=NULL,bench_frames==2400);", "profile!=NULL,bench_frames==2400,bench_chunks,bench_chunks_sram,bench_tiles_psram);")
-    s = replace(s, r"dma_sram_free,psram_free\n", r"dma_sram_free,psram_free,mean_aa_us,mean_geo_work_us,mean_geo_shadow_us,mean_geo_xform_us,mean_geo_light_us\n")
-    s = replace(s, r"%.2f,%lu,%lu,%lu,%lu\n", r"%.2f,%lu,%lu,%lu,%lu,%.2f,%.2f,%.2f,%.2f,%.2f\n")
-    s = replace(s, "(unsigned long)r->psram);", "(unsigned long)r->psram, r->aa_us/n, r->gwork/n, r->gshadow/n, r->gxform/n, r->glight/n);")
+    s = replace(s, r"dma_sram_free,psram_free\n", r"dma_sram_free,psram_free,mean_geo_work_us,mean_geo_shadow_us,mean_geo_xform_us,mean_geo_light_us\n")
+    s = replace(s, r"%.2f,%lu,%lu,%lu,%lu\n", r"%.2f,%lu,%lu,%lu,%lu,%.2f,%.2f,%.2f,%.2f\n")
+    s = replace(s, "(unsigned long)r->psram);", "(unsigned long)r->psram, r->gwork/n, r->gshadow/n, r->gxform/n, r->glight/n);")
     if scale != "PAPP_SCALE_FIT_ASPECT":
         s = replace(s, "p4g_papp_open(&g_present, W, H, PAPP_SCALE_FIT_ASPECT)", f"p4g_papp_open(&g_present, W, H, {scale})")
     s = s.replace("spacekarting_r5", name).replace("Space Karting R5", label)
@@ -199,26 +196,24 @@ def sprites(game, name):
 
 
 FIT, INT = "PAPP_SCALE_FIT_ASPECT", "PAPP_SCALE_INTEGER"
-VARIANTS = (  # name, label, dither, aa, sides of the round kart's tub (0: Gil's), 640x480,
-              # SRAM chunks a thread (None: the SDK's 14), tile rows, (ambient, diffuse) or None, scale,
+VARIANTS = (  # name, label, dither, sides of the round kart's tub (0: Gil's), 640x480,
+              # SRAM chunks a thread (None: the SDK's 8), tile rows, (ambient, diffuse) or None, scale,
               # the sprite benchmark over the race
-    ("k60e_q16", "K60E Q16", True, False, 16, False, None, 16, None, FIT, False),
-    ("k60e_q16_l58", "K60E Q16 L58", True, False, 16, False, None, 16, ("0.58", "0.80"), FIT, False),
-    ("k60e_q16_l66", "K60E Q16 L66", True, False, 16, False, None, 16, ("0.66", "0.75"), FIT, False),
-    ("k60e_spr", "K60E Sprites CPU/PPA", True, False, 16, False, None, 16, None, FIT, True),
+    ("k60e_q16", "K60E Q16", True, 16, False, None, 16, None, FIT, False),
+    ("k60e_spr", "K60E Sprites CPU/PPA", True, 16, False, None, 16, None, FIT, True),
 )
 
 
 def prepare(engine, work, variant):
     """a copy of the engine checkout with sdk/'s e3d in it, the game changed for one app"""
-    name, label, dither, aa, sides, hd, sram, tile, light, scale, spr = variant
+    name, label, dither, sides, hd, sram, tile, light, scale, spr = variant
     shutil.copytree(engine, work, ignore=shutil.ignore_patterns(".git", "build"))
     for part in ("include", "src"):
         shutil.rmtree(work / "e3d" / part)
         shutil.copytree(SDK / "e3d" / part, work / "e3d" / part)
     if sram is not None:   # the primitives' chunks one thread may keep in internal SRAM
         r = work / "e3d" / "src" / "e3d_render.c"
-        r.write_text(replace(r.read_text(), "#define E3D_SRAM_CHUNKS 14", f"#define E3D_SRAM_CHUNKS {sram}"))
+        r.write_text(replace(r.read_text(), "#define E3D_SRAM_CHUNKS 8", f"#define E3D_SRAM_CHUNKS {sram}"))
     if tile != 16:   # rows a band: two tiles of 8 rows leave 36 KB of SRAM to the primitives
         r = work / "e3d" / "src" / "e3d_render.c"
         r.write_text(replace(r.read_text(), "#define TILE_H  16", f"#define TILE_H  {tile}"))
@@ -227,7 +222,7 @@ def prepare(engine, work, variant):
         rounded(game, sides)
     if light:
         lighting(game, *light)
-    quality(game, dither, aa)
+    quality(game, dither)
     bench_main(game, name, label, scale)
     if spr:
         sprites(game, name)

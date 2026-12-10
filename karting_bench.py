@@ -35,7 +35,7 @@ def region(s, start, end, new):
 def prepare(game):
     path = game / "main.c"
     s = path.read_text(encoding="utf-8")
-    shutil.copyfile(ROOT / "examples/neon_r13/p4g_fps_hud.h", game / "p4g_fps_hud.h")
+    shutil.copyfile(ROOT / "include/p4g_fps_hud.h", game / "p4g_fps_hud.h")
     for name in ("p4g_target.h", "p4g_papp.h"):
         shutil.copyfile(ROOT / "include" / name, game / name)
     s = replace(s, "#include <sys/stat.h>", '#include <sys/stat.h>\n#include "p4g_fps_hud.h"\n#include "p4g_papp.h"')

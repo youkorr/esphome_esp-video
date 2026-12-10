@@ -1,7 +1,7 @@
 name: SDK 0.9 - K60E handoff
 on:
   push:
-    branches: [sdk/esp32p4-3d-v0.9-preview, sdk/esp32p4-3d-v0.9-sprites]
+    branches: [sdk/esp32p4-3d-v0.9-preview, sdk/esp32p4-3d-v0.9-sprites, sdk/esp32p4-3d-v0.9-gil]
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,15 +54,15 @@ jobs:
           git config --global --add safe.directory /tmp/e3d
           git config --global --add safe.directory /tmp/launcher
           python build_karting.py --engine /tmp/e3d --launcher /tmp/launcher
-          test "$(find build/SDcard/apps -name '*.papp' | wc -l)" -eq 4
-          python sdk/tools/build_papp.py --launcher /tmp/launcher --only p4g_sprite_demo --only neon_r13_spr
-          for app in p4g_sprite_demo neon_r13_spr; do
+          test "$(find build/SDcard/apps -name '*.papp' | wc -l)" -eq 2
+          python sdk/tools/build_papp.py --launcher /tmp/launcher --only p4g_sprite_demo
+          for app in p4g_sprite_demo; do
             test -f sdk/build/SDcard/apps/$app/$app.papp
             cp -r sdk/build/SDcard/apps/$app build/SDcard/apps/
           done
           mkdir -p /tmp/dist
           cp -r build/SDcard /tmp/dist/
-          cp README.md K60E_README.md SOURCE_REVISION.txt LICENSE /tmp/dist/
+          cp README.md SOURCE_REVISION.txt LICENSE /tmp/dist/
           git rev-parse HEAD > /tmp/dist/BUILD_REVISION.txt
       - uses: actions/upload-artifact@v4
         with:
