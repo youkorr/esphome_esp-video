@@ -175,3 +175,17 @@ side, pods, antennas, orange light strips drawn unlit), races Gil's Space Kartin
 on the panel what subdivision buys and costs. On a computer at 400x240 the two look
 almost alike: at that size the picture is set by the silhouettes and the pixels
 more than by the triangle count.
+
+## Silhouettes smoothed (`aa = 2`)
+
+`e3d_params.aa = 2` smooths only the outlines: a pixel where the depth jumps
+against a neighbour (an object against the background, or against something well
+behind it) becomes the 1-2-1 weighted mean of its 3x3 neighbourhood, so the
+stairs along an outline turn into in-between shades. Inside a surface the depth
+barely moves and nothing is touched; on Neon Duel about 1.2 % of the frame is
+filtered. It runs in each band while it is in internal SRAM, on the core that drew
+it, and needs no luma pass over the frame (what made `aa = 1` cost 14.7 ms). Thin
+parts one pixel wide (antennas) are softened too. `tests/silhouette_test.c` checks
+that only outline pixels change and that one and two threads agree.
+`neon_duel` alternates 300 frames without and 300 with; its CSV says which (`aa`)
+and what it cost (`mean_aa_us`).

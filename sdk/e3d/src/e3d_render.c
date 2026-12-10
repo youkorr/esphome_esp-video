@@ -93,6 +93,7 @@ typedef struct {
     uint16_t *c;
     int32_t *z;                    /* 1/x in 2.30, 0 = nothing */
     uint8_t *s;                    /* stencil: 1 floor, 2 shadowed floor */
+    uint16_t *keep;                /* two rows: the silhouette smoothing's copies of the rows as drawn */
     int y0, y1;
 } tile_t;
 
@@ -184,6 +185,7 @@ struct e3d {
 
 static void raster(e3d_t *e, int tid);
 static void aa_tile(const e3d_t *e, tile_t *tl);
+static void aa_tile_silhouettes(const e3d_t *e, tile_t *tl);
 static void geo_run(e3d_t *e, int tid);
 static bool light_batch_check(void (*light_batch)(const int16_t *, int16_t *, int, const int16_t *, int));
 
@@ -235,7 +237,8 @@ static bool tile_alloc(tile_t *t, int w)
     t->c = tile_buf(n * sizeof(uint16_t));
     t->z = tile_buf(n * sizeof(int32_t));
     t->s = tile_buf(n);
-    return t->c && t->z && t->s;
+    t->keep = tile_buf((size_t)w * 2 * sizeof(uint16_t));
+    return t->c && t->z && t->s && t->keep;
 }
 
 static void tile_free(tile_t *t)
@@ -243,6 +246,7 @@ static void tile_free(tile_t *t)
     if (t->c) free_fast(t->c);
     if (t->z) free_fast(t->z);
     if (t->s) free_fast(t->s);
+    if (t->keep) free_fast(t->keep);
     memset(t, 0, sizeof(*t));
 }
 
@@ -2146,7 +2150,10 @@ E3D_FAST static void raster_band(e3d_t *e, tile_t *tl, int band)
         fog_tile(e, tl);
     if (e->par.aa) {
         int64_t ta = now_us();
-        aa_tile(e, tl);
+        if (e->par.aa == 2)
+            aa_tile_silhouettes(e, tl);
+        else
+            aa_tile(e, tl);
         __atomic_fetch_add(&e->aa_us, (int32_t)(now_us() - ta), __ATOMIC_RELAXED);
     }
     if (e->stride == W) {
@@ -2258,6 +2265,61 @@ static void aa_tile(const e3d_t *e, tile_t *tl)
     }
 }
 
+/* Silhouettes only (aa = 2). A pixel is smoothed only where the depth jumps
+ * between it and a neighbour: an object against the background, or against
+ * something well behind it. That is the edge of a shape, where the stairs show;
+ * inside a surface, between two triangles of one mesh, the depth barely moves and
+ * nothing is touched. There the pixel becomes the 1-2-1 weighted mean of its 3x3
+ * neighbourhood as drawn: a box filter over the edge, so each stair step turns
+ * into the in-between shades a finer picture would have had there, on both sides
+ * of the edge. The depth test is a few integer compares in internal SRAM; the
+ * filter is paid only on edge pixels, a few percent of the frame. Each band is
+ * done on its own, by the core that drew it: its first and last rows take their
+ * missing neighbours from themselves. */
+static inline bool depth_edge(int32_t a, int32_t b)
+{
+    if (a == b)
+        return false;
+    if (!a || !b)
+        return true;                         /* something against nothing */
+    int32_t hi = a > b ? a : b, lo = a > b ? b : a;
+    return hi - lo > (hi >> 3);              /* more than an eighth nearer */
+}
+#define SPREAD565(c) (((uint32_t)(c) | (uint32_t)(c) << 16) & 0x07E0F81Fu)
+E3D_FAST static void aa_tile_silhouettes(const e3d_t *e, tile_t *tl)
+{
+    int w = e->w, rows = tl->y1 - tl->y0;
+    if (w < 3 || rows < 2)
+        return;
+    uint16_t *c = tl->c;
+    const int32_t *z = tl->z;
+    uint16_t *above = tl->keep, *keep = tl->keep + w;
+    memcpy(above, c, sizeof(uint16_t) * (size_t)w);
+    for (int y = 0; y < rows; y++) {
+        uint16_t *row = c + y * w;
+        memcpy(keep, row, sizeof(uint16_t) * (size_t)w);
+        const int32_t *zr = z + y * w, *zu = y > 0 ? zr - w : zr, *zd = y + 1 < rows ? zr + w : zr;
+        const uint16_t *n = y > 0 ? above : keep, *sth = y + 1 < rows ? row + w : keep;
+        for (int x = 1; x < w - 1; x++) {
+            int32_t zm = zr[x];
+            if (!depth_edge(zm, zr[x - 1]) && !depth_edge(zm, zr[x + 1]) && !depth_edge(zm, zu[x]) &&
+                !depth_edge(zm, zd[x]))
+                continue;
+            /* weights 1 2 1 / 2 4 2 / 1 2 1, sixteen in all, the three channels at once:
+             * spread, each field has room for sixteen times its largest value */
+            uint32_t acc = SPREAD565(n[x - 1]) + 2 * SPREAD565(n[x]) + SPREAD565(n[x + 1]) +
+                           2 * SPREAD565(keep[x - 1]) + 4 * SPREAD565(keep[x]) + 2 * SPREAD565(keep[x + 1]) +
+                           SPREAD565(sth[x - 1]) + 2 * SPREAD565(sth[x]) + SPREAD565(sth[x + 1]);
+            /* round each field, then divide by sixteen */
+            acc = ((acc + 0x01004008u) >> 4) & 0x07E0F81Fu;   /* + 8 in each field */
+            row[x] = (uint16_t)(acc | acc >> 16);
+        }
+        uint16_t *t = above;
+        above = keep;
+        keep = t;
+    }
+}
+
 /* The seam rows, after the frame: for each boundary between two bands the last row of the one
  * and the first of the next, from the frame buffer, with the scratch of tile 0. Each pair reads
  * four rows and writes two, and no pair reads a row another pair writes. */
@@ -2347,7 +2409,7 @@ void e3d_end(e3d_t *e)
     e->aa_us = 0;
     run(e, 1);
     int64_t ta = now_us();
-    if (e->par.aa)
+    if (e->par.aa == 1)   /* the silhouettes' pass smooths each band on its own */
         aa_seams(e);
     int64_t t2 = now_us();
     /* CPU time: the bands' share added over both cores, plus the seams */

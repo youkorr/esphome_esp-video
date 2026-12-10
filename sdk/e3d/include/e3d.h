@@ -156,7 +156,8 @@ typedef struct {
                                      colours; false (default): they get all fog */
     bool  dither;                 /* true (default): smooth shading keeps its in-between shades in
                                      RGB565 through a fixed 4x4 pattern instead of turning into bands */
-    uint8_t aa;                   /* edge smoothing after the frame: 0 (default) off, 1 on; costly */
+    uint8_t aa;                   /* edge smoothing: 0 (default) off; 1 every edge (costly);
+                                     2 the silhouettes only, where the depth jumps */
 } e3d_params;
 
 typedef struct e3d e3d_t;

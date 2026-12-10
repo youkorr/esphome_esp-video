@@ -14,52 +14,62 @@
 
 typedef struct { e3d_mesh *fighter, *lights, *kart, *kart_flame; } duel_assets;
 
-/* The fighter, after the dark angular one of the reference picture: a pointed
- * central hull, a large swept wing each side and a smaller one above it, a pod
- * under each wing, two antennas at the back, orange light strips. Nose along +x,
- * about 6.4 long and 6 across. Its lights are a second mesh, drawn unlit. */
-static const uint32_t F_TOP = 0x3d4856, F_BOT = 0x1b222b, F_PANEL = 0x8492a1, F_EDGE = 0x9eabb8,
-                      F_DARK = 0x12171d, F_GLOW = 0xff6a24, F_COCKPIT = 0xbfe6ff;
+/* The fighter, after the dark angular one of the reference picture, made an
+ * interceptor: a needle nose with canards, a hull widening into two big engines,
+ * sharply swept wings whose tips turn down, a smaller raised wing above each,
+ * twin antennas, orange-red light strips. Nose along +x, about 6.6 long and 5.2
+ * across. Its lights are a second mesh, drawn unlit, and its afterburners a third. */
+static const uint32_t F_TOP = 0x323b47, F_BOT = 0x161c23, F_PANEL = 0x6f7d8c, F_EDGE = 0xa3afbb,
+                      F_DARK = 0x0d1116, F_GLOW = 0xff5a1e, F_COCKPIT = 0xbfe6ff;
 
 static e3d_mesh *duel_fighter(void)
 {
     gb_reset();
-    /* hull: x, centre y, half height, half width; wide and flat at the wing roots */
+    /* hull: x, centre y, half height, half width; a needle in front, wide at the engines */
     static const float hull[][4] = {
-        { 3.2f, -0.12f, 0.02f, 0.02f }, { 2.6f, -0.1f, 0.13f, 0.18f }, { 1.6f, -0.04f, 0.26f, 0.38f },
-        { 0.6f, 0.f, 0.34f, 0.56f },    { -0.5f, 0.f, 0.37f, 0.7f },   { -1.4f, 0.f, 0.34f, 0.66f },
-        { -2.0f, 0.02f, 0.28f, 0.54f }, { -2.35f, 0.03f, 0.22f, 0.42f } };
-    gb_hull(hull, 8, 2, 12, 3.2f, F_TOP, F_BOT, F_PANEL, 0, F_DARK);
-    /* the canopy: a dark raised blade on the spine */
+        { 3.6f, -0.1f, 0.015f, 0.015f }, { 2.9f, -0.08f, 0.09f, 0.11f }, { 2.0f, -0.04f, 0.18f, 0.22f },
+        { 1.0f, 0.f, 0.27f, 0.36f },     { 0.f, 0.f, 0.32f, 0.5f },      { -1.2f, 0.f, 0.33f, 0.72f },
+        { -2.2f, 0.f, 0.3f, 0.78f },     { -2.9f, 0.f, 0.26f, 0.74f } };
+    gb_hull(hull, 8, 2, 12, 3.4f, F_TOP, F_BOT, F_PANEL, 0, F_DARK);
+    /* the canopy: a low dark blade, well forward */
     static const float canopy[][4] = {
-        { 2.0f, 0.18f, 0.02f, 0.04f }, { 1.4f, 0.3f, 0.12f, 0.18f }, { 0.5f, 0.37f, 0.17f, 0.24f },
-        { -0.4f, 0.35f, 0.13f, 0.19f }, { -1.0f, 0.31f, 0.03f, 0.06f } };
-    gb_hull(canopy, 5, 2, 8, 3.f, 0x26313d, F_DARK, 0, 0, 0);
+        { 2.1f, 0.12f, 0.02f, 0.04f }, { 1.5f, 0.22f, 0.11f, 0.15f }, { 0.7f, 0.29f, 0.14f, 0.19f },
+        { -0.1f, 0.28f, 0.1f, 0.15f }, { -0.7f, 0.25f, 0.02f, 0.05f } };
+    gb_hull(canopy, 5, 2, 8, 3.f, 0x1f2833, F_DARK, 0, 0, 0);
     for (int s = -1; s <= 1; s += 2) {
-        /* the large wing, low and swept back */
-        gb_wing(0.9f, -2.0f, -0.7f, -1.95f, s * 0.6f, s * 3.4f, -0.12f, 0.26f, 1, F_PANEL, F_BOT, F_EDGE);
-        /* the upper wing, set back and raised towards its tip */
+        /* canards */
+        gb_wing(1.9f, 1.25f, 1.35f, 1.05f, s * 0.22f, s * 0.95f, -0.02f, 0.07f, 1, F_PANEL, F_BOT, F_EDGE);
+        /* the main wing, sharply swept, from the engine's side */
+        gb_wing(0.2f, -2.2f, -1.9f, -2.65f, s * 0.7f, s * 2.25f, -0.1f, 0.2f, 1, F_PANEL, F_BOT, F_EDGE);
+        /* its tip, turned down */
         e3d_mat m, r;
-        e3d_move(&m, 0, 0.3f, s * 0.55f);
-        e3d_rotate(&r, (float)-s * 22.f, 0, 0);
+        e3d_move(&m, 0, -0.1f, s * 2.25f);
+        e3d_rotate(&r, (float)s * 35.f, 0, 0);
         e3d_mul(&m, &r);
         gb_tf(&m);
-        gb_wing(0.3f, -2.0f, -1.2f, -2.5f, 0.f, s * 2.7f, 0.f, 0.18f, 1, F_PANEL, F_BOT, F_EDGE);
+        gb_wing(-1.9f, -2.65f, -2.4f, -2.85f, 0.f, s * 0.6f, 0.f, 0.07f, 1, F_GLOW, F_GLOW, F_GLOW);
         gb_tf(NULL);
-        /* a pod under the wing, pointed in front like the hull */
-        e3d_move(&m, 0, -0.34f, s * 1.5f);
+        /* the upper wing, smaller, raised steeply */
+        e3d_move(&m, 0, 0.24f, s * 0.6f);
+        e3d_rotate(&r, (float)-s * 32.f, 0, 0);
+        e3d_mul(&m, &r);
         gb_tf(&m);
-        static const float pod[][4] = {
-            { 2.4f, 0.f, 0.03f, 0.03f }, { 1.8f, 0.f, 0.15f, 0.17f }, { 0.6f, 0.f, 0.22f, 0.25f },
-            { -1.2f, 0.f, 0.23f, 0.26f }, { -1.9f, 0.02f, 0.19f, 0.21f } };
-        gb_hull(pod, 5, 2, 8, 3.f, F_TOP, F_BOT, 0, 0, F_DARK);
+        gb_wing(-0.6f, -2.3f, -2.0f, -2.75f, 0.f, s * 1.45f, 0.f, 0.13f, 1, F_TOP, F_BOT, F_EDGE);
         gb_tf(NULL);
         /* an antenna at the back, leaning out */
-        e3d_move(&m, 0, 0.22f, s * 0.36f);
-        e3d_rotate(&r, (float)s * 12.f, 0, 0);
+        e3d_move(&m, 0, 0.2f, s * 0.3f);
+        e3d_rotate(&r, (float)s * 10.f, 0, 0);
         e3d_mul(&m, &r);
         gb_tf(&m);
-        gb_wing(-1.0f, -1.8f, -2.1f, -2.25f, 0.f, 1.25f, 0.f, 0.06f, 2, F_PANEL, F_PANEL, F_EDGE);
+        gb_wing(-1.6f, -2.3f, -2.55f, -2.7f, 0.f, 0.95f, 0.f, 0.05f, 2, F_PANEL, F_PANEL, F_EDGE);
+        gb_tf(NULL);
+        /* an engine at the hull's flank: a round nozzle, dark inside */
+        e3d_move(&m, 0, -0.04f, s * 0.48f);
+        gb_tf(&m);
+        static const float eng[][4] = {
+            { -0.6f, 0.f, 0.06f, 0.06f }, { -1.2f, 0.f, 0.24f, 0.24f }, { -2.5f, 0.f, 0.27f, 0.27f },
+            { -3.0f, 0.f, 0.25f, 0.25f }, { -3.15f, 0.f, 0.21f, 0.21f } };
+        gb_hull(eng, 5, 2, 10, 2.4f, F_PANEL, F_TOP, 0, 0, 0x2a0d05);
         gb_tf(NULL);
     }
     return gb_bake(35.f);
@@ -73,25 +83,25 @@ static void duel_strip(float x0, float z0, float x1, float z1, float y, float w,
     int a = gb_v(x0 + nx, y, z0 + nz), b = gb_v(x1 + nx, y, z1 + nz), c = gb_v(x1 - nx, y, z1 - nz),
         d = gb_v(x0 - nx, y, z0 - nz);
     float below[3] = { (x0 + x1) * 0.5f, y - 1.f, (z0 + z1) * 0.5f }, above[3] = { below[0], y + 1.f, below[2] };
-    gb_quad(a, b, c, d, col, below);   /* seen from above */
+    gb_quad(a, b, c, d, col, below);
     int e = gb_v(x0 + nx, y - 0.002f, z0 + nz), f = gb_v(x1 + nx, y - 0.002f, z1 + nz),
         g = gb_v(x1 - nx, y - 0.002f, z1 - nz), h = gb_v(x0 - nx, y - 0.002f, z0 - nz);
-    gb_quad(e, f, g, h, col, above);   /* and from below */
+    gb_quad(e, f, g, h, col, above);
 }
 
-/* the lights: orange strips along the wings' trailing edges and the pods, the
- * cockpit's light and the nose light */
+/* the lights: strips along the wings' trailing edges and the hull, the cockpit's
+ * light, a light in each nozzle */
 static e3d_mesh *duel_fighter_lights(void)
 {
     gb_reset();
     for (int s = -1; s <= 1; s += 2) {
-        duel_strip(-1.85f, s * 1.1f, -1.85f, s * 3.2f, 0.03f, 0.07f, F_GLOW);      /* main wing, top */
-        duel_strip(-1.85f, s * 1.1f, -1.85f, s * 3.2f, -0.27f, 0.07f, F_GLOW);     /* and beneath */
-        duel_strip(1.4f, s * 1.78f, -0.9f, s * 1.8f, -0.36f, 0.05f, F_GLOW);       /* the pod's side */
-        duel_strip(1.2f, s * 0.36f, -0.2f, s * 0.62f, 0.27f, 0.05f, F_GLOW);       /* along the hull */
+        duel_strip(-1.15f, s * 0.95f, -2.0f, s * 2.15f, 0.015f, 0.06f, F_GLOW);
+        duel_strip(-1.15f, s * 0.95f, -2.0f, s * 2.15f, -0.215f, 0.06f, F_GLOW);
+        duel_strip(1.6f, s * 0.21f, 0.2f, s * 0.44f, 0.21f, 0.04f, F_GLOW);
+        gb_sphere(-3.1f, -0.04f, s * 0.48f, 0.17f, 8, 4, 0xffd8a0, 0xffd8a0);   /* the nozzle's fire */
     }
-    gb_sphere(1.7f, 0.36f, 0.f, 0.11f, 8, 4, F_COCKPIT, F_COCKPIT);   /* the cockpit's light */
-    gb_sphere(2.95f, -0.12f, 0.f, 0.07f, 6, 3, 0xffb07a, 0xffb07a);    /* the nose light */
+    gb_sphere(1.55f, 0.27f, 0.f, 0.08f, 8, 4, F_COCKPIT, F_COCKPIT);
+    gb_sphere(3.35f, -0.1f, 0.f, 0.05f, 6, 3, 0xffb07a, 0xffb07a);
     return gb_bake(80.f);
 }
 
@@ -190,11 +200,16 @@ static void duel(e3d_t *e, const r13_assets *a, const duel_assets *d, int frame)
 {
     int phase = frame % 100, cycle = frame / 100;
     float tx = 24.f - phase * .095f, ty = .12f, tz = 1.6f * sinf(cycle * 1.73f + .5f);
-    const float ship_x = 8.2f, sy = -1.05f;
-    float sz = -1.0f + .55f * sinf(frame * .026f);
-    float roll = 22.f * sinf(frame * .026f);
-    e3d_mat ship_model;
-    model(&ship_model, ship_x, sy, sz, .78f, .78f, .78f, roll);
+    const float ship_x = 7.6f;
+    /* a weave: the bank follows the turn, as an aircraft's does */
+    float sz = -0.75f + .8f * sinf(frame * .03f), sy = -1.0f + .12f * sinf(frame * .047f);
+    float roll = -38.f * cosf(frame * .03f), yaw = 7.f * cosf(frame * .03f);
+    e3d_mat ship_model, rr, sc;
+    e3d_move(&ship_model, ship_x, sy, sz);
+    e3d_rotate(&rr, roll, yaw, -4.f);
+    e3d_mul(&ship_model, &rr);
+    e3d_scale(&sc, .6f, .6f, .6f);
+    e3d_mul(&ship_model, &sc);
     {
         e3d_object o;
         e3d_object_init(&o, d->fighter);
@@ -206,12 +221,19 @@ static void duel(e3d_t *e, const r13_assets *a, const duel_assets *d, int frame)
         o.flags = E3D_NO_SHADOW | E3D_UNLIT | E3D_DOUBLE_SIDED;
         e3d_draw(e, &o);
     }
-    /* the exhausts: unlit, in the engines' mouths, turning with the hull */
+    /* the afterburners: a flame out of each nozzle, flickering */
     for (int j = -1; j <= 1; j += 2) {
-        float core[3] = { -2.35f, 0.03f, j * 0.25f };
-        e3d_apply(&ship_model, core);
-        float glow = 1.f + .15f * sinf(frame * .9f + j);
-        object(e, a->spark, core[0], core[1], core[2], .05f, .12f * glow, .12f * glow, roll, E3D_UNLIT, 0x8fe6ff);
+        e3d_mat f = ship_model, t;
+        e3d_move(&t, -3.1f, -0.04f, j * 0.48f);
+        e3d_mul(&f, &t);
+        e3d_scale(&t, .8f + .25f * sinf(frame * .9f + j * 1.7f), .7f, .7f);
+        e3d_mul(&f, &t);
+        e3d_object fo;
+        e3d_object_init(&fo, d->kart_flame);
+        fo.m = f;
+        fo.color = (frame / 3 + j) & 1 ? 0x8fd8ff : 0xffb060;
+        fo.flags = E3D_UNLIT | E3D_NO_SHADOW | E3D_FLAT;
+        e3d_draw(e, &fo);
     }
     /* Gil's kart on the floor, the other side, a little behind, swaying */
     {
@@ -244,7 +266,7 @@ static void duel(e3d_t *e, const r13_assets *a, const duel_assets *d, int frame)
         object(e, a->spark, tx, ty, tz, .28f, .28f, .28f, 0, E3D_UNLIT, 0xffcb45);
     }
     if (phase >= 36 && phase < 50) {
-        float muzzle[3] = { 3.2f, -0.12f, 0.f }, target[3] = { tx, ty, tz };
+        float muzzle[3] = { 3.6f, -0.1f, 0.f }, target[3] = { tx, ty, tz };
         e3d_apply(&ship_model, muzzle);
         float f = (phase - 36) / 13.f, back = fmaxf(0.f, f - .24f);
         float p[3], q[3];

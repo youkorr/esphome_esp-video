@@ -292,6 +292,26 @@ int main(int argc,char **argv){
         for(int j=0;j<(W+8)*H;++j)p[j]=0x1234;
         scene(e,&assets,&t,p,W+8,frames[i]);
         if(e3d_get_stats(e)->tris_drawn<=0)return 4;
+#if R13_DUEL
+        if(argc>1){   /* the same frame with the silhouettes smoothed, beside it */
+            static uint16_t q[(W+8)*H];
+            e3d_params_get(e)->aa=2;
+            for(int j=0;j<(W+8)*H;++j)q[j]=0x1234;
+            scene(e,&assets,&t,q,W+8,frames[i]);
+            e3d_params_get(e)->aa=0;
+            for(int y=0;y<H;++y)for(int x=W;x<W+8;++x)if(q[y*(W+8)+x]!=0x1234)return 11;
+            char name[256];snprintf(name,sizeof(name),"%s/r13d_aa_%d_%03d.ppm",argv[1],W,frames[i]);
+            FILE *f=fopen(name,"wb");if(!f)return 6;
+            fprintf(f,"P6\n%d %d\n255\n",W,H);
+            for(int y=0;y<H;++y)for(int x=0;x<W;++x){
+                uint16_t c=q[y*(W+8)+x];
+                unsigned char v[]={ (unsigned char)((c>>11)*255/31),
+                    (unsigned char)(((c>>5)&63)*255/63),(unsigned char)((c&31)*255/31)};
+                fwrite(v,1,3,f);
+            }
+            fclose(f);
+        }
+#endif
         for(int y=0;y<H;++y)for(int x=W;x<W+8;++x)
             if(p[y*(W+8)+x]!=0x1234)return 5;
         if(argc>1){
@@ -344,7 +364,7 @@ int main(int argc,char **argv){
 #define CSV "/sd/neon_r13_400.csv"
 #endif
 PAPP_MANIFEST(.id=APP_ID,.name=APP_NAME,.version=PAPP_APP_VERSION,.main_stack=16384);
-typedef struct{uint32_t n;uint64_t time,geometry,raster,present;uint32_t dma,tri;} sample_t;
+typedef struct{uint32_t n;uint64_t time,geometry,raster,present,aa_us;uint32_t dma,tri,aa;} sample_t;
 int main(int argc,char **argv){
     (void)argc;(void)argv;
     p4g_papp display={0};tunnel_t t={0};
@@ -360,9 +380,9 @@ int main(int argc,char **argv){
     t.rays=papp_alloc(W*H*sizeof(*t.rays),PAPP_MEM_LARGE,64);
     if(!t.atlas||!t.rays||!init_rays(t.rays))goto done;init_atlas(t.atlas);
     if(R13_FAST_MAP)pack_rays(t.rays);
-    samples=papp_alloc(60*sizeof(*samples),PAPP_MEM_LARGE,64);
+    samples=papp_alloc(64*sizeof(*samples),PAPP_MEM_LARGE,64);
     if(!samples)goto done;
-    memset(samples,0,60*sizeof(*samples));configure(e,&t);rc=0;
+    memset(samples,0,64*sizeof(*samples));configure(e,&t);rc=0;
     sample_t a={0};unsigned fps=0;
 #if R13_SPRITES
     static spr_overlay ov;
@@ -370,6 +390,14 @@ int main(int argc,char **argv){
 #endif
     for(int frame=0;frame<FRAMES&&!papp_exit_requested();++frame){
         int64_t start=papp_time_us();
+#if R13_DUEL
+        /* 300 frames without smoothing, 300 with the silhouettes smoothed, in turn */
+        int aa=(frame/300)%2?2:0;
+        e3d_params_get(e)->aa=(uint8_t)aa;
+        if(a.n&&a.aa!=(uint32_t)aa){a.dma=papp_mem_free_size(PAPP_MEM_FAST|PAPP_MEM_DMA);
+            samples[used++]=a;a=(sample_t){0};}
+        a.aa=(uint32_t)aa;
+#endif
         if(!p4g_begin(&display.target)){rc=2;break;}
         scene(e,&assets,&t,display.target.pixels,display.target.stride,frame);
 #if R13_SPRITES
@@ -384,16 +412,17 @@ int main(int argc,char **argv){
         spr_overlay_frame(&ov,p1-start);
 #endif
         const e3d_stats *st=e3d_get_stats(e);
-        ++a.n;a.time+=p1-start;a.present+=p1-p0;a.geometry+=st->t_geom_us;a.raster+=st->t_raster_us;a.tri+=st->tris_drawn;
+        ++a.n;a.time+=p1-start;a.present+=p1-p0;a.geometry+=st->t_geom_us;a.raster+=st->t_raster_us;a.tri+=st->tris_drawn;a.aa_us+=st->t_aa_us;
         if(a.n==60){a.dma=papp_mem_free_size(PAPP_MEM_FAST|PAPP_MEM_DMA);
-            samples[used++]=a;fps=(unsigned)(a.n*1000000ull/a.time);a=(sample_t){0};}
+            uint32_t keep_aa=a.aa;
+            samples[used++]=a;fps=(unsigned)(a.n*1000000ull/a.time);a=(sample_t){0};a.aa=keep_aa;}
     }
     if(a.n){a.dma=papp_mem_free_size(PAPP_MEM_FAST|PAPP_MEM_DMA);samples[used++]=a;}
     FILE *f=fopen(CSV,"w");
     if(f){
-        fprintf(f,"frames,mean_frame_us,mean_geom_us,mean_raster_us,mean_present_us,mean_tris,dma_free\n");
+        fprintf(f,"frames,mean_frame_us,mean_geom_us,mean_raster_us,mean_present_us,mean_tris,dma_free,aa,mean_aa_us\n");
         for(int i=0;i<used;++i){sample_t *s=&samples[i];double n=s->n;
-            fprintf(f,"%lu,%.2f,%.2f,%.2f,%.2f,%.2f,%lu\n",(unsigned long)s->n,s->time/n,s->geometry/n,s->raster/n,s->present/n,s->tri/n,(unsigned long)s->dma);}
+            fprintf(f,"%lu,%.2f,%.2f,%.2f,%.2f,%.2f,%lu,%lu,%.2f\n",(unsigned long)s->n,s->time/n,s->geometry/n,s->raster/n,s->present/n,s->tri/n,(unsigned long)s->dma,(unsigned long)s->aa,s->aa_us/n);}
         fclose(f);
     }else{papp_log("R13: CSV open failed\n");rc=4;}
 #if R13_SPRITES
