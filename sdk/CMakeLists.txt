@@ -67,3 +67,9 @@ endif()
 add_executable(sprite_demo examples/sprite_demo/main.c)
 target_link_libraries(sprite_demo PRIVATE p4g)
 add_test(NAME sprite_demo COMMAND sprite_demo)
+
+# Original SCARAB X-9 game: portable simulation and actual E3D render tests.
+add_executable(scarab_x9_host ../games/scarab_x9/main.c)
+target_compile_definitions(scarab_x9_host PRIVATE SCARAB_HOST)
+target_link_libraries(scarab_x9_host PRIVATE p4g)
+add_test(NAME scarab_x9 COMMAND scarab_x9_host)
