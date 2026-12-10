@@ -27,3 +27,9 @@ foreach(w 400 480)
     target_link_libraries(neon_r13_${w} PRIVATE p4g)
     add_test(NAME neon_r13_${w} COMMAND neon_r13_${w})
 endforeach()
+
+# Original SCARAB X-9 game: portable simulation and actual E3D render tests.
+add_executable(scarab_x9_host ../games/scarab_x9/main.c)
+target_compile_definitions(scarab_x9_host PRIVATE SCARAB_HOST)
+target_link_libraries(scarab_x9_host PRIVATE p4g)
+add_test(NAME scarab_x9 COMMAND scarab_x9_host)

@@ -1,0 +1,53 @@
+name: SCARAB X-9 - SDK 0.9 game
+on:
+  push:
+    branches: [game/scarab-x9-v0.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S sdk -B build/host
+          cmake --build build/host -j2
+          ctest --test-dir build/host --output-on-failure
+          mkdir -p build/previews
+          build/host/scarab_x9_host build/previews
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scarab-x9-previews
+          path: build/previews/
+          if-no-files-found: error
+  papp:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned Launcher
+        shell: bash
+        run: |
+          git init /tmp/launcher
+          git -C /tmp/launcher fetch --depth=1 https://github.com/giltal/ESP32_P4_Launcher.git "$(cat sdk/reference/LAUNCHER_SDK_REVISION.txt)"
+          git -C /tmp/launcher checkout --detach FETCH_HEAD
+          git -C /tmp/launcher submodule update --init --recursive
+      - name: Build game and benchmark
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory /tmp/launcher
+          python games/scarab_x9/build.py --launcher /tmp/launcher
+          mkdir -p /tmp/dist
+          cp -r build/SDcard /tmp/dist/
+          cp games/scarab_x9/README.md LICENSE /tmp/dist/
+          git rev-parse HEAD > /tmp/dist/BUILD_REVISION.txt
+          test "$(find /tmp/dist -name '*.papp' | wc -l)" -eq 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scarab-x9-SDcard
+          path: /tmp/dist/
+          if-no-files-found: error
