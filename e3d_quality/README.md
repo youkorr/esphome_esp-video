@@ -24,17 +24,19 @@ drives the race by itself for 2400 frames with the FPS counter on, then
 writes `/sd/<app>.csv` (the SDK 0.3 columns plus `mean_aa_us`) and
 `/sd/<app>_status.txt`, and quits.
 
-| App | Dither | AA | Round kart, smoother walls | PPA scaling |
-|---|---|---|---|---|
-| K60 REF FIT | off | off | no (Gil's) | fit the panel |
-| K60 REF INT | off | off | no | x2, 800x480 with borders |
-| K60 Q FIT | on | off | yes | fit the panel |
-| K60 Q INT | on | off | yes | x2 |
-| K60 QAA INT | on | on | yes | x2 |
+| App | Dither | Round kart, smoother walls | PPA scaling |
+|---|---|---|---|
+| K60B REF | off | no (Gil's) | x2 |
+| K60B D | on | no | x2 |
+| K60B Q16 | on | yes, 16 sides | x2 |
+| K60B Q24 | on | yes, 24 sides | x2 |
 
-REF against Q is what the quality costs, Q INT against QAA INT what the AA
-costs, FIT against INT what the Launcher's PPA pass costs (a smaller output
-under `PAPP_SCALE_INTEGER`). Each app has its own id and data folder, so it
+REF against D is what the dither costs, D against Q16 and Q24 what the round
+kart costs. x2 makes 400x240 exactly 800x480, the Waveshare 7B's panel. The
+status file also says where the frame's memory went: `prim_chunks` (chunks
+of 128 primitives used at the busiest frame), `prim_chunks_sram` (of them in
+internal SRAM, the rest in PSRAM) and `tile_bufs_psram` (tile buffers that
+did not fit in SRAM). Each app has its own id and data folder, so it
 installs beside Gil's Space Karting. Copy `SDcard/apps/*` into the card's
 `apps` folder; nothing is flashed.
 
@@ -54,3 +56,24 @@ per-pixel clamps on every span that cannot reach full white.
 
 Not measured on a board yet: everything above. A PC has one thread and
 caches that hide PSRAM, so its timings cannot show either change.
+
+### The first series (k60_*), measured on the Waveshare 7B
+
+| App | triangles | geometry | raster | AA | frame |
+|---|---|---|---|---|---|
+| k60_ref_fit | ~1450 | 6 ms | 9.3 ms | - | 18.5 ms |
+| k60_q_fit | ~2100 | 9 ms | 11.7 ms | - | 24 ms |
+| k60_qaa_int | ~2100 | 8 ms | 20 ms | 14.7 ms CPU | 31 ms |
+
+At 60 Hz a frame over 16.7 ms is shown every second refresh, so all of them
+were shown at about 30 FPS. The AA is gone for that. FIT against INT was
+1 ms, so the PPA pass is no longer what holds a frame back.
+
+The rasteriser now decides once per triangle whether its colours can need
+clamping (the corners clear of 0 and of white by a margin, no gradient steep
+enough for rounding to matter) instead of three clamps and three range
+checks on every span: most spans are a few pixels long. The pixels are
+identical, checked by hashing every frame of a race with the old and the new
+engine; on a PC the raster is 8 to 15 % faster. A round kart only near the
+camera was tried and dropped: in a race the karts stay within 35 m of it.
+

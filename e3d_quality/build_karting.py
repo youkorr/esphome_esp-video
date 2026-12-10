@@ -7,15 +7,15 @@
 driven by itself for 2400 frames with the FPS counter on, then a CSV and a
 status file on the card (karting_bench.py, the SDK 0.3 format plus mean_aa_us).
 
-  k60_ref_fit    the original picture (no dither, no AA, Gil's kart), scaled to fit the panel
-  k60_ref_int    the same, scaled by a whole factor (x2: 800x480, borders): a smaller PPA pass
-  k60_q_fit      dithering and the round kart, no AA, scaled to fit
-  k60_q_int      the same, scaled x2
-  k60_qaa_int    dithering, the round kart and the edge smoothing, scaled x2
+  k60b_ref     Gil's picture and kart, no dither
+  k60b_d       the same with dithering: what the dither costs
+  k60b_q16     dithering and the round kart with 16 sides: the candidate for 60 FPS
+  k60b_q24     dithering and the round kart with 24 sides, as k60_q_int was
 
-ref against q says what the quality costs, q against qaa what the AA costs,
-fit against int what the Launcher's PPA pass costs. Each app has its own id
-and data folder and installs beside Gil's Space Karting.
+All are scaled x2 (400x240 to 800x480, the Waveshare 7B exactly). The AA is
+gone: measured on the board it cost 14.7 ms of CPU a frame. The status file
+also says where the frame's memory went (prim_chunks, prim_chunks_sram,
+tile_bufs_psram): primitives and tiles in PSRAM are the next suspect.
 
   python e3d_quality/build_karting.py --engine /tmp/e3d --launcher /tmp/launcher
 """
@@ -56,8 +56,10 @@ static void smooth_profile(const float *x, const float *r, const float *y, int n
 }"""
 
 
-def rounded(game):
-    """the rounder kart and smoother walls: same colours, collisions, track and detail range"""
+def rounded(game, sides=24):
+    """the rounder kart and smoother walls: same colours, collisions, track and detail range.
+    sides: around the tub; 16 is the cheaper kart, its pods, nozzle, helmet and flame coarser too"""
+    pod, helmet, flame = (16, "16, 10", 12) if sides >= 24 else (10, "12, 7", 8)
     gfx, kart, track = (game / f for f in ("gfx.c", "kart.c", "track.c"))
     s = gfx.read_text()
     s = replace(s, "#define RMAX_K 10", "#define RMAX_K 24")
@@ -67,13 +69,13 @@ def rounded(game):
     # the tub: the same 6 stations plus one on a curve between each pair, 24 sides
     s = replace(s, "b_round(xs, rs, yc, 6, 8, 0.6f, d->body",
                 "float fx[11], fr[11], fy[11];\n        smooth_profile(xs, rs, yc, 6, fx, fr, fy);\n"
-                "        b_round(fx, fr, fy, 11, 24, 0.6f, d->body")
+                f"        b_round(fx, fr, fy, 11, {sides}, 0.6f, d->body")
     s = replace(s, "/* ── Models: nose along +x, y up, z to the right ─────────────────────────── */", SMOOTH_PROFILE)
     # the pods and the flame share an anchor up to their colour
-    s = replace(s, "b_round(xs, rs, yc, 3, 6, 1.f, d->dark", "b_round(xs, rs, yc, 3, 16, 1.f, d->dark")
-    s = replace(s, "b_round(xs, rs, yc, 3, 6, 1.f, 0xFFFFFF", "b_round(xs, rs, yc, 3, 12, 1.f, 0xFFFFFF")
-    s = replace(s, "b_round(xs, rs, yc, 2, 6, 1.f", "b_round(xs, rs, yc, 2, 16, 1.f")
-    s = replace(s, "0.3f, 8, 5, d->helmet", "0.3f, 16, 10, d->helmet")
+    s = replace(s, "b_round(xs, rs, yc, 3, 6, 1.f, d->dark", f"b_round(xs, rs, yc, 3, {pod}, 1.f, d->dark")
+    s = replace(s, "b_round(xs, rs, yc, 3, 6, 1.f, 0xFFFFFF", f"b_round(xs, rs, yc, 3, {flame}, 1.f, 0xFFFFFF")
+    s = replace(s, "b_round(xs, rs, yc, 2, 6, 1.f", f"b_round(xs, rs, yc, 2, {pod}, 1.f")
+    s = replace(s, "0.3f, 8, 5, d->helmet", f"0.3f, {helmet}, d->helmet")
     s = replace(s, "return b_bake(35.f);", "return b_bake(52.f);")
     kart.write_text(s)
     # walls: smoother shading and softer tone jumps; the detail range is Gil's, for the 60 FPS budget
@@ -97,7 +99,13 @@ def bench_main(game, name, label, scale):
     s = karting_bench.benchmark(karting_bench.prepare(game))
     s = replace(s, "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris;",
                 "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris, aa_us;")
-    s = replace(s, "accum.tris += st->tris_drawn;", "accum.tris += st->tris_drawn;\n            accum.aa_us += (uint64_t)st->t_aa_us;")
+    s = replace(s, "accum.tris += st->tris_drawn;", "accum.tris += st->tris_drawn;\n            accum.aa_us += (uint64_t)st->t_aa_us;\n"
+                "            if (st->prim_chunks > bench_chunks) { bench_chunks = st->prim_chunks; bench_chunks_sram = st->prim_chunks_sram; }\n"
+                "            bench_tiles_psram = st->tile_bufs_psram;")
+    # the memory the frame used, at its busiest: primitives in SRAM or PSRAM, tiles in PSRAM
+    s = replace(s, "    unsigned bench_frames = 0;", "    unsigned bench_frames = 0;\n    int bench_chunks = 0, bench_chunks_sram = 0, bench_tiles_psram = 0;")
+    s = replace(s, r'profile_allocated=%d\ncomplete=%d\n",', r'profile_allocated=%d\ncomplete=%d\nprim_chunks=%d\nprim_chunks_sram=%d\ntile_bufs_psram=%d\n",')
+    s = replace(s, "profile!=NULL,bench_frames==2400);", "profile!=NULL,bench_frames==2400,bench_chunks,bench_chunks_sram,bench_tiles_psram);")
     s = replace(s, r"dma_sram_free,psram_free\n", r"dma_sram_free,psram_free,mean_aa_us\n")
     s = replace(s, r"%.2f,%lu,%lu,%lu,%lu\n", r"%.2f,%lu,%lu,%lu,%lu,%.2f\n")
     s = replace(s, "(unsigned long)r->psram);", "(unsigned long)r->psram, r->aa_us/n);")
@@ -110,25 +118,24 @@ def bench_main(game, name, label, scale):
 
 
 FIT, INT = "PAPP_SCALE_FIT_ASPECT", "PAPP_SCALE_INTEGER"
-VARIANTS = (  # name, label, dither, aa, round kart, scale
-    ("k60_ref_fit", "K60 REF FIT", False, False, False, FIT),
-    ("k60_ref_int", "K60 REF INT", False, False, False, INT),
-    ("k60_q_fit", "K60 Q FIT", True, False, True, FIT),
-    ("k60_q_int", "K60 Q INT", True, False, True, INT),
-    ("k60_qaa_int", "K60 QAA INT", True, True, True, INT),
+VARIANTS = (  # name, label, dither, aa, sides around the round kart's tub (0: Gil's kart), scale
+    ("k60b_ref", "K60B REF", False, False, 0, INT),
+    ("k60b_d", "K60B D", True, False, 0, INT),
+    ("k60b_q16", "K60B Q16", True, False, 16, INT),
+    ("k60b_q24", "K60B Q24", True, False, 24, INT),
 )
 
 
 def prepare(engine, work, variant):
     """a copy of the engine checkout with sdk/'s e3d in it, the game changed for one app"""
-    name, label, dither, aa, round_kart, scale = variant
+    name, label, dither, aa, sides, scale = variant
     shutil.copytree(engine, work, ignore=shutil.ignore_patterns(".git", "build"))
     for part in ("include", "src"):
         shutil.rmtree(work / "e3d" / part)
         shutil.copytree(SDK / "e3d" / part, work / "e3d" / part)
     game = work / "game" / "spacekarting"
-    if round_kart:
-        rounded(game)
+    if sides:
+        rounded(game, sides)
     quality(game, dither, aa)
     bench_main(game, name, label, scale)
     return game

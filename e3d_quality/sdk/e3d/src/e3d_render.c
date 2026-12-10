@@ -207,11 +207,15 @@ static int worker_main(void *arg)
 /* A tile buffer in internal SRAM while that leaves DMA_RESERVE of it, else in PSRAM (slower):
  * with too little left the SD card can't read or write (a launcher with Bluetooth up has
  * ~150 KB free; two 320-wide tiles are 72 KB) */
+static int s_tile_bufs_psram;   /* counted for e3d_stats */
+
 static void *tile_buf(size_t n)
 {
 #ifndef E3D_HOST
-    if (e3d_port_dma_free() < DMA_RESERVE + n + 1024)
+    if (e3d_port_dma_free() < DMA_RESERVE + n + 1024) {
+        s_tile_bufs_psram++;
         return e3d_port_ext_alloc(n);
+    }
 #endif
     return alloc_fast(n);
 }
@@ -1832,6 +1836,23 @@ E3D_FAST static void raster_tri(const e3d_t *e, const prim_t *p, tile_t *tl)
 #undef GRADS
     int32_t dr = (int32_t)drdx, dg = (int32_t)dgdx, db = (int32_t)dbdx;
     float rr = r0 + drdy * (py - y0), gr = g0 + dgdy * (py - y0), br = b0 + dbdy * (py - y0);
+    /* Every pixel centre a span takes is inside the triangle, so its colours lie
+     * between the corners'. With the corners clear of 0 and of the top by a
+     * margin, and no gradient so steep that the edges' rounding could carry a
+     * colour out of it, nothing needs clamping: decided here once instead of on
+     * every row (three clamps and three range checks a span, most spans being a
+     * few pixels long). */
+    int lo = 255, hi = 0;
+    for (int k = 0; k < 3; k++) {
+        int a = p->r[k], b = p->g[k], c = p->b[k];
+        lo = a < lo ? a : lo; lo = b < lo ? b : lo; lo = c < lo ? c : lo;
+        hi = a > hi ? a : hi; hi = b > hi ? b : hi; hi = c > hi ? c : hi;
+    }
+    const float steep = 512.f * 65536.f;
+    bool tame = lo >= 2 && fabsf(drdx) < steep && fabsf(dgdx) < steep && fabsf(dbdx) < steep &&
+                fabsf(drdy) < steep && fabsf(dgdy) < steep && fabsf(dbdy) < steep;
+    bool dfast = e->par.dither && tame && hi <= 255 - 8 - 2;   /* a dither step up to 7.5, 2 for rounding */
+    bool pfast = !e->par.dither && tame && hi <= 255 - 2;
 
     for (int y = ys; y < ye; y++, xa += dxa, xb += dxb, row0 += W, wr += dwdy, rr += drdy, gr += dgdy, br += dbdy) {
         ROW_SPAN();
@@ -1842,6 +1863,40 @@ E3D_FAST static void raster_tri(const e3d_t *e, const prim_t *p, tile_t *tl)
         int32_t *zb = tl->z + row0 + xs;
         float dx = (float)xs + 0.5f - x0;
         int32_t w = (int32_t)(wr + dwdx * dx);
+        if (dfast | pfast) {
+            int32_t cr = (int32_t)(rr + drdx * dx), cg = (int32_t)(gr + dgdx * dx), cb = (int32_t)(br + dbdx * dx);
+            if (dfast) {
+                const uint8_t *bt = k_bayer4[y & 3];
+                if (mode == M_FLOOR) {
+                    uint8_t *sb = tl->s + row0 + xs;
+                    for (int i = 0; i < n; i++, w += dw, cr += dr, cg += dg, cb += db) {
+                        zb[i] = w;
+                        sb[i] = 1;
+                        fb[i] = pack565_dn(cr, cg, cb, bt[(xs + i) & 3]);
+                    }
+                } else {
+                    for (int i = 0; i < n; i++, w += dw, cr += dr, cg += dg, cb += db)
+                        if (w > zb[i]) {
+                            zb[i] = w;
+                            fb[i] = pack565_dn(cr, cg, cb, bt[(xs + i) & 3]);
+                        }
+                }
+            } else if (mode == M_FLOOR) {
+                uint8_t *sb = tl->s + row0 + xs;
+                for (int i = 0; i < n; i++, w += dw, cr += dr, cg += dg, cb += db) {
+                    zb[i] = w;
+                    sb[i] = 1;
+                    fb[i] = pack565(cr, cg, cb);
+                }
+            } else {
+                for (int i = 0; i < n; i++, w += dw, cr += dr, cg += dg, cb += db)
+                    if (w > zb[i]) {
+                        zb[i] = w;
+                        fb[i] = pack565(cr, cg, cb);
+                    }
+            }
+            continue;
+        }
         int32_t cr, cg, cb, sr, sg, sb2;
         span_c(rr + drdx * dx, dr, n, &cr, &sr);
         span_c(gr + dgdx * dx, dg, n, &cg, &sg);
@@ -2284,6 +2339,12 @@ void e3d_end(e3d_t *e)
     }
     e->st_frame.t_geom_us = (int)(t1 - e->t0);
     e->st_frame.t_raster_us = (int)(t2 - t1);
+    for (int k = 0; k < 2; k++) {
+        const geo_t *g = &e->geo[k];
+        e->st_frame.prim_chunks += g->pool_used;
+        e->st_frame.prim_chunks_sram += g->pool_used < g->npool_sram ? g->pool_used : g->npool_sram;
+    }
+    e->st_frame.tile_bufs_psram = s_tile_bufs_psram;
     e->st = e->st_frame;
     e->material_frame_active=false;
     e->fb=NULL;

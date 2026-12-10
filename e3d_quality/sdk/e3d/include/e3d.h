@@ -207,6 +207,10 @@ typedef struct {
     int objects, tris_in, tris_drawn, shadow_tris;
     int t_geom_us, t_raster_us;   /* raster includes the edge smoothing */
     int t_aa_us;                  /* of which the edge smoothing */
+    /* where the frame's memory is: the primitives' chunks used (CHUNK each), how
+     * many of them in internal SRAM (the rest in PSRAM, several times slower to
+     * write and to read back), and the tile buffers that had to go to PSRAM */
+    int prim_chunks, prim_chunks_sram, tile_bufs_psram;
 } e3d_stats;
 const e3d_stats *e3d_get_stats(e3d_t *e);
 
