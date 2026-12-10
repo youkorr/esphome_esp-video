@@ -24,15 +24,17 @@ drives the race by itself for 2400 frames with the FPS counter on, then
 writes `/sd/<app>.csv` (the SDK 0.3 columns plus `mean_aa_us`) and
 `/sd/<app>_status.txt`, and quits.
 
-| App | Dither | Round kart | Primitive chunks in SRAM, a thread |
+| App | Dither | Round kart | Tile rows |
 |---|---|---|---|
-| K60C REF | off | no (Gil's) | 14 |
-| K60C Q16 S8 | on | 16 sides | 8, as before |
-| K60C Q16 | on | 16 sides | 14 |
-| K60C Q16 ND | off | 16 sides | 14 |
+| K60D Q16 T16 | on | 16 sides | 16, as before |
+| K60D Q16 T8 | on | 16 sides | 8 |
+| K60D Q16ND T8 | off | 16 sides | 8 |
+| K60D REF T8 | off | no (Gil's) | 8 |
 
-Q16 S8 against Q16 is what more primitives in SRAM buy, Q16 ND against Q16
-what the dither costs. Every app is scaled to fit the Waveshare 7B's 1024x600
+Two tiles of 16 rows take 72 KB of internal SRAM; of 8 rows, 36 KB, left to
+the primitives, which otherwise go to PSRAM. T16 against T8 is what that
+buys. Run them straight after restarting the board, so that each starts from
+the same free memory. Every app is scaled to fit the Waveshare 7B's 1024x600
 panel: 1000x600. The
 status file also says where the frame's memory went: `prim_chunks` (chunks
 of 128 primitives used at the busiest frame), `prim_chunks_sram` (of them in
@@ -96,4 +98,12 @@ both reserves. So the cap is 14 now (`E3D_SRAM_CHUNKS`), still added one a
 frame only while SRAM_RESERVE and DMA_RESERVE stay free, and the dithered
 pixel loop does four pixels a turn with the row's thresholds in registers;
 the pixels are identical, checked by hashing a whole race.
+
+### The third series (k60c_*), measured on the Waveshare 7B
+
+It started with 65 KB less free SRAM than the second, Wi-Fi and Bluetooth off
+both times, and only 6 chunks of primitives fitted in SRAM whatever the cap:
+q16 took 22.5 ms against 20.6 with 16 chunks. So 10 chunks of primitives in
+PSRAM cost about 2 ms a frame, and SRAM is the main lever. The dither now
+costs 1.9 ms (q16 against q16_nd, 22.5 against 20.6 ms).
 

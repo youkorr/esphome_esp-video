@@ -7,10 +7,10 @@
 driven by itself for 2400 frames with the FPS counter on, then a CSV and a
 status file on the card (karting_bench.py, the SDK 0.3 format plus mean_aa_us).
 
-  k60c_ref       Gil's picture and kart, no dither
-  k60c_q16_s8    dithering and the round kart (16 sides), 8 SRAM chunks a thread as before
-  k60c_q16       the same with 14: what more primitives in SRAM buy
-  k60c_q16_nd    the same without dithering: what the dither costs now
+  k60d_q16_t16    dithering and the round kart (16 sides), tiles of 16 rows as before
+  k60d_q16_t8     the same with tiles of 8 rows: 36 KB of SRAM left to the primitives
+  k60d_q16nd_t8   the same without dithering
+  k60d_ref_t8     Gil's picture and kart, tiles of 8 rows
 
 All fill the Waveshare 7B's 1024x600 panel (scaled to fit: 400x240 to 1000x600,
 800x480 to 1000x600). The AA is
@@ -159,17 +159,17 @@ def bench_main(game, name, label, scale):
 
 FIT, INT = "PAPP_SCALE_FIT_ASPECT", "PAPP_SCALE_INTEGER"
 VARIANTS = (  # name, label, dither, aa, sides of the round kart's tub (0: Gil's), 640x480,
-              # SRAM chunks a thread (None: the SDK's 14), scale
-    ("k60c_ref", "K60C REF", False, False, 0, False, None, FIT),
-    ("k60c_q16_s8", "K60C Q16 S8", True, False, 16, False, 8, FIT),
-    ("k60c_q16", "K60C Q16", True, False, 16, False, None, FIT),
-    ("k60c_q16_nd", "K60C Q16 ND", False, False, 16, False, None, FIT),
+              # SRAM chunks a thread (None: the SDK's 14), tile rows, scale
+    ("k60d_q16_t16", "K60D Q16 T16", True, False, 16, False, None, 16, FIT),
+    ("k60d_q16_t8", "K60D Q16 T8", True, False, 16, False, None, 8, FIT),
+    ("k60d_q16nd_t8", "K60D Q16ND T8", False, False, 16, False, None, 8, FIT),
+    ("k60d_ref_t8", "K60D REF T8", False, False, 0, False, None, 8, FIT),
 )
 
 
 def prepare(engine, work, variant):
     """a copy of the engine checkout with sdk/'s e3d in it, the game changed for one app"""
-    name, label, dither, aa, sides, hd, sram, scale = variant
+    name, label, dither, aa, sides, hd, sram, tile, scale = variant
     shutil.copytree(engine, work, ignore=shutil.ignore_patterns(".git", "build"))
     for part in ("include", "src"):
         shutil.rmtree(work / "e3d" / part)
@@ -177,6 +177,9 @@ def prepare(engine, work, variant):
     if sram is not None:   # the primitives' chunks one thread may keep in internal SRAM
         r = work / "e3d" / "src" / "e3d_render.c"
         r.write_text(replace(r.read_text(), "#define E3D_SRAM_CHUNKS 14", f"#define E3D_SRAM_CHUNKS {sram}"))
+    if tile != 16:   # rows a band: two tiles of 8 rows leave 36 KB of SRAM to the primitives
+        r = work / "e3d" / "src" / "e3d_render.c"
+        r.write_text(replace(r.read_text(), "#define TILE_H  16", f"#define TILE_H  {tile}"))
     game = work / "game" / "spacekarting"
     if sides:
         rounded(game, sides)
