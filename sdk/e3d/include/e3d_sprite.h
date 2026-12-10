@@ -1,0 +1,81 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * e3d sprites: 2D pictures drawn onto an RGB565 frame (a HUD, a menu, a title
+ * screen, a 2D game), in the four formats Gil asked for:
+ *
+ *   E3D_SPRITE_MONO      1 bit a pixel: black and white, or any two colours;
+ *                        with E3D_SPRITE_KEY the 0 bits are transparent
+ *   E3D_SPRITE_PAL8      256 colours: one byte a pixel into a palette of RGB565;
+ *                        with E3D_SPRITE_KEY the index `key` is transparent
+ *   E3D_SPRITE_RGB565    the panel's own format, two bytes a pixel; with
+ *                        E3D_SPRITE_KEY the colour `key` is transparent
+ *   E3D_SPRITE_RGB565A8  RGB565 and one byte of alpha a pixel: a PNG with soft
+ *                        edges or shadows, blended over what is underneath
+ *
+ * Sprites are made on a computer by tools/make_sprite.py, from a PNG (with its
+ * alpha), into a .e3ds file to load from the SD card or a C header to build in.
+ * Both are the same bytes, read in place by e3d_sprite_from_blob: nothing is
+ * decoded or copied on the panel.
+ */
+#ifndef E3D_SPRITE_H
+#define E3D_SPRITE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    E3D_SPRITE_MONO = 1,
+    E3D_SPRITE_PAL8 = 2,
+    E3D_SPRITE_RGB565 = 3,
+    E3D_SPRITE_RGB565A8 = 4,
+} e3d_sprite_format;
+
+#define E3D_SPRITE_KEY 1   /* flags: MONO 0 bits, PAL8 index `key`, RGB565 colour `key` not drawn */
+
+typedef struct {
+    uint16_t w, h;
+    uint8_t format;           /* e3d_sprite_format */
+    uint8_t flags;            /* E3D_SPRITE_KEY */
+    uint16_t key;             /* PAL8: transparent index; RGB565: transparent colour */
+    uint16_t fg, bg;          /* MONO: the colours of 1 and 0 bits */
+    uint16_t ncolors;         /* PAL8: entries in palette, 1..256 */
+    const uint16_t *palette;  /* PAL8: RGB565 */
+    const void *pixels;       /* MONO: rows of (w+7)/8 bytes, first pixel in the top bit;
+                                 PAL8: w*h bytes; RGB565, RGB565A8: w*h uint16_t */
+    const uint8_t *alpha;     /* RGB565A8: w*h bytes, 0 transparent .. 255 opaque */
+} e3d_sprite;
+
+/* The .e3ds layout, little-endian, 24 bytes of header:
+ *   0  "E3DS"   4 version (1)   5 format   6 flags   7 0
+ *   8  w   10 h   12 key   14 fg   16 bg   18 ncolors   20 0 (4 bytes)
+ *   24 palette (ncolors x 2 bytes, PAL8 only), then the pixels, then the alpha.
+ * The blob must be 2-byte aligned (tools/make_sprite.py aligns C arrays to 4). */
+#define E3D_SPRITE_HEADER 24
+
+/* Points s into blob (no copy: blob must outlive s). False, and s untouched,
+ * when blob is not a sprite this version reads, or is shorter than it says. */
+bool e3d_sprite_from_blob(e3d_sprite *s, const void *blob, size_t n);
+
+/* Draws s with its top-left corner at (x, y) of a w x h RGB565 frame whose
+ * rows are stride pixels apart. Clipped to the frame on every side. */
+void e3d_sprite_draw(uint16_t *pixels, int stride, int w, int h, int x, int y, const e3d_sprite *s);
+
+/* The same with every drawn pixel of a MONO sprite in `color` instead of fg:
+ * one font or icon sheet in any colour. Other formats draw as e3d_sprite_draw. */
+void e3d_sprite_draw_tinted(uint16_t *pixels, int stride, int w, int h, int x, int y,
+                            const e3d_sprite *s, uint16_t color);
+
+/* A rectangle of the sprite only (sx, sy, sw, sh): one frame of a sprite sheet. */
+void e3d_sprite_draw_part(uint16_t *pixels, int stride, int w, int h, int x, int y,
+                          const e3d_sprite *s, int sx, int sy, int sw, int sh);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

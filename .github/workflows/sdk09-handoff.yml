@@ -1,7 +1,7 @@
 name: SDK 0.9 - K60E handoff
 on:
   push:
-    branches: [sdk/esp32p4-3d-v0.9-preview]
+    branches: [sdk/esp32p4-3d-v0.9-preview, sdk/esp32p4-3d-v0.9-sprites]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
+          pip install pillow
           cmake -S sdk -B build/host
           cmake --build build/host -j2
           ctest --test-dir build/host --output-on-failure

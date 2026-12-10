@@ -632,3 +632,7 @@ void e3d_object_color(e3d_object *o, int r, int g, int b)
 {
     o->color = (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
 }
+
+/* ── Sprites ──────────────────────────────────────────────────────────────── */
+
+#include "e3d_sprite_impl.h"

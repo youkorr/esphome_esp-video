@@ -9,6 +9,7 @@ Source: `youkorr/esphome_esp-video` commit `e1de1548e4812e5439e8e6f157acfbca0174
 ## Contents
 
 - `sdk/e3d/`: E3D geometry, tiled rasterizer, K60E RGB565 dithering, triangle/span colour shortcuts, optional tiled edge smoothing (off by default: 14.7 ms of CPU a frame measured on the Waveshare 7B at 320x240) and detailed geometry profiling. Existing separate PIE/ESPV SIMD lighting and memory backends.
+- `sdk/e3d/include/e3d_sprite.h`, `sdk/tools/make_sprite.py`: sprites in black and white, 256 colours, RGB565 and RGB565 with alpha, made from PNGs (alpha included) by a Python tool, as Gil asked in his review of the FRS.
 - `sdk/include/`: memory render target and PAPP presentation adapter.
 - `sdk/examples/`, `sdk/tests/`: host and headless ESP-IDF examples, material/visual tests.
 - `build_karting.py`, `karting_bench.py`, `hd_hud.h`: reproducible K60E builds using Gil's pinned engine and Launcher SDK; no changes to upstream repositories.

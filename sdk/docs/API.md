@@ -35,3 +35,46 @@ Two settings in `e3d_params`: dithering on by default, edge smoothing off by def
 - `e3d_stats.t_aa_us` reports the edge pass as CPU time, both cores added; it is included in `t_raster_us`. Set `aa = 0` or `dither = false` to compare or to win the time back.
 
 Single producer controls begin/draw/end and material registration. The upstream engine may use two internal worker threads. Destroy renderer before freeing assets if unsure about active frame lifetime. No API/ABI stability guarantee at preview stage.
+
+## Sprites
+
+2D pictures over the frame (a HUD, a menu, a title, a 2D game), in `e3d_sprite.h`:
+
+| Format | Bytes a pixel | For |
+|---|---|---|
+| `E3D_SPRITE_MONO` | 1/8 | black and white, or any two colours; icons and fonts, tinted at draw time |
+| `E3D_SPRITE_PAL8` | 1 + a palette of up to 256 RGB565 | pixel art, most game sprites |
+| `E3D_SPRITE_RGB565` | 2 | pictures with many colours, the panel's own format |
+| `E3D_SPRITE_RGB565A8` | 3 | PNGs with soft alpha: anti-aliased edges, shadows, glows |
+
+The first three can mark pixels transparent (`E3D_SPRITE_KEY`: 0 bits, one palette
+index, one colour); the fourth blends each pixel by its alpha. Sprites are made on a
+computer from PNGs (alpha included) by `tools/make_sprite.py`, which picks the
+smallest format that keeps the picture exact, or the one `--format` names:
+
+```sh
+python tools/make_sprite.py kart.png -o kart.e3ds              # a file for the SD card
+python tools/make_sprite.py kart.png -o kart.h                 # a C header to build in
+python tools/make_sprite.py logo.png -o logo.h --format mono --fg ffffff
+python tools/make_sprite.py photo.png -o photo.e3ds --format pal8 --dither
+python tools/make_sprite.py kart.png -o kart.e3ds --preview kart_panel.png   # as the panel will draw it
+```
+
+On the panel nothing is decoded or copied: the file or the array is read in place.
+
+```c
+#include "e3d_sprite.h"
+#include "kart.h"                          /* static const uint8_t kart[] */
+
+e3d_sprite s;
+if (e3d_sprite_from_blob(&s, kart, sizeof kart))     /* or bytes read from a .e3ds file */
+    e3d_sprite_draw(fb, stride, W, H, x, y, &s);       /* after e3d_end, like the HUD */
+e3d_sprite_draw_tinted(fb, stride, W, H, x, y, &icon, 0xF800);   /* a MONO sprite in red */
+e3d_sprite_draw_part(fb, stride, W, H, x, y, &sheet, 16 * frame, 0, 16, 16);   /* a sheet */
+```
+
+Drawing is clipped to the frame on every side. `e3d_sprite_from_blob` refuses a blob
+that is not a sprite of this version, that is shorter than its header says, or that
+is at an odd address. The `.e3ds` layout is in `e3d_sprite.h`. PNGs are not decoded
+on the panel: the tool does it once, on the computer, where it costs nothing.
+

@@ -9,6 +9,7 @@ A neutral, source-based collaboration proposal for Gil Tal and Michael Blostien.
 - examples/material_demo/: neutral material sample, independent of Neon Circuit.
 - examples/idf/: headless ESP-IDF example (no board or panel assumptions).
 - tests/: host API, sampler and rendering checks.
+- Sprites (`e3d_sprite.h`): black and white, 256 colours, RGB565 and RGB565 with alpha, made from PNGs by `tools/make_sprite.py` (see docs/API.md).
 - Picture quality for every game: ordered dithering to RGB565, on by default, and edge smoothing, off by default because it is costly (see docs/API.md).
 
 ## Desktop
