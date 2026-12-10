@@ -156,6 +156,7 @@ struct e3d {
     tile_t tile[2];
     e3d_stats st, st_frame;
     int64_t t0;
+    int64_t aa_us;                 /* edge smoothing in the bands this frame, both cores added */
     uint8_t fog_lut[257];
     uint8_t fog_z[FOG_ZN];         /* the fog factor by depth: see fog_tile */
     float fog_zk;                  /* the density fog_z was made for */
@@ -172,7 +173,7 @@ struct e3d {
 /* ── Setup ───────────────────────────────────────────────────────────────── */
 
 static void raster(e3d_t *e, int tid);
-static void aa_part(e3d_t *e, int tid);
+static void aa_tile(const e3d_t *e, tile_t *tl);
 static void geo_run(e3d_t *e, int tid);
 static bool light_batch_check(void (*light_batch)(const int16_t *, int16_t *, int, const int16_t *, int));
 
@@ -192,9 +193,7 @@ static int worker_main(void *arg)
             continue;
         if (e->quit)
             break;
-        if (e->task == 2)
-            aa_part(e, 1);
-        else if (e->task)
+        if (e->task)
             raster(e, 1);
         else
             geo_run(e, 1);
@@ -1498,6 +1497,20 @@ static inline uint16_t pack565(int32_t r, int32_t g, int32_t b)
  * Fixed in screen space, so a still picture stays still: it does not shimmer. */
 static const uint8_t k_bayer4[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 
+/* the same with no clamp: for a span that stays clear of the top, see span_room */
+static inline uint16_t pack565_dn(int32_t r, int32_t g, int32_t b, int32_t t)
+{
+    return pack565(r + (t << 15), g + (t << 14), b + (t << 15));
+}
+
+/* true when a channel running from c by d for n pixels stays where a dither step of up to 7.5
+ * cannot carry it past 255: the common case, since most of a lit surface is not at full white */
+static inline bool span_room(int32_t c, int32_t d, int n)
+{
+    int32_t end = c + d * (n - 1), top = c > end ? c : end;
+    return top <= C_MAX - (8 << 16);
+}
+
 static inline uint16_t pack565_d(int32_t r, int32_t g, int32_t b, int32_t t)
 {
     r += t << 15;   /* 0 .. 7.5 of a red or blue step of 8 */
@@ -1832,7 +1845,23 @@ E3D_FAST static void raster_tri(const e3d_t *e, const prim_t *p, tile_t *tl)
         span_c(rr + drdx * dx, dr, n, &cr, &sr);
         span_c(gr + dgdx * dx, dg, n, &cg, &sg);
         span_c(br + dbdx * dx, db, n, &cb, &sb2);
-        if (e->par.dither) {
+        if (e->par.dither && span_room(cr, sr, n) && span_room(cg, sg, n) && span_room(cb, sb2, n)) {
+            const uint8_t *bt = k_bayer4[y & 3];
+            if (mode == M_FLOOR) {
+                uint8_t *sb = tl->s + row0 + xs;
+                for (int i = 0; i < n; i++, w += dw, cr += sr, cg += sg, cb += sb2) {
+                    zb[i] = w;
+                    sb[i] = 1;
+                    fb[i] = pack565_dn(cr, cg, cb, bt[(xs + i) & 3]);
+                }
+            } else {
+                for (int i = 0; i < n; i++, w += dw, cr += sr, cg += sg, cb += sb2)
+                    if (w > zb[i]) {
+                        zb[i] = w;
+                        fb[i] = pack565_dn(cr, cg, cb, bt[(xs + i) & 3]);
+                    }
+            }
+        } else if (e->par.dither) {
             const uint8_t *bt = k_bayer4[y & 3];
             if (mode == M_FLOOR) {
                 uint8_t *sb = tl->s + row0 + xs;
@@ -2042,6 +2071,11 @@ E3D_FAST static void raster_band(e3d_t *e, tile_t *tl, int band)
         }
     if (e->par.fog_density > 0.f)
         fog_tile(e, tl);
+    if (e->par.aa) {
+        int64_t ta = now_us();
+        aa_tile(e, tl);
+        __atomic_fetch_add(&e->aa_us, now_us() - ta, __ATOMIC_RELAXED);
+    }
     if (e->stride == W) {
         copy_block(e->fb + y0 * W, tl->c, sizeof(uint16_t) * (size_t)n);
     } else {
@@ -2051,14 +2085,18 @@ E3D_FAST static void raster_band(e3d_t *e, tile_t *tl, int band)
 }
 
 /* ── Edge smoothing ─────────────────────────────────────────────────────────
- * After the frame, a look at each pixel and its four neighbours, as FXAA's
- * sub-pixel step does. Where the contrast is strong, the pixel moves towards
- * its neighbour across the edge, by how far it differs from the average of
- * the four: a stair-step pixel differs a lot, a pixel on a straight edge or
- * inside a surface hardly at all, so steps soften and surfaces stay sharp.
- * Low contrast, the dither pattern included, costs a few compares a pixel.
- * Rows and their lumas are read from three copies in the tile's internal SRAM,
- * so the result never feeds itself. */
+ * A look at each pixel and its four neighbours, as FXAA's sub-pixel step does.
+ * Where the contrast is strong, the pixel moves towards its neighbour across
+ * the edge, by how far it differs from the average of the four: a stair-step
+ * pixel differs a lot, a pixel on a straight edge little and inside a surface
+ * not at all. Straight edges are left exactly as they are.
+ *
+ * It runs on each band while the band is still in the tile, in internal SRAM,
+ * on the core that drew it: every row but the band's first and last, whose
+ * neighbours belong to other bands. Those seam rows are done after the frame
+ * from the frame buffer, two rows per band. Measured on a Waveshare 7B, the
+ * first version, a pass over the whole frame in PSRAM, cost 30.7 ms a frame
+ * at 640x480. */
 static inline int luma565(uint16_t c)
 {
     /* 0..250; red : green : blue weigh 1 : 2 : 1, near enough to Rec. 601 for edges */
@@ -2080,7 +2118,8 @@ static void aa_luma(const uint16_t *c, uint8_t *l, int w)
         l[x] = (uint8_t)luma565(c[x]);
 }
 
-/* n, c, s: the rows above, at and below, with their lumas */
+/* n, c, s: the rows above, at and below, with their lumas; out may be c's own row only if
+ * nothing reads c afterwards */
 E3D_FAST static void aa_row(const uint16_t *n, const uint16_t *c, const uint16_t *s, const uint8_t *l_n,
                             const uint8_t *l_c, const uint8_t *l_s, uint16_t *out, int w)
 {
@@ -2121,57 +2160,59 @@ E3D_FAST static void aa_row(const uint16_t *n, const uint16_t *c, const uint16_t
     }
 }
 
-/* Rows [y0, y1) of the frame, with thread tid's tile as scratch. With two
- * threads the frame is split in two halves, and the row on each side of the
- * split is the one row a half reads that the other half would write: those two
- * rows are written to hold[] instead, and into the frame only after both halves
- * are done, so each half reads the frame as it was drawn. */
-static void aa_part(e3d_t *e, int tid)
+/* The band's rows 1 .. rows-2, in the tile. Lumas of every row first, from the colours as
+ * drawn, into the tile's stencil (done with by now); then each row is written in place while
+ * the colours of the row above it, as drawn, are kept in a row of the depth buffer (done with
+ * too), so no result feeds a later decision. */
+static void aa_tile(const e3d_t *e, tile_t *tl)
 {
-    int w = e->w, h = e->h, stride = e->stride;
-    int mid = h / 2, y0 = 1, y1 = h - 1;
-    if (e->threads == 2) {
-        y0 = tid ? mid : 1;
-        y1 = tid ? h - 1 : mid;
-    }
-    if (y0 >= y1)
+    int w = e->w, rows = tl->y1 - tl->y0;
+    if (w < 3 || rows < 3)
         return;
-    tile_t *tl = &e->tile[tid];
-    uint16_t *r[3] = { tl->c, tl->c + w, tl->c + 2 * w }, *hold = tl->c + 3 * w;
-    uint8_t *l[3] = { tl->s, tl->s + w, tl->s + 2 * w };
-    int held = e->threads == 2 ? (tid ? y0 : y1 - 1) : -1;
-    memcpy(r[(y0 - 1) % 3], e->fb + (size_t)(y0 - 1) * stride, sizeof(uint16_t) * (size_t)w);
-    memcpy(r[y0 % 3], e->fb + (size_t)y0 * stride, sizeof(uint16_t) * (size_t)w);
-    aa_luma(r[(y0 - 1) % 3], l[(y0 - 1) % 3], w);
-    aa_luma(r[y0 % 3], l[y0 % 3], w);
-    for (int y = y0; y < y1; y++) {
-        int in = (y - 1) % 3, ic = y % 3, is = (y + 1) % 3;
-        memcpy(r[is], e->fb + (size_t)(y + 1) * stride, sizeof(uint16_t) * (size_t)w);
-        aa_luma(r[is], l[is], w);
-        uint16_t *out = e->fb + (size_t)y * stride;
-        if (y == held) {
-            memcpy(hold, r[ic], sizeof(uint16_t) * (size_t)w);
-            out = hold;
-        }
-        aa_row(r[in], r[ic], r[is], l[in], l[ic], l[is], out, w);
+    uint16_t *c = tl->c;
+    uint8_t *l = tl->s;
+    uint16_t *above = (uint16_t *)tl->z, *keep = above + w;   /* two rows of w in the depth buffer */
+    for (int y = 0; y < rows; y++)
+        aa_luma(c + y * w, l + y * w, w);
+    memcpy(above, c, sizeof(uint16_t) * (size_t)w);
+    for (int y = 1; y < rows - 1; y++) {
+        uint16_t *row = c + y * w;
+        memcpy(keep, row, sizeof(uint16_t) * (size_t)w);
+        aa_row(above, keep, row + w, l + (y - 1) * w, l + y * w, l + (y + 1) * w, row, w);
+        uint16_t *t = above;
+        above = keep;
+        keep = t;
     }
 }
 
-static void run(e3d_t *e, int task);
-
-static void aa_frame(e3d_t *e)
+/* The seam rows, after the frame: for each boundary between two bands the last row of the one
+ * and the first of the next, from the frame buffer, with the scratch of tile 0. Each pair reads
+ * four rows and writes two, and no pair reads a row another pair writes. */
+static void aa_seams(e3d_t *e)
 {
     int w = e->w, h = e->h, stride = e->stride;
-    if (w < 3 || h < 4 || TILE_H < 4)
+    if (w < 3 || h < 4)
         return;
-    if (e->threads != 2) {
-        aa_part(e, 0);
-        return;
+    tile_t *tl = &e->tile[0];
+    uint16_t *r = tl->c;   /* four rows */
+    uint8_t *l = tl->s;
+    uint16_t *out = r + 4 * w;   /* two rows */
+    for (int b = TILE_H; b < h; b += TILE_H) {
+        int top = b - 2, n = h - top < 4 ? h - top : 4;   /* rows b-2 .. b+1, fewer at the bottom */
+        if (top < 0 || n < 3)
+            continue;
+        for (int i = 0; i < n; i++) {
+            memcpy(r + i * w, e->fb + (size_t)(top + i) * stride, sizeof(uint16_t) * (size_t)w);
+            aa_luma(r + i * w, l + i * w, w);
+        }
+        memcpy(out, r + w, sizeof(uint16_t) * (size_t)w * 2);
+        aa_row(r, r + w, r + 2 * w, l, l + w, l + 2 * w, out, w);                         /* row b-1 */
+        if (n == 4)
+            aa_row(r + w, r + 2 * w, r + 3 * w, l + w, l + 2 * w, l + 3 * w, out + w, w);   /* row b */
+        memcpy(e->fb + (size_t)(b - 1) * stride, out, sizeof(uint16_t) * (size_t)w);
+        if (n == 4)
+            memcpy(e->fb + (size_t)b * stride, out + w, sizeof(uint16_t) * (size_t)w);
     }
-    run(e, 2);
-    int mid = h / 2;
-    memcpy(e->fb + (size_t)(mid - 1) * stride, e->tile[0].c + 3 * w, sizeof(uint16_t) * (size_t)w);
-    memcpy(e->fb + (size_t)mid * stride, e->tile[1].c + 3 * w, sizeof(uint16_t) * (size_t)w);
 }
 
 static void raster(e3d_t *e, int tid)
@@ -2203,9 +2244,7 @@ static void run(e3d_t *e, int task)
     if (e->threads == 2) {
         e->task = task;
         e3d_port_sem_give(e->go);
-        if (task == 2)
-            aa_part(e, 0);
-        else if (task)
+        if (task)
             raster(e, 0);
         else
             geo_run(e, 0);
@@ -2213,9 +2252,7 @@ static void run(e3d_t *e, int task)
         return;
     }
 #endif
-    if (task == 2)
-        aa_part(e, 0);
-    else if (task)
+    if (task)
         raster(e, 0);
     else
         geo_run(e, 0);
@@ -2232,12 +2269,14 @@ void e3d_end(e3d_t *e)
     e->next_band = 0;
     if (e->par.fog_density > 0.f)
         fog_table(e);
+    e->aa_us = 0;
     run(e, 1);
     int64_t ta = now_us();
     if (e->par.aa)
-        aa_frame(e);
+        aa_seams(e);
     int64_t t2 = now_us();
-    e->st_frame.t_aa_us = (int)(t2 - ta);
+    /* CPU time: the bands' share added over both cores, plus the seams */
+    e->st_frame.t_aa_us = (int)(e->aa_us + (t2 - ta));
     for (int k = 0; k < 2; k++) {
         e->st_frame.tris_drawn += e->geo[k].tris_drawn;
         e->st_frame.shadow_tris += e->geo[k].shadow_tris;

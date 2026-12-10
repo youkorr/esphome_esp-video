@@ -2,16 +2,20 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2024-2026 youkorr
 # Part of Portall: https://github.com/youkorr/esphome_esp-video
-"""Gil's Space Karting, built on the improved e3d of sdk/, in three apps that
-install beside the original (their own id, name and data folder):
+"""Gil's Space Karting on the improved e3d of sdk/, as automatic benchmarks for
+60 frames a second: the 3D at 320x240 in Gil's own 400x240 surface, the race
+driven by itself for 2400 frames with the FPS counter on, then a CSV and a
+status file on the card (karting_bench.py, the SDK 0.3 format plus mean_aa_us).
 
-  karting_e3d_off    the improved engine with dithering and edge smoothing off:
-                     the same picture as before, the reference for FPS
-  karting_e3d_on     dithering and edge smoothing on, the game unchanged
-  karting_e3d_round  the same, with the rounder kart and smoother walls
+  k60_ref_fit    the original picture (no dither, no AA, Gil's kart), scaled to fit the panel
+  k60_ref_int    the same, scaled by a whole factor (x2: 800x480, borders): a smaller PPA pass
+  k60_q_fit      dithering and the round kart, no AA, scaled to fit
+  k60_q_int      the same, scaled x2
+  k60_qaa_int    dithering, the round kart and the edge smoothing, scaled x2
 
-The game's own files are never edited in place: each app is built from a
-disposable copy of a clean engine checkout at the revision sdk/ pins.
+ref against q says what the quality costs, q against qaa what the AA costs,
+fit against int what the Launcher's PPA pass costs. Each app has its own id
+and data folder and installs beside Gil's Space Karting.
 
   python e3d_quality/build_karting.py --engine /tmp/e3d --launcher /tmp/launcher
 """
@@ -24,15 +28,12 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import karting_bench  # noqa: E402  (beside this file, found whatever the interpreter's flags)
+
 SDK = HERE / "sdk"
 OUT = HERE / "build" / "SDcard" / "apps"
-
-
-def replace(s, old, new):
-    n = s.count(old)
-    if n != 1:
-        raise SystemExit(f"Unexpected source: found {n} times: {old[:100]!r}")
-    return s.replace(old, new, 1)
+replace = karting_bench.replace
 
 
 # n stations in, 2n-1 out: the originals plus one on a Catmull-Rom curve between each pair
@@ -56,8 +57,8 @@ static void smooth_profile(const float *x, const float *r, const float *y, int n
 
 
 def rounded(game):
-    """the rounder kart and smoother walls: same colours, collisions and track"""
-    gfx, kart, track, render = (game / f for f in ("gfx.c", "kart.c", "track.c", "render.c"))
+    """the rounder kart and smoother walls: same colours, collisions, track and detail range"""
+    gfx, kart, track = (game / f for f in ("gfx.c", "kart.c", "track.c"))
     s = gfx.read_text()
     s = replace(s, "#define RMAX_K 10", "#define RMAX_K 24")
     s = replace(s, "#define RMAX_S 8", "#define RMAX_S 16")
@@ -75,49 +76,61 @@ def rounded(game):
     s = replace(s, "0.3f, 8, 5, d->helmet", "0.3f, 16, 10, d->helmet")
     s = replace(s, "return b_bake(35.f);", "return b_bake(52.f);")
     kart.write_text(s)
+    # walls: smoother shading and softer tone jumps; the detail range is Gil's, for the 60 FPS budget
     s = track.read_text()
     s = replace(s, "0.92f + 0.12f * (hn(j0 + i * step, rows[k] + 20, s)", "0.98f + 0.04f * (hn(j0 + i * step, rows[k] + 20, s)")
     s = replace(s, "b_bake(kind == CK_OPEN ? 48.f : 20.f)", "b_bake(kind == CK_OPEN ? 65.f : 62.f)")
     s = replace(s, "float sh = ((j0 + i) & 1) ? 0.92f : 1.04f;", "float sh = ((j0 + i) & 1) ? 0.97f : 1.02f;")
-    s = replace(s, "#define NEAR_D 96.f", "#define NEAR_D 144.f")
     track.write_text(s)
-    render.write_text(replace(render.read_text(), "ahead < 110.f", "ahead < 160.f"))
 
 
-def quality_off(game):
-    """the improved engine with its two passes off: the original picture"""
+def quality(game, dither, aa):
+    """the two passes, set explicitly whatever the SDK's defaults"""
     p = game / "render.c"
     p.write_text(replace(p.read_text(), "    par->fog_keep_bg = true;",
-                         "    par->fog_keep_bg = true;\n    par->dither = false;\n    par->aa = 0;"))
+                         f"    par->fog_keep_bg = true;\n    par->dither = {'true' if dither else 'false'};\n"
+                         f"    par->aa = {1 if aa else 0};"))
 
 
-def rename(game, name, label):
-    """an app of its own beside Gil's: id, name, data folder and output name"""
-    p = game / "main.c"
-    s = p.read_text()
-    s = replace(s, '.id = "giltal.spacekarting", .name = "Space Karting"',
-                f'.id = "youkorr.{name}", .name = "{label}"')
-    s = replace(s, '#define DATA_DIR "/sd/data/spacekarting"', f'#define DATA_DIR "/sd/data/{name}"')
-    p.write_text(s)
+def bench_main(game, name, label, scale):
+    """the automatic race with the FPS counter and the CSV, one column more: mean_aa_us"""
+    s = karting_bench.benchmark(karting_bench.prepare(game))
+    s = replace(s, "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris;",
+                "uint64_t frame_us, geom_us, raster_us, update_us, scene_us, hud_us, submit_us, tris, aa_us;")
+    s = replace(s, "accum.tris += st->tris_drawn;", "accum.tris += st->tris_drawn;\n            accum.aa_us += (uint64_t)st->t_aa_us;")
+    s = replace(s, r"dma_sram_free,psram_free\n", r"dma_sram_free,psram_free,mean_aa_us\n")
+    s = replace(s, r"%.2f,%lu,%lu,%lu,%lu\n", r"%.2f,%lu,%lu,%lu,%lu,%.2f\n")
+    s = replace(s, "(unsigned long)r->psram);", "(unsigned long)r->psram, r->aa_us/n);")
+    if scale != "PAPP_SCALE_FIT_ASPECT":
+        s = replace(s, "p4g_papp_open(&g_present, W, H, PAPP_SCALE_FIT_ASPECT)", f"p4g_papp_open(&g_present, W, H, {scale})")
+    s = s.replace("spacekarting_r5", name).replace("Space Karting R5", label)
+    (game / "main.c").write_text(s)
     p = game / "build.py"
     p.write_text(replace(p.read_text(), 'papp_common.build("spacekarting"', f'papp_common.build("{name}"'))
 
 
-VARIANTS = (("karting_e3d_off", "Karting e3d OFF", quality_off),
-            ("karting_e3d_on", "Karting e3d ON", None),
-            ("karting_e3d_round", "Karting e3d ROUND", rounded))
+FIT, INT = "PAPP_SCALE_FIT_ASPECT", "PAPP_SCALE_INTEGER"
+VARIANTS = (  # name, label, dither, aa, round kart, scale
+    ("k60_ref_fit", "K60 REF FIT", False, False, False, FIT),
+    ("k60_ref_int", "K60 REF INT", False, False, False, INT),
+    ("k60_q_fit", "K60 Q FIT", True, False, True, FIT),
+    ("k60_q_int", "K60 Q INT", True, False, True, INT),
+    ("k60_qaa_int", "K60 QAA INT", True, True, True, INT),
+)
 
 
-def prepare(engine, work, name, label, change):
+def prepare(engine, work, variant):
     """a copy of the engine checkout with sdk/'s e3d in it, the game changed for one app"""
+    name, label, dither, aa, round_kart, scale = variant
     shutil.copytree(engine, work, ignore=shutil.ignore_patterns(".git", "build"))
     for part in ("include", "src"):
         shutil.rmtree(work / "e3d" / part)
         shutil.copytree(SDK / "e3d" / part, work / "e3d" / part)
     game = work / "game" / "spacekarting"
-    if change:
-        change(game)
-    rename(game, name, label)
+    if round_kart:
+        rounded(game)
+    quality(game, dither, aa)
+    bench_main(game, name, label, scale)
     return game
 
 
@@ -133,17 +146,18 @@ def main():
     if have != want:
         raise SystemExit(f"Use the engine at {want}; found {have}")
     if a.prepare_only:
-        for name, label, change in VARIANTS:
-            prepare(engine, a.prepare_only / name, name, label, change)
-            print("Prepared " + name)
+        for v in VARIANTS:
+            prepare(engine, a.prepare_only / v[0], v)
+            print("Prepared " + v[0])
         return
     if not a.launcher:
         raise SystemExit("--launcher is needed to build")
     env = dict(os.environ, PAPP_LAUNCHER=str(a.launcher.resolve()))
-    for name, label, change in VARIANTS:
+    for v in VARIANTS:
+        name = v[0]
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp) / "engine"
-            game = prepare(engine, work, name, label, change)
+            game = prepare(engine, work, v)
             subprocess.run([sys.executable, str(game / "build.py")], env=env, check=True)
             dest = OUT / name
             dest.mkdir(parents=True, exist_ok=True)
