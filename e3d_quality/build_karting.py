@@ -11,8 +11,10 @@ status file on the card (karting_bench.py, the SDK 0.3 format plus mean_aa_us).
   k60b_d       the same with dithering: what the dither costs
   k60b_q16     dithering and the round kart with 16 sides: the candidate for 60 FPS
   k60b_q24     dithering and the round kart with 24 sides, as k60_q_int was
+  k60b_hd16    as k60b_q16 with the 3D at 640x480 (SDK 0.3's high resolution): sharper, slower
 
-All are scaled x2 (400x240 to 800x480, the Waveshare 7B exactly). The AA is
+All fill the Waveshare 7B's 1024x600 panel (scaled to fit: 400x240 to 1000x600,
+800x480 to 1000x600). The AA is
 gone: measured on the board it cost 14.7 ms of CPU a frame. The status file
 also says where the frame's memory went (prim_chunks, prim_chunks_sram,
 tile_bufs_psram): primitives and tiles in PSRAM are the next suspect.
@@ -94,6 +96,45 @@ def quality(game, dither, aa):
                          f"    par->aa = {1 if aa else 0};"))
 
 
+def highres(game):
+    """the 3D at 640x480 in an 800x480 surface, Gil's HUD drawn at 400x240 and doubled:
+    SDK 0.3's high-resolution benchmark (hd_hud.h beside this file), unchanged"""
+    main, render = game / "main.c", game / "render.c"
+    m = main.read_text()
+    for old, new in (
+        ('#include "p4g_papp.h"', '#include "p4g_papp.h"\n#include "hd_hud.h"'),
+        ("p4g_papp_open(&g_present, W, H,", "p4g_papp_open(&g_present, 2*W, 2*H,"),
+        ("    e3d_t *e = e3d_create(VW, H, 2);",
+         "    uint16_t *logical = papp_alloc((size_t)W*H*sizeof(uint16_t), PAPP_MEM_LARGE, 64);\n    e3d_t *e = e3d_create(2*VW, 2*H, 2);"),
+        ("bool ok = g_surf && e;", "bool ok = g_surf && e && logical;"),
+        ("        p4g_papp_close(&g_present);\n        return 1;", "        p4g_papp_close(&g_present);\n        if(logical) papp_free(logical);\n        return 1;"),
+        ("        uint16_t *px = g_present.target.pixels;", "        uint16_t *hd = g_present.target.pixels;\n        uint16_t *px = logical;"),
+        ("if (stride != W)", "if (stride != 2*W)"),
+        ("e3d_begin(e, px + VX, W);", "e3d_begin(e, hd + 2*VX, 2*W);"),
+        ("        int64_t t3 = papp_time_us();", "        int64_t t3 = papp_time_us();\n        hd_hud_begin(px,hd);"),
+        ("        int64_t p0 = papp_time_us();", "        hd_hud_end(px,hd);\n        int64_t p0 = papp_time_us();"),
+        ("\n    p4g_papp_close(&g_present);", "\n    p4g_papp_close(&g_present);\n    papp_free(logical);"),
+    ):
+        m = replace(m, old, new)
+    main.write_text(m)
+    r = render.read_text()
+    for old, new in (
+        ("static uint16_t s_col[VW];", "static uint16_t s_col[2*VW];"),
+        ("static uint16_t s_sky[H], s_mesa_c[H];", "static uint16_t s_sky[2*H], s_mesa_c[2*H];"),
+        ("H * 0.5f - FOCAL * tanf", "H - 2*FOCAL * tanf"),
+        ("y < H; y++", "y < 2*H; y++"),
+        ("/ 22.f", "/ 44.f"),
+        ("x < VW; x++", "x < 2*VW; x++"),
+        ("VW * 0.5f) / FOCAL", "VW) / (2*FOCAL)"),
+        ("if (up > 20)", "if (up > 40)"),
+        ("s_far[s_col[x]] >= up", "2*s_far[s_col[x]] >= up"),
+        ("e3d_set_focal(e, FOCAL);", "e3d_set_focal(e, 2*FOCAL);"),
+    ):
+        r = replace(r, old, new)
+    render.write_text(r)
+    shutil.copyfile(HERE / "hd_hud.h", game / "hd_hud.h")
+
+
 def bench_main(game, name, label, scale):
     """the automatic race with the FPS counter and the CSV, one column more: mean_aa_us"""
     s = karting_bench.benchmark(karting_bench.prepare(game))
@@ -118,17 +159,18 @@ def bench_main(game, name, label, scale):
 
 
 FIT, INT = "PAPP_SCALE_FIT_ASPECT", "PAPP_SCALE_INTEGER"
-VARIANTS = (  # name, label, dither, aa, sides around the round kart's tub (0: Gil's kart), scale
-    ("k60b_ref", "K60B REF", False, False, 0, INT),
-    ("k60b_d", "K60B D", True, False, 0, INT),
-    ("k60b_q16", "K60B Q16", True, False, 16, INT),
-    ("k60b_q24", "K60B Q24", True, False, 24, INT),
+VARIANTS = (  # name, label, dither, aa, sides around the round kart's tub (0: Gil's), 640x480, scale
+    ("k60b_ref", "K60B REF", False, False, 0, False, FIT),
+    ("k60b_d", "K60B D", True, False, 0, False, FIT),
+    ("k60b_q16", "K60B Q16", True, False, 16, False, FIT),
+    ("k60b_q24", "K60B Q24", True, False, 24, False, FIT),
+    ("k60b_hd16", "K60B HD16", True, False, 16, True, FIT),
 )
 
 
 def prepare(engine, work, variant):
     """a copy of the engine checkout with sdk/'s e3d in it, the game changed for one app"""
-    name, label, dither, aa, sides, scale = variant
+    name, label, dither, aa, sides, hd, scale = variant
     shutil.copytree(engine, work, ignore=shutil.ignore_patterns(".git", "build"))
     for part in ("include", "src"):
         shutil.rmtree(work / "e3d" / part)
@@ -138,6 +180,8 @@ def prepare(engine, work, variant):
         rounded(game, sides)
     quality(game, dither, aa)
     bench_main(game, name, label, scale)
+    if hd:
+        highres(game)
     return game
 
 

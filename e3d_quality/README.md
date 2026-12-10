@@ -24,15 +24,19 @@ drives the race by itself for 2400 frames with the FPS counter on, then
 writes `/sd/<app>.csv` (the SDK 0.3 columns plus `mean_aa_us`) and
 `/sd/<app>_status.txt`, and quits.
 
-| App | Dither | Round kart, smoother walls | PPA scaling |
+| App | Dither | Round kart, smoother walls | 3D |
 |---|---|---|---|
-| K60B REF | off | no (Gil's) | x2 |
-| K60B D | on | no | x2 |
-| K60B Q16 | on | yes, 16 sides | x2 |
-| K60B Q24 | on | yes, 24 sides | x2 |
+| K60B REF | off | no (Gil's) | 320x240 |
+| K60B D | on | no | 320x240 |
+| K60B Q16 | on | yes, 16 sides | 320x240 |
+| K60B Q24 | on | yes, 24 sides | 320x240 |
+| K60B HD16 | on | yes, 16 sides | 640x480 |
 
 REF against D is what the dither costs, D against Q16 and Q24 what the round
-kart costs. x2 makes 400x240 exactly 800x480, the Waveshare 7B's panel. The
+kart costs, Q16 against HD16 what the resolution costs. Every app is scaled to
+fit the Waveshare 7B's 1024x600 panel: 1000x600. HD16 is SDK 0.3's high
+resolution (`hd_hud.h`, unchanged): the 3D at 640x480 in an 800x480 surface,
+Gil's HUD drawn at 400x240 and doubled. The
 status file also says where the frame's memory went: `prim_chunks` (chunks
 of 128 primitives used at the busiest frame), `prim_chunks_sram` (of them in
 internal SRAM, the rest in PSRAM) and `tile_bufs_psram` (tile buffers that

@@ -4,7 +4,7 @@
 #
 # The 3D SDK with dithering and edge smoothing (e3d_quality/sdk), built into
 # Launcher apps for an SD card: Gil's Space Karting on the improved engine, as
-# four automatic 60 FPS benchmarks (e3d_quality/build_karting.py). Nothing is
+# five automatic 60 FPS benchmarks (e3d_quality/build_karting.py). Nothing is
 # flashed: copy SDcard/apps from the artifact to the card.
 name: e3d quality (3D SDK apps)
 on:
@@ -44,7 +44,7 @@ jobs:
           git -C /tmp/launcher fetch --depth=1 https://github.com/giltal/ESP32_P4_Launcher.git "$(cat e3d_quality/sdk/reference/LAUNCHER_SDK_REVISION.txt)"
           git -C /tmp/launcher checkout --detach FETCH_HEAD
           git -C /tmp/launcher submodule update --init --recursive
-      - name: Build the four Space Karting benchmark apps
+      - name: Build the five Space Karting benchmark apps
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
@@ -57,7 +57,7 @@ jobs:
           cp e3d_quality/README.md /tmp/dist/
           git rev-parse HEAD > /tmp/dist/BUILD_REVISION.txt
           find /tmp/dist -name '*.papp' | sort
-          test "$(find /tmp/dist -name '*.papp' | wc -l)" -eq 4
+          test "$(find /tmp/dist -name '*.papp' | wc -l)" -eq 5
       - uses: actions/upload-artifact@v4
         with:
           name: e3d-quality-SDcard
