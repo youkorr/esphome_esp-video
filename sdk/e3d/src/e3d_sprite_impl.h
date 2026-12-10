@@ -157,6 +157,12 @@ void e3d_sprite_draw_part(uint16_t *pixels, int stride, int w, int h, int x, int
     spr_draw(pixels, stride, w, h, x, y, s, sx, sy, sw, sh, -1);
 }
 
+void e3d_sprite_draw_part_tinted(uint16_t *pixels, int stride, int w, int h, int x, int y,
+                                 const e3d_sprite *s, int sx, int sy, int sw, int sh, int32_t tint)
+{
+    spr_draw(pixels, stride, w, h, x, y, s, sx, sy, sw, sh, tint < 0 ? -1 : (int32_t)(uint16_t)tint);
+}
+
 /* ── From RGBA decoded on the panel ──────────────────────────────────────── */
 
 /* the same rounding as tools/make_sprite.py, so both make the same sprite */

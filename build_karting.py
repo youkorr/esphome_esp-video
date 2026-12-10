@@ -168,8 +168,9 @@ def bench_main(game, name, label, scale):
 
 
 def sprites(game, name):
-    """18 sprites over the race, drawn in turn by nobody, the CPU and the PPA (300 racing
-    frames each, sdk/examples/sprite_bench/sprite_overlay.h); the status file says what each cost"""
+    """18 sprites over the race, drawn in turn by nobody, the CPU, the PPA and the renderer in
+    its bands (300 racing frames each, sdk/examples/sprite_bench/sprite_overlay.h), all over the
+    3D view; the status file says what each cost"""
     bench = SDK / "examples" / "sprite_bench" / "sprite_overlay.h"
     o = bench.read_text()
     for asset in ("icon_mono", "kart_pal8", "orb_rgba"):
@@ -180,11 +181,16 @@ def sprites(game, name):
     m = game / "main.c"
     s = m.read_text()
     s = replace(s, '#include "p4g_papp.h"', '#include "p4g_papp.h"\n#include "sprite_overlay.h"\nstatic spr_overlay g_ov;\nstatic bool g_ov_ok;')
+    # the race's frames only, decided before e3d_end so the renderer can be given the sprites
+    s = replace(s, "        int64_t t2 = papp_time_us();\n        e3d_end(e);",
+                "        bool spr_on = g_ov_ok && g_state == ST_RACE && g_w.state == RS_RACE && !human_done;\n"
+                "        if (spr_on) spr_overlay_queue(&g_ov, e, VW, H);\n"
+                "        int64_t t2 = papp_time_us();\n        e3d_end(e);")
     s = replace(s, "        if (g_show_fps && !g_icon) p4g_draw_fps(px, W, W, H, hud_fps, hud_valid);",
-                "        if (racing && g_ov_ok) spr_overlay_draw(&g_ov, px, stride, W, H, &g_present);\n"
+                "        if (spr_on) spr_overlay_draw(&g_ov, px, stride, W, H, VX, 0, &g_present);\n"
                 "        if (g_show_fps && !g_icon) p4g_draw_fps(px, W, W, H, hud_fps, hud_valid);")
     s = replace(s, "        if (profile && racing) {\n            const e3d_stats *st = e3d_get_stats(e);\n            ++accum.frames;",
-                "        if (racing && g_ov_ok) spr_overlay_frame(&g_ov, p1 - now);\n"
+                "        if (spr_on) spr_overlay_frame(&g_ov, p1 - now);\n"
                 "        if (profile && racing) {\n            const e3d_stats *st = e3d_get_stats(e);\n            ++accum.frames;")
     s = replace(s, "bench_chunks,bench_chunks_sram,bench_tiles_psram);\n        fclose(status_file);",
                 "bench_chunks,bench_chunks_sram,bench_tiles_psram);\n        if (g_ov_ok) spr_overlay_report(&g_ov, status_file);\n"

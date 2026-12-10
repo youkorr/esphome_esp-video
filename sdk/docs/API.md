@@ -136,20 +136,44 @@ It draws the same picture as the CPU, exactly for the keyed and opaque formats a
 within two steps of RGB565 for blended alpha (the CPU blends in 32 levels, the PPA
 in 256): `tests/sprite_ppa_test.c` checks it against a model of the PPA's blend.
 
-Whether it is faster is what the board says. Each blit goes through the Launcher's
-lock and the PPA driver, and waits for the PPA, so many small sprites may cost
-more than the CPU drawing them; a large, scaled or turned one is where the PPA
-should win. An app measures it on a real game, with 18 sprites over the race
-(6 orbs with soft edges, 4 karts from a PAL8 sheet, 8 tinted icons), drawn by
-nobody, by the CPU and by the PPA in turn, 300 frames each
-(`examples/sprite_bench/sprite_overlay.h`):
+Measured on a Waveshare 7B (chip rev 1.3) with 18 small sprites (up to 48x48)
+over a race, `ppa_errors=0`: the CPU drew all 18 in 1.45 ms a frame, the PPA in
+3.19 ms (Space Karting); 1.49 ms against 3.00 ms on another scene. Each blit costs
+about 170 us whatever its size: the Launcher's lock, the PPA's setup and cache
+work, and the wait, since the Launcher's blit waits for the PPA. So for small
+sprites the CPU wins; the PPA is for large ones and for the scaling, turning and
+mirroring the CPU path does not do.
 
-- `k60e_spr`, Gil's Space Karting (`build_karting.py`): `/sd/k60e_spr_status.txt`
+### Sprites drawn by the renderer
 
-Each status file gives, for `none`, `cpu` and `ppa`: frames, mean and worst frame
-time, mean sprite time and frames a second; `ppa_errors` and
-`ppa_fallback_frames` say if the PPA ever refused (its sprites are then drawn by
-the CPU, so no frame is ever missing them).
+The CPU path can be made cheaper still: `e3d_sprite_queue` hands a sprite to the
+renderer between `e3d_begin` and `e3d_end`, and it is drawn into each band of the
+frame while the band is still in internal SRAM, before the band is copied out, by
+whichever core drew it. The work is shared by both cores and every read and write
+of a blend is SRAM rather than PSRAM:
+
+```c
+e3d_begin(e, fb, stride);
+/* ... e3d_draw ... */
+e3d_sprite_queue(e, x, y, &orb);                                   /* x, y in the 3D target */
+e3d_sprite_queue_part(e, x, y, &sheet, 32 * frame, 0, 32, 24, -1); /* a sheet's frame */
+e3d_sprite_queue_part(e, x, y, &icon, 0, 0, 0, 0, 0xF800);         /* a MONO sprite in red */
+e3d_end(e);                                                        /* drawn here */
+```
+
+The sprites land on top of the 3D (after the fog) and under whatever is drawn
+after `e3d_end`, in the order queued, clipped to the 3D target. Up to
+`E3D_SPRITE_QUEUE` (256) a frame; a sprite is borrowed until `e3d_end`. The picture
+is exactly the one `e3d_sprite_draw` gives after `e3d_end`, with one thread or two
+(`tests/sprite_overlay_test.c`).
+
+`k60e_spr`, Gil's Space Karting built by `build_karting.py`, races with 18 sprites
+over the 3D view, drawn by nobody, by the CPU after `e3d_end`, by the PPA and by
+the renderer in turn, 300 frames each (`examples/sprite_bench/sprite_overlay.h`),
+and writes `/sd/k60e_spr_status.txt`: for `none`, `cpu`, `ppa` and `tile`, frames,
+mean and worst frame time and frames a second. The frame time against `none` is
+what each costs. `ppa_errors` and `ppa_fallback_frames` say if the PPA ever refused
+(its sprites are then drawn by the CPU, so no frame is ever missing them).
 
 The double buffer and the scaling to the panel are the Launcher's too: a
 two-buffer surface is shown by a worker that waits for the flip and scales with

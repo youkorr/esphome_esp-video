@@ -2,54 +2,87 @@
  * Copyright (c) 2026 youkorr (Mallow)
  * Part of the ESP32-P4 3D SDK preview.
  *
- * examples/sprite_bench/sprite_overlay.h on a computer: the three modes come in
- * turn, 300 frames each; with no PPA the PPA mode draws the very picture the CPU
- * mode does and counts itself as fallback; no sprite leaves the frame. */
+ * examples/sprite_bench/sprite_overlay.h on a computer, over examples/hello's 3D:
+ * the four modes come in turn, 300 frames each; sprites queued to the renderer
+ * ("tile") give exactly the picture the CPU gives drawing them after e3d_end, with
+ * one thread and with two, with the 3D target inside a larger frame (every mode
+ * clips to the 3D target); with no PPA
+ * the PPA mode draws that same picture and counts itself as fallback; nothing is
+ * written outside the frame. */
 #define SPR_OVERLAY_HOST
+#include "../examples/hello/hello.h"
 #include "../examples/sprite_bench/sprite_overlay.h"
 
 #include <stdlib.h>
 
-enum { W = 400, H = 240, S = W + 8 };
+enum { FW = HELLO_W + 40, FH = HELLO_H, S = FW + 8, X0 = 24 };
+
+static int fails;
+#define FAIL(...) do { printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); fails++; } while (0)
+
+/* frame f of hello, with the overlay in whatever mode it is in; the 3D at X0 in a wider frame */
+static void frame(hello_scene *h, spr_overlay *o, uint16_t *fb, unsigned f)
+{
+    for (int i = 0; i < S * FH; i++) fb[i] = 0x1234;
+    /* hello_draw, opened up so the overlay can queue before e3d_end */
+    e3d_t *e = h->e;
+    e3d_begin(e, fb + X0, S);
+    e3d_object ob;
+    e3d_object_init(&ob, h->floor);
+    e3d_draw(e, &ob);
+    for (int i = 0; i < 3; i++) {
+        float a = (float)f * 0.03f + (float)i * 2.094f;
+        e3d_object_init(&ob, h->ball);
+        e3d_move(&ob.m, 520.f + 220.f * cosf(a), 70.f + 40.f * fabsf(sinf(a * 2.f)), 220.f * sinf(a));
+        e3d_draw(e, &ob);
+    }
+    spr_overlay_queue(o, e, HELLO_W, HELLO_H);
+    e3d_end(e);
+    spr_overlay_draw(o, fb, S, FW, FH, X0, 0, NULL);
+}
 
 int main(void)
 {
     static spr_overlay o;
-    static uint16_t fb[S * H], cpu[S * H];
-    int fails = 0;
-    if (!spr_overlay_init(&o)) { printf("FAIL: assets\n"); return 1; }
-    for (unsigned f = 0; f < 900; f++) {
-        for (int i = 0; i < S * H; i++) fb[i] = 0x1234;
-        spr_overlay_draw(&o, fb, S, W, H, NULL);
+    static uint16_t fb[S * FH], cpu[S * FH], pic[S * FH];
+    hello_scene *h1 = hello_create(1), *h2 = hello_create(2);
+    if (!spr_overlay_init(&o) || !h1 || !h2) { printf("FAIL: setup\n"); return 1; }
+    for (unsigned f = 0; f < 1200; f++) {
+        frame(h1, &o, fb, f);
         spr_overlay_frame(&o, 1000);
-        int want = (int)(f / 300);
-        if (o.mode != want) { printf("FAIL: frame %u in mode %d\n", f, o.mode); fails++; break; }
-        for (int y = 0; y < H; y++)
-            for (int x = W; x < S; x++)
-                if (fb[y * S + x] != 0x1234) { printf("FAIL: frame %u drew outside\n", f); fails++; y = H; break; }
-        if (f % 300 == 7) {                   /* the same layout in each mode: frames 7, 307, 607 */
-            int changed = 0;
-            for (int i = 0; i < S * H; i++) changed += fb[i] != 0x1234;
-            if (want == SPR_NONE && changed) { printf("FAIL: sprites with none\n"); fails++; }
-            if (want != SPR_NONE && changed < 2000) { printf("FAIL: %d pixels in mode %d\n", changed, want); fails++; }
+        if (o.mode != (int)(f / 300)) { FAIL("frame %u in mode %d", f, o.mode); break; }
+        for (int y = 0; y < FH; y++)
+            for (int x = FW; x < S; x++)
+                if (fb[y * S + x] != 0x1234) { FAIL("frame %u drew outside", f); y = FH; break; }
+    }
+    /* each mode against the CPU drawing the same layout over the same 3D: the 3D alone
+     * (frame 42 is in the "none" phase), then the layout drawn by the CPU */
+    for (int m = SPR_CPU; m <= SPR_TILE; m++)
+        for (int t = 1; t <= 2; t++) {
+            hello_scene *hh = t == 1 ? h1 : h2;
+            o.frame = (unsigned)(m * 300 + 42);
+            frame(hh, &o, fb, 7);
+            if (o.mode != m) FAIL("mode %d expected, %d", m, o.mode);
+            spr_place layout[18];
+            int n = o.n;
+            memcpy(layout, o.p, sizeof layout);
+            o.frame = 42;
+            frame(hh, &o, cpu, 7);
+            spr_draw_cpu(cpu + X0, S, HELLO_W, HELLO_H, &o, layout, 0, n);   /* clipped to the 3D target */
+            int d = 0, drawn = 0;
+            for (int i = 0; i < S * FH; i++) d += fb[i] != cpu[i];
+            o.frame = 42;
+            frame(hh, &o, pic, 7);
+            for (int i = 0; i < S * FH; i++) drawn += pic[i] != cpu[i];
+            if (d) FAIL("%s mode with %d thread(s) differs from the CPU in %d pixels", spr_mode_name[m], t, d);
+            if (drawn < 2000) FAIL("%s mode: only %d sprite pixels", spr_mode_name[m], drawn);
         }
-    }
-    /* the PPA mode with no PPA gives the CPU's picture of the same frame */
-    for (int i = 0; i < S * H; i++) fb[i] = 0;
-    o.frame = 600 + 42;
-    spr_overlay_draw(&o, fb, S, W, H, NULL);
-    spr_place p[18];
-    int n = spr_layout(p, W, H, 642);
-    for (int i = 0; i < S * H; i++) cpu[i] = 0;
-    spr_draw_cpu(cpu, S, W, H, &o, p, 0, n);
-    if (memcmp(fb, cpu, sizeof fb)) { printf("FAIL: the fallback differs from the CPU\n"); fails++; }
-    if (o.frames[0] != 300 || o.frames[1] != 300 || o.frames[2] != 300 || o.ppa_fallback_frames < 300) {
-        printf("FAIL: counts %llu %llu %llu fallback %lu\n", (unsigned long long)o.frames[0],
-               (unsigned long long)o.frames[1], (unsigned long long)o.frames[2], (unsigned long)o.ppa_fallback_frames);
-        fails++;
-    }
+    if (o.ppa_fallback_frames < 300) FAIL("fallback frames %lu", (unsigned long)o.ppa_fallback_frames);
+    if (o.queue_refused) FAIL("queue refused %lu", (unsigned long)o.queue_refused);
     spr_overlay_report(&o, stdout);
     spr_overlay_free(&o);
+    hello_free(h1);
+    hello_free(h2);
     printf(fails ? "%d failure(s)\n" : "sprite_overlay: all good\n", fails);
     return fails != 0;
 }

@@ -6,7 +6,7 @@ did not:
 
 | From Gil's review | Here |
 |---|---|
-| Sprites (`e3d_sprite.h`, `make_sprite.py`): take it | yes, and they can be drawn by the PPA (`p4g_ppa_sprite.h`) |
+| Sprites (`e3d_sprite.h`, `make_sprite.py`): take it | yes, and they can be drawn by the PPA (`p4g_ppa_sprite.h`) or by the renderer in its bands (`e3d_sprite_queue`) |
 | Faster colour path: take it | yes; the picture is the same |
 | Dithering: take it, off by default | yes, `e3d_params.dither` is `false` unless a game sets it |
 | More timing stats: take it | yes, the geometry split and the primitive chunks in `e3d_stats` |
@@ -17,19 +17,25 @@ did not:
 
 Against Gil's engine at `sdk/reference/E3D_REVISION.txt`, `e3d.h` gains `dither`
 and the stats, `e3d_render.c` the dither, the colour shortcut and the timers, and
-`e3d.c` one `#include` at its end for the sprites. Nothing else in the engine moves.
+`e3d.c` one `#include` at its end for the sprites; `e3d_render.c` also draws the
+queued sprites into each band. Nothing else in the engine moves.
 
-## Sprites drawn by the PPA
+## Sprites, three ways
 
-The Launcher already draws pictures with the PPA (`papp_disp_blit`) and already
-shows a two-buffer surface from a worker that scales with the PPA while the app
-draws its next frame. `p4g_ppa_sprite.h` converts an e3d sprite once into memory the
-PPA can read and draws it there: RGB565 and PAL8 as RGB565 with a colour key,
-RGB565A8 as ARGB8888, MONO as an A8 mask in one colour. See `sdk/docs/API.md`.
+- **By the CPU after `e3d_end`** (`e3d_sprite_draw`), as any HUD.
+- **By the PPA** (`p4g_ppa_sprite.h`): the Launcher already draws pictures with the
+  PPA (`papp_disp_blit`). An e3d sprite is converted once into memory the PPA can
+  read and drawn there. Measured on a Waveshare 7B with 18 small sprites: 3.19 ms
+  a frame against 1.45 ms by the CPU, about 170 us a blit whatever its size, so
+  it is for large, scaled, turned or mirrored sprites.
+- **By the renderer** (`e3d_sprite_queue`, new): queued between `e3d_begin` and
+  `e3d_end`, drawn into each band while it is still in internal SRAM, by the core
+  that drew it, so both cores share the work and nothing of it touches PSRAM. The
+  same picture as the CPU path.
 
-Whether it is faster than the CPU is what the board says: `k60e_spr` races Space
-Karting with 18 sprites over it, drawn by nobody, by the CPU and by the PPA in turn,
-300 frames each, and writes `/sd/k60e_spr_status.txt`. Not measured yet.
+`k60e_spr` races Space Karting with 18 sprites over it, drawn by nobody and each of
+the three ways in turn, 300 frames each, and writes `/sd/k60e_spr_status.txt`. The
+renderer's way is not measured on the board yet.
 
 ## Build and check
 

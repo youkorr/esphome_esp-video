@@ -95,6 +95,25 @@ void e3d_sprite_draw_tinted(uint16_t *pixels, int stride, int w, int h, int x, i
 void e3d_sprite_draw_part(uint16_t *pixels, int stride, int w, int h, int x, int y,
                           const e3d_sprite *s, int sx, int sy, int sw, int sh);
 
+/* Both: a part, and a MONO sprite in `tint` (-1: its own fg). */
+void e3d_sprite_draw_part_tinted(uint16_t *pixels, int stride, int w, int h, int x, int y,
+                                 const e3d_sprite *s, int sx, int sy, int sw, int sh, int32_t tint);
+
+/* Sprites drawn by the renderer itself, between e3d_begin and e3d_end. Each band of
+ * the frame is drawn in internal SRAM before it is copied out; queued sprites are
+ * drawn into the band there, by whichever core drew it, so both cores share them and
+ * every read and write of a blend is SRAM rather than PSRAM. They land on top of the
+ * 3D and under anything drawn after e3d_end (the HUD), in the 3D target's own
+ * coordinates, in the order queued. The sprite is borrowed until e3d_end. False when
+ * E3D_SPRITE_QUEUE are already queued this frame, or outside a frame: draw it after
+ * e3d_end with e3d_sprite_draw then. */
+#define E3D_SPRITE_QUEUE 256
+struct e3d;
+bool e3d_sprite_queue(struct e3d *e, int x, int y, const e3d_sprite *s);
+/* a part (sw 0: all of it) and a tint (-1: none), as e3d_sprite_draw_part_tinted */
+bool e3d_sprite_queue_part(struct e3d *e, int x, int y, const e3d_sprite *s,
+                           int sx, int sy, int sw, int sh, int32_t tint);
+
 #ifdef __cplusplus
 }
 #endif

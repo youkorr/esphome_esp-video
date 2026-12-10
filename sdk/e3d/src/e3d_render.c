@@ -29,6 +29,7 @@
 #include "e3d_port.h"
 #include "e3d_mem.h"
 #include "e3d_simd.h"
+#include "e3d_sprite.h"
 
 #define now_us     e3d_port_time_us
 #define alloc_sram e3d_port_alloc_sram
@@ -163,6 +164,10 @@ struct e3d {
     int nbands;
     tile_t tile[2];
     e3d_stats st, st_frame;
+    /* sprites queued this frame, drawn into each band (e3d_sprite_queue) */
+    struct { const e3d_sprite *s; int16_t x, y, sx, sy, sw, sh; int32_t tint; } spr[E3D_SPRITE_QUEUE];
+    int nspr;
+    bool in_frame;
     int64_t t0;
     uint8_t fog_lut[257];
     uint8_t fog_z[FOG_ZN];         /* the fog factor by depth: see fog_tile */
@@ -326,6 +331,30 @@ e3d_camera *e3d_cam(e3d_t *e) { return &e->cam; }
 e3d_light *e3d_light_get(e3d_t *e) { return &e->light; }
 e3d_params *e3d_params_get(e3d_t *e) { return &e->par; }
 void e3d_set_focal(e3d_t *e, float f) { e->focal = f; }
+bool e3d_sprite_queue_part(e3d_t *e, int x, int y, const e3d_sprite *s, int sx, int sy, int sw, int sh, int32_t tint)
+{
+    if (!e || !s || !e->in_frame || e->nspr >= E3D_SPRITE_QUEUE)
+        return false;
+    if (!sw) { sx = 0; sy = 0; sw = s->w; sh = s->h; }
+    /* the part, inside the sprite, so a band only has to look at its rows */
+    if (sx < 0) { sw += sx; x -= sx; sx = 0; }
+    if (sy < 0) { sh += sy; y -= sy; sy = 0; }
+    if (sx + sw > s->w) sw = s->w - sx;
+    if (sy + sh > s->h) sh = s->h - sy;
+    if (sw <= 0 || sh <= 0 || x >= e->w || y >= e->h || x + sw <= 0 || y + sh <= 0)
+        return true;   /* nothing of it shows: done */
+    e->spr[e->nspr].s = s;
+    e->spr[e->nspr].x = (int16_t)x; e->spr[e->nspr].y = (int16_t)y;
+    e->spr[e->nspr].sx = (int16_t)sx; e->spr[e->nspr].sy = (int16_t)sy;
+    e->spr[e->nspr].sw = (int16_t)sw; e->spr[e->nspr].sh = (int16_t)sh;
+    e->spr[e->nspr].tint = tint;
+    e->nspr++;
+    return true;
+}
+bool e3d_sprite_queue(e3d_t *e, int x, int y, const e3d_sprite *s)
+{
+    return e3d_sprite_queue_part(e, x, y, s, 0, 0, 0, 0, -1);
+}
 void e3d_set_background(e3d_t *e, const uint16_t *img) { e->bg = img; e->bg_fn = NULL; }
 void e3d_set_background_rows(e3d_t *e, e3d_row_fn fn, void *ctx) { e->bg_fn = fn; e->bg_ctx = ctx; e->bg = NULL; }
 const e3d_stats *e3d_get_stats(e3d_t *e) { return &e->st; }
@@ -427,6 +456,8 @@ void e3d_begin(e3d_t *e, uint16_t *pixels, int stride)
 {
     e->fb = pixels;
     e->stride = stride;
+    e->nspr = 0;
+    e->in_frame = pixels != NULL;
 #ifndef E3D_HOST
     /* One more SRAM chunk a frame, for the thread with fewer, while the
      * internal heap keeps SRAM_RESERVE free for the launcher and the app, and
@@ -1886,6 +1917,13 @@ E3D_FAST static void raster_band(e3d_t *e, tile_t *tl, int band)
         }
     if (e->par.fog_density > 0.f)
         fog_tile(e, tl);
+    for (int i = 0; i < e->nspr; i++) {   /* queued sprites, into the band while it is in SRAM */
+        int y = e->spr[i].y - y0, sh = e->spr[i].sh;
+        if (y >= y1 - y0 || y + sh <= 0)
+            continue;
+        e3d_sprite_draw_part_tinted(tl->c, W, W, y1 - y0, e->spr[i].x, y, e->spr[i].s, e->spr[i].sx, e->spr[i].sy,
+                                    e->spr[i].sw, sh, e->spr[i].tint);
+    }
     if (e->stride == W) {
         copy_block(e->fb + y0 * W, tl->c, sizeof(uint16_t) * (size_t)n);
     } else {
@@ -1970,6 +2008,7 @@ void e3d_end(e3d_t *e)
     e->st_frame.tile_bufs_psram = s_tile_bufs_psram;
     e->st = e->st_frame;
     e->fb=NULL;
+    e->in_frame = false;
 }
 
 /* ── Text ────────────────────────────────────────────────────────────────── */
