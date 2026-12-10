@@ -156,7 +156,8 @@ struct e3d {
     tile_t tile[2];
     e3d_stats st, st_frame;
     int64_t t0;
-    int64_t aa_us;                 /* edge smoothing in the bands this frame, both cores added */
+    int32_t aa_us;                 /* edge smoothing in the bands this frame, both cores added, in us:
+                                      32 bits, since RV32 has no 64-bit atomic add (no libatomic in a PAPP) */
     uint8_t fog_lut[257];
     uint8_t fog_z[FOG_ZN];         /* the fog factor by depth: see fog_tile */
     float fog_zk;                  /* the density fog_z was made for */
@@ -2074,7 +2075,7 @@ E3D_FAST static void raster_band(e3d_t *e, tile_t *tl, int band)
     if (e->par.aa) {
         int64_t ta = now_us();
         aa_tile(e, tl);
-        __atomic_fetch_add(&e->aa_us, now_us() - ta, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&e->aa_us, (int32_t)(now_us() - ta), __ATOMIC_RELAXED);
     }
     if (e->stride == W) {
         copy_block(e->fb + y0 * W, tl->c, sizeof(uint16_t) * (size_t)n);
