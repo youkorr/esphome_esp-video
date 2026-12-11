@@ -153,6 +153,7 @@ typedef struct {
                                      colours; false (default): they get all fog */
     bool  dither;                 /* false (default); true: smooth shading keeps its in-between shades
                                      in RGB565 through a fixed 4x4 pattern instead of turning into bands */
+    uint8_t aa; /* 0: off (default), 2: depth silhouette AA */
 } e3d_params;
 
 typedef struct e3d e3d_t;
@@ -184,6 +185,8 @@ void e3d_end(e3d_t *e);
 typedef struct {
     int objects, tris_in, tris_drawn, shadow_tris;
     int t_geom_us, t_raster_us;
+    int t_aa_us, t_sprite_us; /* CPU microseconds summed over workers */
+    int aa_bands, active_threads; /* actual filter bands and renderer workers */
     /* where the frame's memory is: the primitives' chunks used (CHUNK each), how
      * many of them in internal SRAM (the rest in PSRAM, several times slower to
      * write and to read back), and the tile buffers that had to go to PSRAM */

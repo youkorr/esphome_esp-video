@@ -93,6 +93,7 @@ typedef struct {
     uint16_t *c;
     int32_t *z;                    /* 1/x in 2.30, 0 = nothing */
     uint8_t *s;                    /* stencil: 1 floor, 2 shadowed floor */
+    uint16_t *keep; /* two original colour rows for AA2 */
     int y0, y1;
 } tile_t;
 
@@ -167,6 +168,7 @@ struct e3d {
     /* sprites queued this frame, drawn into each band (e3d_sprite_queue) */
     struct { const e3d_sprite *s; int16_t x, y, sx, sy, sw, sh; int32_t tint; } spr[E3D_SPRITE_QUEUE];
     int nspr;
+    int32_t aa_us, sprite_us, aa_bands;
     bool in_frame;
     int64_t t0;
     uint8_t fog_lut[257];
@@ -242,6 +244,7 @@ static void tile_free(tile_t *t)
     if (t->c) free_fast(t->c);
     if (t->z) free_fast(t->z);
     if (t->s) free_fast(t->s);
+    if (t->keep) free_fast(t->keep);
     memset(t, 0, sizeof(*t));
 }
 
@@ -1886,6 +1889,61 @@ E3D_FAST static void copy_block(void *dst, const void *src, size_t n)
     memcpy(dst, src, n);
 }
 
+/* Silhouettes only (aa = 2). A pixel is smoothed only where the depth jumps
+ * between it and a neighbour: an object against the background, or against
+ * something well behind it. That is the edge of a shape, where the stairs show;
+ * inside a surface, between two triangles of one mesh, the depth barely moves and
+ * nothing is touched. There the pixel becomes the 1-2-1 weighted mean of its 3x3
+ * neighbourhood as drawn: a box filter over the edge, so each stair step turns
+ * into the in-between shades a finer picture would have had there, on both sides
+ * of the edge. The depth test is a few integer compares in internal SRAM; the
+ * filter is paid only on edge pixels, a few percent of the frame. Each band is
+ * done on its own, by the core that drew it: its first and last rows take their
+ * missing neighbours from themselves. */
+static inline bool depth_edge(int32_t a, int32_t b)
+{
+    if (a == b)
+        return false;
+    if (!a || !b)
+        return true;                         /* something against nothing */
+    int32_t hi = a > b ? a : b, lo = a > b ? b : a;
+    return hi - lo > (hi >> 3);              /* more than an eighth nearer */
+}
+#define SPREAD565(c) (((uint32_t)(c) | (uint32_t)(c) << 16) & 0x07E0F81Fu)
+E3D_FAST static void aa_tile_silhouettes(const e3d_t *e, tile_t *tl)
+{
+    int w = e->w, rows = tl->y1 - tl->y0;
+    if (w < 3 || rows < 2)
+        return;
+    uint16_t *c = tl->c;
+    const int32_t *z = tl->z;
+    uint16_t *above = tl->keep, *keep = tl->keep + w;
+    memcpy(above, c, sizeof(uint16_t) * (size_t)w);
+    for (int y = 0; y < rows; y++) {
+        uint16_t *row = c + y * w;
+        memcpy(keep, row, sizeof(uint16_t) * (size_t)w);
+        const int32_t *zr = z + y * w, *zu = y > 0 ? zr - w : zr, *zd = y + 1 < rows ? zr + w : zr;
+        const uint16_t *n = y > 0 ? above : keep, *sth = y + 1 < rows ? row + w : keep;
+        for (int x = 1; x < w - 1; x++) {
+            int32_t zm = zr[x];
+            if (!depth_edge(zm, zr[x - 1]) && !depth_edge(zm, zr[x + 1]) && !depth_edge(zm, zu[x]) &&
+                !depth_edge(zm, zd[x]))
+                continue;
+            /* weights 1 2 1 / 2 4 2 / 1 2 1, sixteen in all, the three channels at once:
+             * spread, each field has room for sixteen times its largest value */
+            uint32_t acc = SPREAD565(n[x - 1]) + 2 * SPREAD565(n[x]) + SPREAD565(n[x + 1]) +
+                           2 * SPREAD565(keep[x - 1]) + 4 * SPREAD565(keep[x]) + 2 * SPREAD565(keep[x + 1]) +
+                           SPREAD565(sth[x - 1]) + 2 * SPREAD565(sth[x]) + SPREAD565(sth[x + 1]);
+            /* round each field, then divide by sixteen */
+            acc = ((acc + 0x01004008u) >> 4) & 0x07E0F81Fu;   /* + 8 in each field */
+            row[x] = (uint16_t)(acc | acc >> 16);
+        }
+        uint16_t *t = above;
+        above = keep;
+        keep = t;
+    }
+}
+
 E3D_FAST static void raster_band(e3d_t *e, tile_t *tl, int band)
 {
     int W = e->w, y0 = band * TILE_H, y1 = y0 + TILE_H > e->h ? e->h : y0 + TILE_H, n = (y1 - y0) * W;
@@ -1917,6 +1975,14 @@ E3D_FAST static void raster_band(e3d_t *e, tile_t *tl, int band)
         }
     if (e->par.fog_density > 0.f)
         fog_tile(e, tl);
+    /* AA before screen overlays, so HUD/glow remains sharp. */
+    if (e->par.aa == 2 && tl->keep) {
+        int64_t ta = now_us();
+        aa_tile_silhouettes(e, tl);
+        __atomic_fetch_add(&e->aa_us, (int32_t)(now_us() - ta), __ATOMIC_RELAXED);
+        __atomic_fetch_add(&e->aa_bands, 1, __ATOMIC_RELAXED);
+    }
+    int64_t ts = e->nspr ? now_us() : 0;
     for (int i = 0; i < e->nspr; i++) {   /* queued sprites, into the band while it is in SRAM */
         int y = e->spr[i].y - y0, sh = e->spr[i].sh;
         if (y >= y1 - y0 || y + sh <= 0)
@@ -1924,6 +1990,8 @@ E3D_FAST static void raster_band(e3d_t *e, tile_t *tl, int band)
         e3d_sprite_draw_part_tinted(tl->c, W, W, y1 - y0, e->spr[i].x, y, e->spr[i].s, e->spr[i].sx, e->spr[i].sy,
                                     e->spr[i].sw, sh, e->spr[i].tint);
     }
+    if (e->nspr)
+        __atomic_fetch_add(&e->sprite_us, (int32_t)(now_us() - ts), __ATOMIC_RELAXED);
     if (e->stride == W) {
         copy_block(e->fb + y0 * W, tl->c, sizeof(uint16_t) * (size_t)n);
     } else {
@@ -1988,8 +2056,24 @@ void e3d_end(e3d_t *e)
     e->next_band = 0;
     if (e->par.fog_density > 0.f)
         fog_table(e);
+    /* Lazily reserve scratch before worker dispatch; all-or-none AA. */
+    bool aa_ready = e->par.aa == 2;
+    if (aa_ready) {
+        for (int k = 0; k < e->threads; ++k) {
+            if (!e->tile[k].keep) e->tile[k].keep = tile_buf((size_t)e->w * 2 * sizeof(uint16_t));
+            if (!e->tile[k].keep) aa_ready = false;
+        }
+    }
+    uint8_t requested_aa = e->par.aa;
+    if (!aa_ready) e->par.aa = 0;
+    e->aa_us = e->sprite_us = e->aa_bands = 0;
     run(e, 1);
+    e->par.aa = requested_aa;
     int64_t t2 = now_us();
+    e->st_frame.t_aa_us = e->aa_us;
+    e->st_frame.t_sprite_us = e->sprite_us;
+    e->st_frame.aa_bands = e->aa_bands;
+    e->st_frame.active_threads = e->threads;
     for (int k = 0; k < 2; k++) {
         e->st_frame.tris_drawn += e->geo[k].tris_drawn;
         e->st_frame.shadow_tris += e->geo[k].shadow_tris;
