@@ -33,7 +33,6 @@ typedef struct{
 } race;
 typedef struct{float steer;bool boost,restart;} controls;
 typedef struct{e3d_mesh *ship,*cube,*core;} assets;
-typedef struct{uint16_t sky[H];int edge[H],period[H],phase[H];} landscape;
 static float clampf(float x,float a,float b){return x<a?a:x>b?b:x;}
 static uint16_t rgb(int r,int g,int b){return (uint16_t)(((r&248)<<8)|((g&252)<<3)|(b>>3));}
 static float gate_z(int i){static const float lane[]={0,-3.0f,-1.5f,2.9f,1.3f,-2.8f,0,3.0f};return lane[i&7];}
@@ -79,55 +78,17 @@ static void assets_close(assets *a){
     if(a->cube)e3d_mesh_free(a->cube);
     if(a->core)e3d_mesh_free(a->core);
 }
-/* Cheap horizon and perspective ground. The fixed camera has a row
- * lookup table; background callback is read-only except for its row.
- * Geometric gates and ship are depth-tested by E3D, not painted sprites. */
-static void background_init(landscape *b){
-    for(int y=0;y<H;y++){
-        int horizon=H*39/100;
-        if(y<horizon){
-            int k=y*90/horizon;
-            b->sky[y]=rgb(25+k,24+k*2/3,38+k/3);
-            b->edge[y]=0;b->phase[y]=0;b->period[y]=0;
-        }else{
-            int d=y-horizon+1;
-            b->sky[y]=rgb(36+d/8,34+d/9,39+d/10);
-            b->edge[y]=d*3;
-            b->phase[y]=(int)(F*2.7f*64.f/d);
-            b->period[y]=d;
-        }
-    }
-}
-typedef struct{const landscape *bg;int travel;} background_ctx;
-static void background(uint16_t *row,int y,int w,void *arg){
-    const background_ctx *c=arg;const landscape *b=c->bg;
-    uint16_t base=b->sky[y];
-    if(!b->period[y]){
-        for(int x=0;x<w;x++){
-            int ridge=H*35/100-(int)((((unsigned)(x/11)*137u)^((unsigned)(x/23)*31u))&15u);
-            row[x]=y>=ridge?rgb(44,40,44):base;
-        }
-        return;
-    }
-    int edge=b->edge[y],mid=w/2,phase=(b->phase[y]+c->travel)&1023;
-    uint16_t road=(phase<48)?rgb(89,72,57):base;
-    uint16_t cliff=rgb(72+b->period[y]/7,46+b->period[y]/10,41);
-    for(int x=0;x<w;x++){
-        int d=abs(x-mid);
-        if(d>edge)row[x]=cliff;
-        else if(d>=edge-2)row[x]=0xdc63;
-        else if(d<2&&phase<300)row[x]=0xa50b;
-        else row[x]=road;
-    }
-}
+#include "scenery.inc"
+#define SHIP_S .62f
+#define CAM_FOLLOW .5f
 static void configure(e3d_t *e,background_ctx *bg){
     e3d_set_focal(e,F);
     e3d_camera *cam=e3d_cam(e);
-    cam->pos[0]=0;cam->pos[1]=.9f;cam->pos[2]=0;cam->pitch=-7.f;cam->heading=cam->tilt=0;
+    cam->pos[0]=0;cam->pos[1]=CAM_Y;cam->pos[2]=0;cam->pitch=CAM_PITCH;cam->heading=cam->tilt=0;
     e3d_params *p=e3d_params_get(e);
     p->ambient=.58f;p->diffuse=.80f;p->specular=.52f;p->shininess=24.f;
-    p->dither=true;p->aa=0;p->shadows=false;p->fog_density=.013f;
-    p->fog_keep_bg=true;p->fog_rgb565=rgb(99,71,63);
+    p->dither=true;p->aa=2;p->shadows=false;p->fog_density=.013f;
+    p->fog_keep_bg=true;p->fog_rgb565=rgb(HAZE_R,HAZE_G,HAZE_B);
     e3d_set_background_rows(e,background,bg);
     e3d_light *l=e3d_light_get(e);l->pos[0]=4;l->pos[1]=4;l->pos[2]=-3;l->r=255;l->g=228;l->b=195;
 }
@@ -164,7 +125,8 @@ static void hud(uint16_t *px,int stride,const race *s,unsigned fps,bool bench){
 #endif
 }
 static void render(e3d_t *e,const assets *a,background_ctx *bg,const race *s,uint16_t *px,int stride,unsigned fps,bool bench){
-    bg->travel=(int)(s->distance*64.f);
+    bg->dist=s->distance;bg->camz=s->z*CAM_FOLLOW;bg->frame++;
+    e3d_cam(e)->pos[2]=bg->camz;
     e3d_begin(e,px,stride);
     /* Gates span the road at varying lateral positions. Each has a dark
      * copper frame and two amber inset vertical strips. */
@@ -179,15 +141,28 @@ static void render(e3d_t *e,const assets *a,background_ctx *bg,const race *s,uin
         object(e,a->cube,x-.25f,.05f,z-half,.035f,1.25f,.07f,0,E3D_UNLIT,0xffb74b);
         object(e,a->cube,x-.25f,.05f,z+half,.035f,1.25f,.07f,0,E3D_UNLIT,0xffb74b);
     }
+    /* Pylons along both edges of the road, every ten units: they are what
+     * makes speed visible, since the road itself is a painting. */
+    for(float px=floorf((s->distance+SHIP_X-3.f)/10.f)*10.f;px<s->distance+95.f;px+=10.f){
+        float x=px-s->distance;
+        for(int j=-1;j<=1;j+=2){
+            float z=j*(TRACK_HALF+.9f);
+            object(e,a->cube,x,GROUND_Y+1.05f,z,.11f,1.05f,.11f,0,E3D_FLAT,0x2b3036);
+            object(e,a->cube,x,GROUND_Y+2.18f,z,.17f,.09f,.17f,0,E3D_UNLIT,((int)(px/10.f))&3?0xffa14a:0x63e3ff);
+        }
+    }
     float sy=-1.05f+.035f*sinf(s->ticks*.08f);
-    object(e,a->ship,SHIP_X,sy,s->z,.83f,.83f,.83f,s->roll,0,-1);
-    e3d_mat ship;model(&ship,SHIP_X,sy,s->z,.83f,.83f,.83f,s->roll);
+    /* a soft dark patch on the ground under the ship, so it hovers over
+     * something instead of floating in front of a picture */
+    object(e,a->core,SHIP_X+.1f,GROUND_Y+.02f,s->z,1.55f,.01f,1.2f,0,E3D_UNLIT,0x1d1618);
+    object(e,a->ship,SHIP_X,sy,s->z,SHIP_S,SHIP_S,SHIP_S,s->roll,0,-1);
+    e3d_mat ship;model(&ship,SHIP_X,sy,s->z,SHIP_S,SHIP_S,SHIP_S,s->roll);
     for(int j=-1;j<=1;j+=2){
-        float p[3]={-2.63f,-.08f,j*1.35f};e3d_apply(&ship,p);
-        float pulse=.23f+.025f*sinf(s->ticks*.22f+j);
-        if(s->boosting)pulse+=.09f;
-        object(e,a->core,p[0],p[1],p[2],.085f,pulse,pulse,s->roll,E3D_UNLIT,0xff8e29);
-        object(e,a->core,p[0]-.08f,p[1],p[2],.045f,pulse*.48f,pulse*.48f,s->roll,E3D_UNLIT,0xffe6a1);
+        float p[3]={-2.66f,-.08f,j*1.35f};e3d_apply(&ship,p);
+        float pulse=(.23f+.025f*sinf(s->ticks*.22f+j))*(SHIP_S/.83f);
+        if(s->boosting)pulse+=.09f*(SHIP_S/.83f);
+        object(e,a->core,p[0],p[1],p[2],.085f*(SHIP_S/.83f),pulse,pulse,s->roll,E3D_UNLIT,0xff8e29);
+        object(e,a->core,p[0]-.06f,p[1],p[2],.045f*(SHIP_S/.83f),pulse*.48f,pulse*.48f,s->roll,E3D_UNLIT,0xffe6a1);
     }
     e3d_end(e);
     hud(px,stride,s,fps,bench);
@@ -211,10 +186,10 @@ int main(int argc,char **argv){
     reset(&s);s.z=-4.8f;s.distance=gate_x(0)-SHIP_X-.01f;
     tick(&s,(controls){0});if(s.missed!=1||s.shield!=80.f)return 3;
     reset(&s);
-    assets a={0};landscape bg;background_init(&bg);background_ctx ctx={.bg=&bg};
+    assets a={0};static landscape bg;background_init(&bg);background_ctx ctx={.bg=&bg};
     e3d_t *e=e3d_create(W,H,1);uint16_t *px=malloc((W+8)*H*2);
     if(!e||!px||!assets_open(&a))return 4;
-    if(a.ship->ntris!=544||a.ship->open)return 5;
+    if(a.ship->ntris!=SHIP_T||a.ship->open)return 5;
     configure(e,&ctx);
     for(int n=0;n<600;n++){
         tick(&s,autopilot(&s));tick(&s,autopilot(&s));
@@ -225,7 +200,7 @@ int main(int argc,char **argv){
         for(int y=0;y<H;y++)for(int x=W;x<W+8;x++)if(px[y*(W+8)+x]!=0x1234)return 7;
         if(argc>1&&!snapshot(argv[1],n,px,W+8))return 8;
     }
-    printf("SCARAB: 544 triangle ship, closed mesh, deterministic gate race, shield damage, four frames and stride guards OK\n");
+    printf("SCARAB: %d triangle ship, closed mesh, deterministic gate race, shield damage, four frames and stride guards OK\n",SHIP_T);
     assets_close(&a);e3d_destroy(e);free(px);return 0;
 }
 #else
@@ -279,7 +254,7 @@ typedef struct{unsigned n;uint64_t time,geo,raster,submit,tris;unsigned sram,dma
 int main(int argc,char **argv){
     (void)argc;(void)argv;
     p4g_papp d={0};assets a={0};race s;reset(&s);
-    landscape bg;background_init(&bg);background_ctx ctx={.bg=&bg};
+    static landscape bg;background_init(&bg);background_ctx ctx={.bg=&bg};
     e3d_t *e=NULL;papp_audio_stream_t *audio=NULL;
     sample *logs=NULL;unsigned used=0,frames=0,fps=0;uint32_t phase=0;
     sample row={0};int rc=1;
