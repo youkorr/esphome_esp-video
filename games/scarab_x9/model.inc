@@ -7,6 +7,7 @@ typedef struct {float x,y,h,w;} section;
 static float mb_pos[MB_MAXV][3];
 static e3d_tri mb_tri[MB_MAXT];
 static int mb_nv,mb_nt;static bool mb_over;
+static int mb_lod;   /* 0 the player's ship, 1 a rival nearby, 2 a rival far away */
 static void mb_begin(void){mb_nv=mb_nt=0;mb_over=false;}
 static int vert(float x,float y,float z){
     if(mb_nv>=MB_MAXV){mb_over=true;return 0;}
@@ -65,6 +66,8 @@ static int smooth(const section *in,int n,int sub,section *out){
     out[k++]=in[n-1];return k;
 }
 static void loft_smooth(const section *s,int n,int sub,int around,float z,uint32_t side,uint32_t top,uint32_t cap,uint32_t belly){
+    if(mb_lod)sub=1;
+    around-=mb_lod*3;if(around<6)around=6;
     section sm[32];int k=smooth(s,n,sub,sm);loft(sm,k,around,z,side,top,cap,belly);
 }
 /* A convex outline in the x/z plane extruded between two heights: wings,
@@ -83,6 +86,7 @@ static void slab(const float (*o)[2],int n,float y0,float y1,int sign,uint32_t u
 }
 /* A closed annular turbine lip with a hollow dark throat, facing -X. */
 static void turbine(float x,float y,float z,float r,int n,uint32_t outer,uint32_t lip,uint32_t throat){
+    n-=mb_lod*3;if(n<6)n=6;
     const float xx[4]={x,x+.26f*r/.5f,x+.32f*r/.5f,x};
     const float rr[4]={r,r*1.06f,r*.69f,r*.67f};
     const uint32_t colors[4]={outer,lip,throat,outer};
@@ -102,7 +106,7 @@ static void box(float x0,float y0,float z0,float x1,float y1,float z1,uint32_t c
     quad(b,b+1,b+3,b+2,c);quad(b+4,b+6,b+7,b+5,c);
 }
 /* An n-sided cone or cylinder along +Y, closed. */
-static void column(float x,float z,float y0,float y1,float r0,float r1,int n,uint32_t c,uint32_t cap){
+static void column_cap(float x,float z,float y0,float y1,float r0,float r1,int n,uint32_t c,uint32_t cap,bool bottom){
     int b=mb_nv;
     for(int k=0;k<2;k++)for(int j=0;j<n;j++){
         float a=6.28318530718f*j/n,r=k?r1:r0;vert(x+r*cosf(a),k?y1:y0,z+r*sinf(a));
@@ -111,9 +115,11 @@ static void column(float x,float z,float y0,float y1,float r0,float r1,int n,uin
     for(int j=0;j<n;j++){
         int k=(j+1)%n;
         quad(b+j,b+n+j,b+n+k,b+k,c);
-        tri(bot,b+j,b+k,cap);tri(top,b+n+k,b+n+j,cap);
+        if(bottom)tri(bot,b+j,b+k,cap);
+        tri(top,b+n+k,b+n+j,cap);
     }
 }
+static void column(float x,float z,float y0,float y1,float r0,float r1,int n,uint32_t c,uint32_t cap){column_cap(x,z,y0,y1,r0,r1,n,c,cap,true);}
 
 /* ── Ships ─────────────────────────────────────────────────────────────── */
 typedef struct {float x,y,z,r;} engine;
@@ -178,16 +184,31 @@ static void bastion_body(void){
     }
     turbine(-2.35f,.28f,0.f,.30f,10,0x5a5f48,0xc2cc8a,0x121410);
 }
-static e3d_mesh *ship_mesh(int kind){
-    mb_begin();
+/* Each kind's own top colours, which a rival repaints in its livery. */
+static const uint32_t ship_tops[SHIPS][3]={{0xd99a5c,0xb8703c,0xc97a3c},{0xd9dde2,0xc9ced6,0xc9ced6},{0x8a9a5b,0x9aa86a,0x9aa86a}};
+static uint32_t shade(uint32_t c,float k){
+    int r=(int)(((c>>16)&255)*k),g=(int)(((c>>8)&255)*k),b=(int)((c&255)*k);
+    return ((uint32_t)(r>255?255:r)<<16)|((uint32_t)(g>255?255:g)<<8)|(uint32_t)(b>255?255:b);
+}
+static e3d_mesh *ship_mesh_lod(int kind,int lod,uint32_t paint){
+    mb_begin();mb_lod=lod;
     if(kind==1)lance_body();else if(kind==2)bastion_body();else scarab_body();
+    mb_lod=0;
+    if(paint)for(int i=0;i<mb_nt;i++){
+        uint32_t c=((uint32_t)mb_tri[i].r<<16)|((uint32_t)mb_tri[i].g<<8)|mb_tri[i].b;
+        for(int k=0;k<3;k++)if(c==ship_tops[kind][k]){
+            uint32_t p=shade(paint,k==0?1.f:.82f);
+            mb_tri[i].r=(uint8_t)(p>>16);mb_tri[i].g=(uint8_t)(p>>8);mb_tri[i].b=(uint8_t)p;break;
+        }
+    }
     return mb_bake(40.f);
 }
+static e3d_mesh *ship_mesh(int kind){return ship_mesh_lod(kind,0,0);}
 /* ── Props ─────────────────────────────────────────────────────────────── */
 static e3d_mesh *cube_mesh(void){mb_begin();box(-1,-1,-1,1,1,1,0xffffff);return mb_bake(20.f);}
 /* A hoop facing +X, white so the object colour tints it: radius 1.3. */
-static e3d_mesh *ring_mesh(void){
-    mb_begin();const int n=18,m=5;const float R=1.3f,r=.13f;int b=mb_nv;
+static e3d_mesh *ring_mesh_n(int n,int m){
+    mb_begin();const float R=1.3f,r=.13f;int b=mb_nv;
     for(int i=0;i<n;i++)for(int j=0;j<m;j++){
         float a=6.28318530718f*i/n,c=6.28318530718f*j/m,rr=R+r*cosf(c);
         vert(r*sinf(c),rr*cosf(a),rr*sinf(a));
@@ -198,13 +219,14 @@ static e3d_mesh *ring_mesh(void){
     }
     return mb_bake(60.f);
 }
+static e3d_mesh *ring_mesh(void){return ring_mesh_n(18,5);}
 /* A pine: trunk and three stacked cones, base at y = 0, about 6 high. */
 static e3d_mesh *pine_mesh(void){
     mb_begin();
-    column(0,0,0,1.6f,.25f,.2f,6,0x5a3a22,0x3a2414);
-    column(0,0,1.0f,3.4f,1.6f,.05f,8,0x2f6b34,0x1f4a24);
-    column(0,0,2.5f,4.8f,1.25f,.05f,8,0x3a7f3c,0x24522a);
-    column(0,0,3.8f,6.0f,.85f,.02f,8,0x4c9446,0x2c5e2e);
+    column_cap(0,0,0,1.6f,.25f,.2f,5,0x5a3a22,0x3a2414,false);
+    column_cap(0,0,1.0f,3.4f,1.6f,.05f,7,0x2f6b34,0x1f4a24,true);
+    column_cap(0,0,2.5f,4.8f,1.25f,.05f,7,0x3a7f3c,0x24522a,false);
+    column_cap(0,0,3.8f,6.0f,.85f,.02f,6,0x4c9446,0x2c5e2e,false);
     return mb_bake(35.f);
 }
 /* A low rock, flat shaded. */
@@ -242,6 +264,13 @@ static e3d_mesh *pad_mesh(void){
         vert(x-.5f,0,-1.1f);vert(x+.4f,0,0);vert(x-.5f,0,1.1f);vert(x-.05f,0,1.1f);vert(x+.85f,0,0);vert(x-.05f,0,-1.1f);
         quad(b,b+5,b+4,b+1,0xffffff);quad(b+1,b+4,b+3,b+2,0xffffff);
     }
+    return mb_bake(10.f);
+}
+/* A bonus pod: an octahedron, white so the object colour tints it. */
+static e3d_mesh *pod_mesh(void){
+    mb_begin();int t=vert(0,1,0),bt=vert(0,-1,0),b=mb_nv;
+    for(int j=0;j<4;j++){float a=1.5707963f*j;vert(cosf(a),0,sinf(a));}
+    for(int j=0;j<4;j++){int k=(j+1)%4;tri(t,b+k,b+j,0xffffff);tri(bt,b+j,b+k,0xd0d0d0);}
     return mb_bake(10.f);
 }
 /* A flat disc on the ground: the ship's shadow. */

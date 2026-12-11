@@ -117,6 +117,11 @@ static void snd_beep(bool go){if(go){sfx(880.f,880.f,380,WAVE_SQUARE,.16f,0);}el
 static void snd_lap(void){sfx(523.f,523.f,110,WAVE_SQUARE,.12f,0);sfx(659.f,659.f,110,WAVE_SQUARE,.12f,110);sfx(784.f,784.f,220,WAVE_SQUARE,.12f,220);}
 static void snd_fanfare(void){static const float n[6]={523,659,784,1047,784,1047};for(int i=0;i<6;i++)sfx(n[i],n[i],i==5?420:130,WAVE_SQUARE,.12f,i*130);}
 static void snd_fail(void){sfx(392.f,196.f,600,WAVE_SQUARE,.12f,0);sfx(300.f,40.f,700,WAVE_RUMBLE,.5f,100);}
+static void snd_pod(void){static const float n[4]={659,784,988,1319};for(int i=0;i<4;i++)sfx(n[i],n[i],70,WAVE_TRI,.20f,i*55);}
+static void snd_fire(void){sfx(1400.f,300.f,260,WAVE_NOISE,.20f,0);sfx(880.f,220.f,240,WAVE_SQUARE,.08f,0);}
+static void snd_boom(void){sfx(700.f,40.f,600,WAVE_RUMBLE,.85f,0);sfx(2000.f,200.f,250,WAVE_NOISE,.15f,0);}
+static void snd_shield(void){sfx(1200.f,2400.f,160,WAVE_TRI,.20f,0);sfx(2400.f,1200.f,200,WAVE_TRI,.14f,150);}
+static void snd_pass(void){sfx(880.f,1320.f,120,WAVE_SQUARE,.09f,0);}
 static void snd_move(void){sfx(660.f,700.f,45,WAVE_SQUARE,.08f,0);}
 static void snd_choose(void){sfx(784.f,784.f,60,WAVE_SQUARE,.10f,0);sfx(1175.f,1175.f,90,WAVE_SQUARE,.10f,60);}
 #ifndef SCARAB_HOST

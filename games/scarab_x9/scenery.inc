@@ -66,7 +66,19 @@ typedef struct{
     uint8_t noise[256],wave[256],glow[256];
     int sun_y,sun_r,glow_r,max_ridge;
 } landscape;
-typedef struct{const landscape *bg;const bend *bd;float scam,camz;unsigned frame;} background_ctx;
+/* A pool of light on the ground, in the camera's world: forward fx,
+ * across fz, its half-lengths, colour and strength (0..256). */
+typedef struct{float fx,fz,rx,rz;uint16_t col;int str;} light_pool;
+#define MAX_POOLS 24
+typedef struct{
+    const landscape *bg;const bend *bd;float scam,camz;unsigned frame;
+    light_pool pool[MAX_POOLS];int npool;
+    uint32_t sky_key;               /* what the sky depends on this frame */
+} background_ctx;
+/* The sky changes only when the heading, the slide or its slow animation
+ * does: each row is kept with the key it was painted for, and copied while
+ * the key holds. Written by the row's own thread only. */
+static uint16_t *g_sky_cache;static uint32_t g_sky_row_key[H];
 static uint16_t mix565(uint16_t a,uint16_t b,int t){
     int ra=a>>11,ga=(a>>5)&63,ba=a&31,rb=b>>11,gb=(b>>5)&63,bb=b&31;
     return (uint16_t)(((ra+(((rb-ra)*t)>>8))<<11)|((ga+(((gb-ga)*t)>>8))<<5)|(ba+(((bb-ba)*t)>>8)));
@@ -178,12 +190,21 @@ static void landscape_init(landscape *b,int theme){
     }
 }
 static int wrapi(int v,int m){v%=m;return v<0?v+m:v;}
+static void sky_row_paint(uint16_t *row,int y,int w,const background_ctx *c);
 static void sky_row(uint16_t *row,int y,int w,const background_ctx *c){
+    if(g_sky_cache&&w==W){
+        uint16_t *keep=g_sky_cache+(size_t)y*W;
+        if(g_sky_row_key[y]==c->sky_key){memcpy(row,keep,W*2);return;}
+        sky_row_paint(row,y,w,c);memcpy(keep,row,W*2);g_sky_row_key[y]=c->sky_key;return;
+    }
+    sky_row_paint(row,y,w,c);
+}
+static void sky_row_paint(uint16_t *row,int y,int w,const background_ctx *c){
     const landscape *b=c->bg;const theme_def *T=b->th;uint16_t base=b->sky[y];
     int turn=(int)lrintf(c->bd->head_abs*F);                 /* the compass, in pixels */
     for(int x=0;x<w;x++)row[x]=base;
     if(b->cloud[y]){
-        int drift=(int)(c->frame/6u)+y*37+turn*2;
+        int drift=(int)(c->frame/6u)+y*37+turn*2;   /* frame/6: the cache key moves with it */
         for(int x=0;x<w;x++){
             int a=(b->cloud[y]*b->wave[(x*2+drift)&255])>>8;
             if(a>6)row[x]=mix565(row[x],b->cloud_col[y],a);
@@ -215,7 +236,7 @@ static void sky_row(uint16_t *row,int y,int w,const background_ctx *c){
     if(b->star_x[y]>=0){
         int x=wrapi(b->star_x[y]-turn,b->rp);
         if(x<w){
-            int tw=b->wave[(c->frame*3u+(unsigned)b->star_x[y]*7u)&255];
+            int tw=b->wave[((c->frame/6u)*18u+(unsigned)b->star_x[y]*7u)&255];
             int a=(b->star_b[y]*(96+tw*5/8))>>8;
             row[x]=mix565(row[x],0xffff,a);
         }
@@ -224,9 +245,11 @@ static void sky_row(uint16_t *row,int y,int w,const background_ctx *c){
     if(up<=b->max_ridge){
         int sf=turn+(int)(-c->camz*1.5f),sn=turn+(int)(-c->camz*4.f);
         uint16_t rim_far=c565(T->rim_far),rim_near=c565(T->rim_near),lit=c565(T->lights);
-        unsigned blink=(c->frame/20u)&1u;
+        unsigned blink=(c->frame/24u)&1u;
+        int fi=wrapi(sf,b->rp)-1,ni=wrapi(sn,b->rp)-1;
         for(int x=0;x<w;x++){
-            int fi=wrapi(x+sf,b->rp),ni=wrapi(x+sn,b->rp);
+            if(++fi>=b->rp)fi=0;
+            if(++ni>=b->rp)ni=0;
             int hn=b->near_h[ni],hf=b->far_h[fi];
             if(up<=hn){
                 if(T->near==NEAR_CITY){
@@ -340,6 +363,29 @@ static void ground_row(uint16_t *row,int y,int w,const background_ctx *c){
         }
     }
     #undef ZX
+    /* pools of light: lamps, neon, engines and headlights, added on top */
+    if(c->npool){
+        int fade=256-hz;
+        for(int i=0;i<c->npool;i++){
+            const light_pool *p=&c->pool[i];
+            float dt=t-p->fx;if(dt<-p->rx||dt>p->rx)continue;
+            float f=1.f-(dt*dt)/(p->rx*p->rx);
+            float rz=p->rz*sqrtf(f);
+            int a0=(int)((float)p->str*f*fade/256.f);if(a0<4)continue;
+            float xc=w*.5f+(p->fz-c->camz)*inv,hwp=rz*inv;
+            int x0=(int)(xc-hwp),x1=(int)(xc+hwp)+1;if(x0<0)x0=0;if(x1>w)x1=w;
+            if(x1<=x0)continue;
+            float ih=1.f/fmaxf(hwp,.5f);
+            int pr=p->col>>11,pg=(p->col>>5)&63,pb=p->col&31;
+            for(int x=x0;x<x1;x++){
+                float u=(x-xc)*ih;float k=1.f-u*u;if(k<=0)continue;
+                int a=(int)(a0*k);
+                uint16_t v=row[x];
+                int r=(v>>11)+((pr*a)>>8),g=((v>>5)&63)+((pg*a)>>8),bb=(v&31)+((pb*a)>>8);
+                row[x]=(uint16_t)(((r>31?31:r)<<11)|((g>63?63:g)<<5)|(bb>31?31:bb));
+            }
+        }
+    }
 }
 static void background(uint16_t *row,int y,int w,void *arg){
     const background_ctx *c=arg;
