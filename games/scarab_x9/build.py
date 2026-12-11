@@ -32,8 +32,8 @@ def main():
     simd={str(src/"e3d_simd_pie.c"):["-march=rv32imafc_zicsr_zifencei_xesppie"],
           str(src/"e3d_simd_espv.c"):["-march=rv32imafc_zicsr_zifencei_xespv"]}
     assets=ROOT/"build/scarab_assets";assets.mkdir(parents=True,exist_ok=True)
-    icon(assets/"icon.png");(assets/"version.txt").write_text("0.2.0\n")
-    for name,bench in (("scarab_x9_v02",0),("scarab_x9_v02_bench",1)):
+    icon(assets/"icon.png");(assets/"version.txt").write_text("0.2.1\n")
+    for name,bench in (("scarab_x9_v021",0),("scarab_x9_v021_bench",1)):
         out=ROOT/"build/scarab_papp"/name
         papp_build.build(name,[str(ROOT/"games/scarab_x9/main.c"),*engine],
             includes=[str(SDK/"e3d/include"),str(src),str(SDK/"include"),str(SDK/"include")],

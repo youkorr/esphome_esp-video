@@ -28,6 +28,7 @@
 #define OPENING 1.65f
 #define TRACK_HALF 6.f
 #include "model.inc"
+#include "sound.inc"
 typedef struct{
     float distance,z,vz,roll,speed,energy,shield,elapsed,flash;
     int next,passed,missed,score,ticks;bool done,won,boosting;
@@ -244,6 +245,11 @@ static bool snapshot(const char *dir,int n,const uint16_t *px,int stride){
     return fclose(f)==0;
 }
 int main(int argc,char **argv){
+    scarab_synth syn={.rng=1};int16_t pcm[SOUND_BLOCK*2];unsigned peak=0;
+    for(int i=0;i<12;i++){unsigned p=sound_render(&syn,pcm,SOUND_BLOCK,30.f,true,false);if(p>peak)peak=p;for(unsigned j=0;j<SOUND_BLOCK;j++)if(pcm[j*2]!=pcm[j*2+1])return 14;}
+    if(peak<6000||peak>24000)return 15;
+    sound_event(&syn,1);unsigned left=syn.fx_left;sound_render(&syn,pcm,SOUND_BLOCK,25.f,false,false);if(syn.fx_left!=left-SOUND_BLOCK)return 16;
+    printf("SCARAB audio: stereo synthesis, peak=%u, event envelope OK\n",peak);
     race s;reset(&s);
     for(int i=0;i<7200&&!s.done;i++)tick(&s,autopilot(&s));
     if(!s.won||s.passed<20||s.score<2000)return 2;
@@ -277,13 +283,13 @@ int main(int argc,char **argv){
 }
 #else
 #if SCARAB_BENCH
-#define APP_ID "youkorr.scarab_x9_v02_bench"
-#define APP_NAME "SCARAB X-9 V02 BENCH"
-#define CSV "/sd/scarab_x9_v02_bench.csv"
+#define APP_ID "youkorr.scarab_x9_v021_bench"
+#define APP_NAME "SCARAB X-9 V021 BENCH"
+#define CSV "/sd/scarab_x9_v021_bench.csv"
 #else
-#define APP_ID "youkorr.scarab_x9_v02"
-#define APP_NAME "SCARAB X-9 V02"
-#define CSV "/sd/scarab_x9_v02.csv"
+#define APP_ID "youkorr.scarab_x9_v021"
+#define APP_NAME "SCARAB X-9 V021"
+#define CSV "/sd/scarab_x9_v021.csv"
 #endif
 PAPP_MANIFEST(.id=APP_ID,.name=APP_NAME,.version=PAPP_APP_VERSION,.main_stack=16384);
 static controls input(papp_surface_t *surf){
@@ -308,19 +314,36 @@ static controls input(papp_surface_t *surf){
     }
     return in;
 }
-/* Non-blocking mono engine tone, time-based samples; no audio assets. */
-static void sound(papp_audio_stream_t *stream,const race *s,float dt,uint32_t *phase){
+/* Refill a bounded 85 ms queue, not dt-derived packets. Playback stays
+ * independent of simulation, and no render-frame write blocks on audio. */
+typedef struct{
+    scarab_synth synth;
+    uint64_t accepted,requested;
+    unsigned peak,short_writes,output_rate,open_failed;
+    int passed,missed;
+    bool boosting,done;
+} audio_state;
+static void sound(papp_audio_stream_t *stream,const race *s,audio_state *a){
     if(!stream)return;
-    int16_t pcm[1024];int n=(int)(dt*22050.f);if(n>1024)n=1024;
-    if(n<=0)return;
-    uint32_t step=(uint32_t)((48.f+s->speed*2.3f)*194783.1f);
-    int vol=s->done?0:s->boosting?1500:950;
-    for(int i=0;i<n;i++){
-        *phase+=step;int v=(int)(*phase>>24);
-        int tri=v<128?v:255-v;
-        pcm[i]=(int16_t)((tri-64)*vol/64);
+    if(s->passed>a->passed)sound_event(&a->synth,1);
+    if(s->missed>a->missed)sound_event(&a->synth,2);
+    if(s->boosting&&!a->boosting)sound_event(&a->synth,3);
+    if(s->done&&!a->done)sound_event(&a->synth,s->won?3:2);
+    a->passed=s->passed;a->missed=s->missed;a->boosting=s->boosting;a->done=s->done;
+    papp_audio_stats_t st={0};papp_audio_stats(stream,&st);
+    unsigned target=SOUND_RATE*85/1000;
+    if(st.capacity_frames<target)target=st.capacity_frames;
+    unsigned queued=st.queued_frames;
+    int16_t pcm[SOUND_BLOCK*2];
+    for(unsigned block=0;block<8&&queued<target;block++){
+        unsigned n=target-queued;if(n>SOUND_BLOCK)n=SOUND_BLOCK;
+        unsigned p=sound_render(&a->synth,pcm,n,s->speed,s->boosting,s->done);
+        if(p>a->peak)a->peak=p;
+        a->requested+=n;
+        size_t wrote=papp_audio_write(stream,pcm,n,0);
+        a->accepted+=wrote;queued+=(unsigned)wrote;
+        if(wrote<n){a->short_writes++;break;}
     }
-    (void)papp_audio_write(stream,pcm,(size_t)n,0);
 }
 typedef struct{unsigned n,mode;uint64_t time,geo,raster,submit,tris,aa,sprite;unsigned sram,dma,psram,aa_bands,refused,threads,prim_sram,tiles_psram;} sample;
 int main(int argc,char **argv){
@@ -328,7 +351,7 @@ int main(int argc,char **argv){
     p4g_papp d={0};assets a={0};race s;reset(&s);
     landscape bg;background_init(&bg);background_ctx ctx={.bg=&bg};
     e3d_t *e=NULL;papp_audio_stream_t *audio=NULL;
-    sample *logs=NULL;unsigned used=0,frames=0,fps=0;uint32_t phase=0;
+    sample *logs=NULL;unsigned used=0,frames=0,fps=0;audio_state aud={.synth={.rng=0x5ca9u}};
     sample row={0};int rc=1;unsigned refused=0,aa_frames=0;int mode=MODE_AA;
     int phase_score[MODE_COUNT]={0},phase_ticks[MODE_COUNT]={0};
     if(!p4g_papp_open(&d,W,H,PAPP_SCALE_FIT_ASPECT))goto done;
@@ -336,9 +359,12 @@ int main(int argc,char **argv){
     if(!e||!assets_open(&a))goto done;
     configure(e,&ctx);
     logs=papp_alloc(120*sizeof(*logs),PAPP_MEM_LARGE,64);if(!logs)goto done;
-    papp_audio_cfg_t cfg={.rate=22050,.channels=1,.format=PAPP_AUDIO_S16};
+    aud.output_rate=papp_audio_output_rate();
+    papp_audio_cfg_t cfg={.rate=SOUND_RATE,.channels=2,.format=PAPP_AUDIO_S16,.latency_ms=120};
     audio=papp_audio_open(&cfg);
-    bool audio_started=audio!=NULL;
+    bool audio_started=audio!=NULL;aud.open_failed=!audio_started;
+    papp_log("SCARAB audio: output_rate=%u stereo=%d open=%d\n",aud.output_rate,2,audio_started);
+    if(audio){papp_audio_set_gain(audio,100);papp_audio_pause(audio,false);sound_event(&aud.synth,3);sound(audio,&s,&aud);}
     papp_input_flush();
     int64_t previous=papp_time_us();
     float accumulator=0.f;bool prev_restart=false;
@@ -356,7 +382,7 @@ int main(int argc,char **argv){
             accumulator+=dt;
             while(accumulator>=STEP){tick(&s,in);accumulator-=STEP;}
         }
-        sound(audio,&s,dt,&phase);
+        sound(audio,&s,&aud);
         if(!p4g_begin(&d.target)){rc=2;break;}
         unsigned missed=render(e,&a,&ctx,&s,d.target.pixels,d.target.stride,fps,SCARAB_BENCH!=0,mode);
         refused+=missed;
@@ -386,10 +412,13 @@ int main(int argc,char **argv){
         }
         fclose(f);
     }else if(!rc)rc=4;
-    f=fopen(SCARAB_BENCH?"/sd/scarab_x9_v02_bench_status.txt":"/sd/scarab_x9_v02_status.txt","w");
+    papp_audio_stats_t ast={0};if(audio)papp_audio_stats(audio,&ast);
+    papp_log("SCARAB audio: accepted=%llu played=%llu underruns=%u peak=%u\n",(unsigned long long)aud.accepted,(unsigned long long)ast.played_frames,(unsigned)ast.underruns,aud.peak);
+    f=fopen(SCARAB_BENCH?"/sd/scarab_x9_v021_bench_status.txt":"/sd/scarab_x9_v021_status.txt","w");
     if(f){
         fprintf(f,"frames=%u\nticks=%d\ngates=%d\npassed=%d\nmissed=%d\nscore=%d\naudio_started=%d\nchip_rev=%d\ncomplete=%d\n",frames,s.ticks,s.next,s.passed,s.missed,s.score,audio_started,papp_chip_rev(),rc==0&&(!SCARAB_BENCH||frames==BENCH_FRAMES*MODE_COUNT));
         fprintf(f,"queue_refused=%u\naa_frames=%u\n",refused,aa_frames);
+        fprintf(f,"audio_output_rate=%u\naudio_open_failed=%u\naudio_requested=%llu\naudio_accepted=%llu\naudio_played=%llu\naudio_underruns=%u\naudio_queue=%u\naudio_capacity=%u\naudio_peak=%u\naudio_short_writes=%u\n",aud.output_rate,aud.open_failed,(unsigned long long)aud.requested,(unsigned long long)aud.accepted,(unsigned long long)ast.played_frames,(unsigned)ast.underruns,(unsigned)ast.queued_frames,(unsigned)ast.capacity_frames,aud.peak,aud.short_writes);
         if(SCARAB_BENCH)for(int m=0;m<MODE_COUNT;m++)fprintf(f,"%s_ticks=%d\n%s_score=%d\n",mode_names[m],phase_ticks[m],mode_names[m],phase_score[m]);
         fclose(f);
     }

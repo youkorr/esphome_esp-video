@@ -1,7 +1,7 @@
-name: SCARAB X-9 V0.2 - sprites and AA2
+name: SCARAB X-9 V0.2.1 - audio
 on:
   push:
-    branches: [game/scarab-x9-v0.2]
+    branches: [game/scarab-x9-v0.2.1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
           build/host/scarab_x9_host build/previews
       - uses: actions/upload-artifact@v4
         with:
-          name: scarab-x9-v02-previews
+          name: scarab-x9-v021-previews
           path: build/previews/
           if-no-files-found: error
   papp:
@@ -48,6 +48,6 @@ jobs:
           test "$(find /tmp/dist -name '*.papp' | wc -l)" -eq 2
       - uses: actions/upload-artifact@v4
         with:
-          name: scarab-x9-v02-SDcard
+          name: scarab-x9-v021-SDcard
           path: /tmp/dist/
           if-no-files-found: error
