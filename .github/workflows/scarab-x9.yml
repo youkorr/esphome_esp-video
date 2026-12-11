@@ -1,7 +1,7 @@
 name: SCARAB X-9 - SDK 0.9 game
 on:
   push:
-    branches: [game/scarab-x9-v0.1, game/scarab-x9-v0.2]
+    branches: [game/scarab-x9-v0.1, game/scarab-x9-scenery]
   workflow_dispatch:
 permissions:
   contents: read
