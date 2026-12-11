@@ -1,51 +1,55 @@
-/* SCARAB X-9 original procedural mesh. +X nose, +Y up, +Z right.
- * Closed lofts, swept pincers and recessed turbine rings. No external assets. */
-#define SMOOTHED(n,sub) (((n)-1)*(sub)+1)
-#define HULL_N 14
-#define GLASS_N 10
-#define POD_N 12
-#define TURB_N 12
-#define SUB 2
-#define LOFT_V(ns,n) ((ns)*(n)+2)
-#define LOFT_T(ns,n) (((ns)-1)*(n)*2+2*(n))
-#define SHIP_V (LOFT_V(SMOOTHED(5,SUB),HULL_N)+LOFT_V(SMOOTHED(3,SUB),GLASS_N)+2*(LOFT_V(SMOOTHED(3,SUB),POD_N)+12+4*TURB_N))
-#define SHIP_T (LOFT_T(SMOOTHED(5,SUB),HULL_N)+LOFT_T(SMOOTHED(3,SUB),GLASS_N)+2*(LOFT_T(SMOOTHED(3,SUB),POD_N)+20+8*TURB_N))
-typedef struct {e3d_mesh *m; int nv,nt;} builder;
+/* SCARAB X-9 procedural meshes. +X nose, +Y up, +Z right. No external assets.
+ * A builder collects vertices and triangles in two static arrays, then
+ * bakes them into an E3D mesh of exactly that size. */
+#define MB_MAXV 2048
+#define MB_MAXT 3072
 typedef struct {float x,y,h,w;} section;
-static void vert(builder *b,float x,float y,float z){
-    float *p=b->m->pos[b->nv++];p[0]=x;p[1]=y;p[2]=z;
+static float mb_pos[MB_MAXV][3];
+static e3d_tri mb_tri[MB_MAXT];
+static int mb_nv,mb_nt;static bool mb_over;
+static void mb_begin(void){mb_nv=mb_nt=0;mb_over=false;}
+static int vert(float x,float y,float z){
+    if(mb_nv>=MB_MAXV){mb_over=true;return 0;}
+    mb_pos[mb_nv][0]=x;mb_pos[mb_nv][1]=y;mb_pos[mb_nv][2]=z;return mb_nv++;
 }
-static void tri(builder *b,int a,int c,int d,uint32_t col){
-    e3d_tri *t=&b->m->tris[b->nt++];
-    t->v[0]=a;t->v[1]=c;t->v[2]=d;t->r=(uint8_t)(col>>16);t->g=(uint8_t)(col>>8);t->b=(uint8_t)col;
+static void tri(int a,int c,int d,uint32_t col){
+    if(mb_nt>=MB_MAXT){mb_over=true;return;}
+    e3d_tri *t=&mb_tri[mb_nt++];memset(t,0,sizeof *t);
+    t->v[0]=(uint16_t)a;t->v[1]=(uint16_t)c;t->v[2]=(uint16_t)d;
+    t->r=(uint8_t)(col>>16);t->g=(uint8_t)(col>>8);t->b=(uint8_t)col;
 }
-static void quad(builder *b,int a,int c,int d,int f,uint32_t col){
-    tri(b,a,c,d,col);tri(b,a,d,f,col);
+static void quad(int a,int c,int d,int f,uint32_t col){tri(a,c,d,col);tri(a,d,f,col);}
+static e3d_mesh *mb_bake(float crease){
+    if(mb_over||!mb_nv||!mb_nt)return NULL;
+    e3d_mesh *m=e3d_mesh_create(mb_nv,mb_nt);if(!m)return NULL;
+    memcpy(m->pos,mb_pos,sizeof(float[3])*(size_t)mb_nv);
+    for(int i=0;i<mb_nt;i++){m->tris[i].v[0]=mb_tri[i].v[0];m->tris[i].v[1]=mb_tri[i].v[1];m->tris[i].v[2]=mb_tri[i].v[2];
+        m->tris[i].r=mb_tri[i].r;m->tris[i].g=mb_tri[i].g;m->tris[i].b=mb_tri[i].b;}
+    e3d_mesh_finish(m,crease);return m;
 }
-/* A closed loft through sections, with three colours: top, flanks and
- * belly, so the light reads the shape. */
-static void loft(builder *b,const section *s,int nr,int n,float z,uint32_t side,uint32_t top,uint32_t cap,uint32_t belly){
-    int base=b->nv;
+/* A closed loft through sections: top, flanks and belly coloured apart so
+ * the light reads the shape. */
+static void loft(const section *s,int nr,int n,float z,uint32_t side,uint32_t top,uint32_t cap,uint32_t belly){
+    int base=mb_nv;
     for(int i=0;i<nr;i++)for(int j=0;j<n;j++){
         float a=6.28318530718f*j/n;
-        vert(b,s[i].x,s[i].y+s[i].h*cosf(a),z+s[i].w*sinf(a));
+        vert(s[i].x,s[i].y+s[i].h*cosf(a),z+s[i].w*sinf(a));
     }
     for(int i=0;i<nr-1;i++)for(int j=0;j<n;j++){
         int a=base+i*n+j,c=base+i*n+(j+1)%n;
         float mid=(j+.5f)/n;
         uint32_t col=(mid<.22f||mid>.78f)?top:(mid>.38f&&mid<.62f)?belly:side;
-        quad(b,a,c,c+n,a+n,col);
+        quad(a,c,c+n,a+n,col);
     }
-    int rear=b->nv;vert(b,s[0].x,s[0].y,z);vert(b,s[nr-1].x,s[nr-1].y,z);
+    int rear=vert(s[0].x,s[0].y,z),front=vert(s[nr-1].x,s[nr-1].y,z);
     for(int j=0;j<n;j++){
         int k=(j+1)%n;
-        tri(b,rear,base+k,base+j,cap);
-        tri(b,rear+1,base+(nr-1)*n+j,base+(nr-1)*n+k,cap);
+        tri(rear,base+k,base+j,cap);
+        tri(front,base+(nr-1)*n+j,base+(nr-1)*n+k,cap);
     }
 }
-/* Catmull-Rom through a few hand-placed sections: sub-1 new sections
- * between each pair, the hand-placed ones kept exactly, so a hull drawn
- * with five sections curves instead of bending at each of them. */
+/* Catmull-Rom through a few hand-placed sections, which are kept exactly. */
+#define SMOOTHED(n,sub) (((n)-1)*(sub)+1)
 static int smooth(const section *in,int n,int sub,section *out){
     int k=0;
     for(int i=0;i<n-1;i++)for(int s=0;s<sub;s++){
@@ -60,75 +64,199 @@ static int smooth(const section *in,int n,int sub,section *out){
     }
     out[k++]=in[n-1];return k;
 }
-/* 6-vertex convex swept fin prism; two 4-triangle caps and six quads. */
-static void pincer(builder *b,int sign){
-    static const float outline[6][2]={{-1.55f,.80f},{-1.80f,1.90f},{-.75f,2.38f},{1.55f,1.94f},{2.18f,1.32f},{.70f,.77f}};
-    int base=b->nv;
-    for(int k=0;k<2;k++)for(int j=0;j<6;j++)
-        vert(b,outline[j][0],k?.08f:-.15f,sign*outline[j][1]);
-    for(int j=1;j<5;j++){
-        tri(b,base,base+j+1,base+j,0x1d2227);
-        tri(b,base+6,base+6+j,base+7+j,0xc97a3c);
+static void loft_smooth(const section *s,int n,int sub,int around,float z,uint32_t side,uint32_t top,uint32_t cap,uint32_t belly){
+    section sm[32];int k=smooth(s,n,sub,sm);loft(sm,k,around,z,side,top,cap,belly);
+}
+/* A convex outline in the x/z plane extruded between two heights: wings,
+ * fins and pincers. sign mirrors it to the left side. */
+static void slab(const float (*o)[2],int n,float y0,float y1,int sign,uint32_t under,uint32_t over,uint32_t edge,int lit_edge,uint32_t lit){
+    int base=mb_nv;
+    for(int k=0;k<2;k++)for(int j=0;j<n;j++)vert(o[j][0],k?y1:y0,sign*o[j][1]);
+    for(int j=1;j<n-1;j++){
+        if(sign>0){tri(base,base+j+1,base+j,under);tri(base+n,base+n+j,base+n+j+1,over);}
+        else{tri(base,base+j,base+j+1,under);tri(base+n,base+n+j+1,base+n+j,over);}
     }
-    for(int j=0;j<6;j++){
-        int k=(j+1)%6;quad(b,base+j,base+k,base+6+k,base+6+j,j==2||j==3?0xffb35a:0x3a4147);
+    for(int j=0;j<n;j++){
+        int k=(j+1)%n;uint32_t c=j==lit_edge?lit:edge;
+        if(sign>0)quad(base+j,base+k,base+n+k,base+n+j,c);else quad(base+j,base+n+j,base+n+k,base+k,c);
     }
 }
-/* Closed annular turbine lip with a hollow dark inner wall. */
-static void turbine(builder *b,float z){
-    const int n=TURB_N;
-    const float xx[4]={-2.62f,-2.36f,-2.30f,-2.62f};
-    const float rr[4]={.49f,.52f,.34f,.33f};
-    const uint32_t colors[4]={0x8a4a28,0xd98d4e,0x15181c,0x7c4b2e};
-    int base=b->nv;
+/* A closed annular turbine lip with a hollow dark throat, facing -X. */
+static void turbine(float x,float y,float z,float r,int n,uint32_t outer,uint32_t lip,uint32_t throat){
+    const float xx[4]={x,x+.26f*r/.5f,x+.32f*r/.5f,x};
+    const float rr[4]={r,r*1.06f,r*.69f,r*.67f};
+    const uint32_t colors[4]={outer,lip,throat,outer};
+    int base=mb_nv;
     for(int i=0;i<4;i++)for(int j=0;j<n;j++){
-        float a=6.28318530718f*j/n;
-        vert(b,xx[i],-.08f+rr[i]*cosf(a),z+rr[i]*sinf(a));
+        float a=6.28318530718f*j/n;vert(xx[i],y+rr[i]*cosf(a),z+rr[i]*sinf(a));
     }
     for(int i=0;i<4;i++)for(int j=0;j<n;j++){
-        int k=(j+1)%n,m=(i+1)%4;
-        quad(b,base+i*n+j,base+i*n+k,base+m*n+k,base+m*n+j,colors[i]);
+        int k=(j+1)%n,m=(i+1)%4;quad(base+i*n+j,base+i*n+k,base+m*n+k,base+m*n+j,colors[i]);
     }
 }
-static e3d_mesh *ship_mesh(void){
-    /* Hull, canopy and two pods are lofts through Catmull-Rom sections;
-     * then two pincers and two turbine rings. Ivory-copper top, gunmetal
-     * flanks, a dark belly, tinted glass: four materials the light can tell
-     * apart, where one copper everywhere read as a single blob. */
-    e3d_mesh *m=e3d_mesh_create(SHIP_V,SHIP_T);
-    if(!m)return NULL;
-    builder b={m,0,0};
+static void box(float x0,float y0,float z0,float x1,float y1,float z1,uint32_t c){
+    int b=mb_nv;
+    for(int i=0;i<8;i++)vert((i&1)?x1:x0,(i&2)?y1:y0,(i&4)?z1:z0);
+    quad(b,b+2,b+6,b+4,c);quad(b+1,b+5,b+7,b+3,c);
+    quad(b,b+4,b+5,b+1,c);quad(b+2,b+3,b+7,b+6,c);
+    quad(b,b+1,b+3,b+2,c);quad(b+4,b+6,b+7,b+5,c);
+}
+/* An n-sided cone or cylinder along +Y, closed. */
+static void column(float x,float z,float y0,float y1,float r0,float r1,int n,uint32_t c,uint32_t cap){
+    int b=mb_nv;
+    for(int k=0;k<2;k++)for(int j=0;j<n;j++){
+        float a=6.28318530718f*j/n,r=k?r1:r0;vert(x+r*cosf(a),k?y1:y0,z+r*sinf(a));
+    }
+    int bot=vert(x,y0,z),top=vert(x,y1,z);
+    for(int j=0;j<n;j++){
+        int k=(j+1)%n;
+        quad(b+j,b+n+j,b+n+k,b+k,c);
+        tri(bot,b+j,b+k,cap);tri(top,b+n+k,b+n+j,cap);
+    }
+}
+
+/* ── Ships ─────────────────────────────────────────────────────────────── */
+typedef struct {float x,y,z,r;} engine;
+typedef struct {
+    const char *name,*role;
+    float top,accel,grip,shield,boost;   /* 0..1 bars on the select screen come from these */
+    uint32_t glow,glow_core;
+    engine eng[3];int neng;
+} ship_kind;
+#define SHIPS 3
+static const ship_kind ship_kinds[SHIPS]={
+    {"SCARAB X-9","EQUILIBRE",32.f,3.0f,8.8f,100.f,100.f,0xff8e29,0xffe6a1,{{-2.66f,-.08f,1.35f,.32f},{-2.66f,-.08f,-1.35f,.32f}},2},
+    {"LANCE R-3","VITESSE",34.5f,2.6f,7.8f,80.f,110.f,0x4ad8ff,0xdaf6ff,{{-2.95f,.05f,0.f,.40f},{-2.30f,-.05f,1.05f,.18f},{-2.30f,-.05f,-1.05f,.18f}},3},
+    {"BASTION K-7","BLINDAGE",29.f,3.4f,10.2f,140.f,90.f,0x9dff5c,0xeaffd0,{{-2.55f,-.02f,1.55f,.30f},{-2.55f,-.02f,-1.55f,.30f},{-2.45f,.28f,0.f,.22f}},3},
+};
+static void scarab_body(void){
     const section hull[]={{-2.30f,-.04f,.25f,.42f},{-1.52f,.01f,.55f,.99f},{-.10f,.06f,.56f,1.02f},{1.25f,-.03f,.32f,.63f},{2.75f,-.12f,.07f,.10f}};
     const section glass[]={{-.96f,.47f,.08f,.37f},{.12f,.52f,.30f,.47f},{1.52f,.22f,.06f,.23f}};
     const section pod[]={{-2.38f,-.08f,.49f,.49f},{-1.55f,-.08f,.48f,.49f},{.57f,-.04f,.20f,.21f}};
-    section sm[SMOOTHED(5,SUB)];
-    int n=smooth(hull,5,SUB,sm);
-    loft(&b,sm,n,HULL_N,0,0x353b42,0xd99a5c,0x2a3035,0x1b1f23);
-    n=smooth(glass,3,SUB,sm);
-    loft(&b,sm,n,GLASS_N,0,0x123038,0x6fb9c4,0x0e2228,0x0e2228);
-    n=smooth(pod,3,SUB,sm);
+    static const float pincer[6][2]={{-1.55f,.80f},{-1.80f,1.90f},{-.75f,2.38f},{1.55f,1.94f},{2.18f,1.32f},{.70f,.77f}};
+    loft_smooth(hull,5,2,14,0,0x353b42,0xd99a5c,0x2a3035,0x1b1f23);
+    loft_smooth(glass,3,2,10,0,0x123038,0x6fb9c4,0x0e2228,0x0e2228);
     for(int j=-1;j<=1;j+=2){
-        loft(&b,sm,n,POD_N,j*1.35f,0x3c434a,0xb8703c,0x1c2125,0x1c2125);
-        pincer(&b,j);
-        turbine(&b,j*1.35f);
+        loft_smooth(pod,3,2,12,j*1.35f,0x3c434a,0xb8703c,0x1c2125,0x1c2125);
+        slab(pincer,6,-.15f,.08f,j,0x1d2227,0xc97a3c,0x3a4147,2,0xffb35a);
+        turbine(-2.62f,-.08f,j*1.35f,.49f,12,0x8a4a28,0xd98d4e,0x15181c);
     }
-    if(b.nv!=m->nverts||b.nt!=m->ntris){e3d_mesh_free(m);return NULL;}
-    e3d_mesh_finish(m,40.f);return m;
 }
-static e3d_mesh *cube_mesh(void){
-    e3d_mesh *m=e3d_mesh_create(8,12);if(!m)return NULL;
-    builder b={m,0,0};
-    for(int i=0;i<8;i++)vert(&b,(i&1)?1:-1,(i&2)?1:-1,(i&4)?1:-1);
-    quad(&b,0,2,6,4,0xffffff);quad(&b,1,5,7,3,0xffffff);
-    quad(&b,0,4,5,1,0xffffff);quad(&b,2,3,7,6,0xffffff);
-    quad(&b,0,1,3,2,0xffffff);quad(&b,4,6,7,5,0xffffff);
-    e3d_mesh_finish(m,20.f);return m;
+static void lance_body(void){
+    const section hull[]={{-2.70f,.02f,.30f,.40f},{-1.70f,.06f,.44f,.58f},{.10f,.05f,.36f,.50f},{1.80f,-.02f,.18f,.26f},{3.40f,-.08f,.04f,.05f}};
+    const section glass[]={{-.70f,.38f,.06f,.22f},{.40f,.42f,.20f,.27f},{1.50f,.20f,.05f,.13f}};
+    const section boom[]={{-2.40f,-.05f,.20f,.20f},{-1.60f,-.05f,.20f,.20f},{.30f,-.05f,.08f,.08f}};
+    static const float wing[5][2]={{-2.1f,.45f},{-2.5f,2.35f},{-1.85f,2.55f},{.4f,.75f},{.9f,.45f}};
+    static const float fin[4][2]={{-2.55f,.0f},{-2.15f,.0f},{-1.2f,.0f},{-2.6f,.0f}};
+    (void)fin;
+    loft_smooth(hull,5,2,14,0,0x2b4a8a,0xd9dde2,0x223a6c,0x151c2a);
+    loft_smooth(glass,3,2,10,0,0x4a2c08,0xffc25a,0x2a1804,0x2a1804);
+    for(int j=-1;j<=1;j+=2){
+        slab(wing,5,-.07f,.05f,j,0x141a24,0xc9ced6,0x2b4a8a,1,0x5fd8ff);
+        loft_smooth(boom,3,2,8,j*1.05f,0x2b4a8a,0xc9ced6,0x101418,0x151c2a);
+        turbine(-2.42f,-.05f,j*1.05f,.20f,8,0x2b4a8a,0x7fa6e8,0x0c0f14);
+    }
+    /* a single big turbine at the tail, and a dorsal fin */
+    turbine(-2.92f,.05f,0.f,.42f,14,0x223a6c,0x8fb8ff,0x0c0f14);
+    int b=mb_nv;
+    vert(-2.5f,.30f,-.05f);vert(-1.2f,.30f,-.05f);vert(-2.6f,.95f,-.05f);
+    vert(-2.5f,.30f,.05f);vert(-1.2f,.30f,.05f);vert(-2.6f,.95f,.05f);
+    tri(b,b+2,b+1,0xd9dde2);tri(b+3,b+4,b+5,0xd9dde2);
+    quad(b,b+1,b+4,b+3,0x2b4a8a);quad(b+1,b+2,b+5,b+4,0x5fd8ff);quad(b+2,b,b+3,b+5,0x2b4a8a);
 }
-static void model(e3d_mat *out,float x,float y,float z,float sx,float sy,float sz,float roll){
-    e3d_mat r,s;e3d_move(out,x,y,z);e3d_rotate(&r,roll,0,0);
+static void bastion_body(void){
+    const section hull[]={{-2.30f,.0f,.42f,.80f},{-1.60f,.06f,.62f,1.22f},{.40f,.08f,.62f,1.25f},{1.70f,.0f,.42f,.95f},{2.55f,-.08f,.16f,.40f}};
+    const section glass[]={{-.40f,.62f,.08f,.40f},{.50f,.66f,.20f,.52f},{1.35f,.40f,.06f,.34f}};
+    const section pod[]={{-2.30f,-.02f,.40f,.42f},{-1.30f,-.02f,.44f,.46f},{1.10f,-.04f,.30f,.32f},{1.80f,-.06f,.14f,.16f}};
+    loft_smooth(hull,5,2,14,0,0x3a3d36,0x8a9a5b,0x2c2f2a,0x1a1c18);
+    loft_smooth(glass,3,2,10,0,0x0f2a18,0x7fd08c,0x0b1c10,0x0b1c10);
+    for(int j=-1;j<=1;j+=2){
+        loft_smooth(pod,4,2,12,j*1.55f,0x34372f,0x9aa86a,0x1c1e19,0x1c1e19);
+        turbine(-2.48f,-.02f,j*1.55f,.40f,12,0x5a5f48,0xc2cc8a,0x121410);
+        box(-1.4f,-.10f,j*.95f-.25f,.9f,.12f,j*.95f+.25f,0xb33a2a);   /* armour plates */
+        box(1.65f,-.12f,j*1.10f-.08f,2.25f,.02f,j*1.10f+.08f,0xe8d070);
+    }
+    turbine(-2.35f,.28f,0.f,.30f,10,0x5a5f48,0xc2cc8a,0x121410);
+}
+static e3d_mesh *ship_mesh(int kind){
+    mb_begin();
+    if(kind==1)lance_body();else if(kind==2)bastion_body();else scarab_body();
+    return mb_bake(40.f);
+}
+/* ── Props ─────────────────────────────────────────────────────────────── */
+static e3d_mesh *cube_mesh(void){mb_begin();box(-1,-1,-1,1,1,1,0xffffff);return mb_bake(20.f);}
+/* A hoop facing +X, white so the object colour tints it: radius 1.3. */
+static e3d_mesh *ring_mesh(void){
+    mb_begin();const int n=18,m=5;const float R=1.3f,r=.13f;int b=mb_nv;
+    for(int i=0;i<n;i++)for(int j=0;j<m;j++){
+        float a=6.28318530718f*i/n,c=6.28318530718f*j/m,rr=R+r*cosf(c);
+        vert(r*sinf(c),rr*cosf(a),rr*sinf(a));
+    }
+    for(int i=0;i<n;i++)for(int j=0;j<m;j++){
+        int i2=(i+1)%n,j2=(j+1)%m;
+        quad(b+i*m+j,b+i2*m+j,b+i2*m+j2,b+i*m+j2,j<2?0xffffff:0xc8c8c8);
+    }
+    return mb_bake(60.f);
+}
+/* A pine: trunk and three stacked cones, base at y = 0, about 6 high. */
+static e3d_mesh *pine_mesh(void){
+    mb_begin();
+    column(0,0,0,1.6f,.25f,.2f,6,0x5a3a22,0x3a2414);
+    column(0,0,1.0f,3.4f,1.6f,.05f,8,0x2f6b34,0x1f4a24);
+    column(0,0,2.5f,4.8f,1.25f,.05f,8,0x3a7f3c,0x24522a);
+    column(0,0,3.8f,6.0f,.85f,.02f,8,0x4c9446,0x2c5e2e);
+    return mb_bake(35.f);
+}
+/* A low rock, flat shaded. */
+static e3d_mesh *rock_mesh(void){return e3d_mesh_sphere(1.f,7,4,140,92,62);}
+/* A buoy: red and white drum with a lamp, base at y = 0. */
+static e3d_mesh *buoy_mesh(void){
+    mb_begin();
+    column(0,0,-.3f,.6f,.55f,.50f,8,0xd8342a,0x8a1d16);
+    column(0,0,.6f,1.2f,.48f,.40f,8,0xf2efe6,0xb0aca2);
+    column(0,0,1.2f,2.2f,.08f,.08f,4,0x30343a,0x30343a);
+    return mb_bake(30.f);
+}
+/* A tunnel arch over the whole road: two walls, two slanted beams and a
+ * top beam, in a dark metal; its neon strip is a second mesh drawn unlit. */
+static void arch_beams(float t,float in,uint32_t c){
+    float hw=7.4f-in,top=5.6f-in,sh=4.0f-in*.5f;
+    float p[6][2]={{-hw,0},{-hw,sh},{-hw*.55f,top},{hw*.55f,top},{hw,sh},{hw,0}};
+    for(int i=0;i<5;i++){
+        float z0=p[i][0],y0=p[i][1],z1=p[i+1][0],y1=p[i+1][1];
+        float dz=z1-z0,dy=y1-y0,l=sqrtf(dz*dz+dy*dy),nz=-dy/l*t,ny=dz/l*t;
+        int b=mb_nv;
+        for(int k=0;k<2;k++){float x=k?.22f:-.22f;
+            vert(x,y0-ny,z0-nz);vert(x,y1-ny,z1-nz);vert(x,y1+ny,z1+nz);vert(x,y0+ny,z0+nz);}
+        quad(b,b+1,b+2,b+3,c);quad(b+4,b+7,b+6,b+5,c);
+        quad(b,b+4,b+5,b+1,c);quad(b+1,b+5,b+6,b+2,c);quad(b+2,b+6,b+7,b+3,c);quad(b+3,b+7,b+4,b,c);
+    }
+}
+static e3d_mesh *arch_mesh(void){mb_begin();arch_beams(.34f,0,0x2a2d3a);return mb_bake(30.f);}
+static e3d_mesh *arch_glow_mesh(void){mb_begin();arch_beams(.07f,.40f,0xffffff);return mb_bake(30.f);}
+/* Two chevrons flat on the ground pointing +X: a boost pad. */
+static e3d_mesh *pad_mesh(void){
+    mb_begin();
+    for(int k=0;k<2;k++){
+        float x=k*1.1f;int b=mb_nv;
+        vert(x-.5f,0,-1.1f);vert(x+.4f,0,0);vert(x-.5f,0,1.1f);vert(x-.05f,0,1.1f);vert(x+.85f,0,0);vert(x-.05f,0,-1.1f);
+        quad(b,b+5,b+4,b+1,0xffffff);quad(b+1,b+4,b+3,b+2,0xffffff);
+    }
+    return mb_bake(10.f);
+}
+/* A flat disc on the ground: the ship's shadow. */
+static e3d_mesh *disc_mesh(void){
+    mb_begin();int c=vert(0,0,0),b=mb_nv;
+    for(int j=0;j<14;j++){float a=6.28318530718f*j/14;vert(cosf(a),0,sinf(a));}
+    for(int j=0;j<14;j++)tri(c,b+(j+1)%14,b+j,0xffffff);
+    return mb_bake(10.f);
+}
+static void model(e3d_mat *out,float x,float y,float z,float sx,float sy,float sz,float yaw,float roll){
+    e3d_mat r,s;e3d_move(out,x,y,z);e3d_rotate(&r,roll,yaw,0);
     e3d_scale(&s,sx,sy,sz);e3d_mul(out,&r);e3d_mul(out,&s);
 }
-static void object(e3d_t *e,const e3d_mesh *m,float x,float y,float z,float sx,float sy,float sz,float roll,uint32_t flags,int32_t col){
-    e3d_object o;e3d_object_init(&o,m);model(&o.m,x,y,z,sx,sy,sz,roll);
+static void object(e3d_t *e,const e3d_mesh *m,float x,float y,float z,float sx,float sy,float sz,float yaw,float roll,uint32_t flags,int32_t col){
+    if(!m)return;
+    e3d_object o;e3d_object_init(&o,m);model(&o.m,x,y,z,sx,sy,sz,yaw,roll);
     o.flags=E3D_NO_SHADOW|flags;o.color=col;e3d_draw(e,&o);
 }
