@@ -256,6 +256,9 @@ def check_reaches_sender(folder):
         # sender exists. tools/checkpanels.py checks a switched-off panel
         # gets no sender and keeps its profile.
         "enabled",
+        # Emits --relay-input, named after what it asks of the screen rather
+        # than after the option. tools/checkworkspace.py runs command_for.
+        "workspace",
         # On unless false, so it emits a flag only when turned OFF
         # (--no-refine). tools/checksharp.py runs command_for both ways.
         "sharp",

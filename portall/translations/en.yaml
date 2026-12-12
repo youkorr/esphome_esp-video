@@ -124,6 +124,15 @@ configuration:
           audio_port:
             name: Separate audio TCP port
             description: Optional PCM audio connection to the display.
+          workspace:
+            name: 🖥️ Workspace (P4 Launcher)
+            description: 'This screen is the Workspace app on its SVP Relay screen rather than a Portall board: asks it to send its touches back.'
+          render_width:
+            name: Picture width
+            description: '0 or empty: the screen width. For Workspace: 512, with width set to what its touch reports (1024).'
+          render_height:
+            name: Picture height
+            description: '0 or empty: the screen height. For Workspace: 300, with height 600.'
           stereo:
             name: 🔊 Stereo sound
             description: 'Twice the data. Needs the board updated, and num_channels: 2 on the Bluetooth

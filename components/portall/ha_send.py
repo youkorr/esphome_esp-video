@@ -82,6 +82,7 @@ from udisp_send import (  # noqa: E402
     build_audio_header,
     build_header,
     build_heartbeat,
+    build_relay_input,
     connect_tcp,
     try_connect_audio,
 )
@@ -5217,7 +5218,9 @@ class PanelWriter:
             self._audio.append(
                 (time.monotonic(),
                  build_audio_header(len(block), self.audio_channels,
-                                    self.audio_rate) + block))
+                                    self.audio_rate,
+                                    getattr(self, "audio_explicit", False))
+                 + block))
             self._audio_depth_max = max(self._audio_depth_max, len(self._audio))
             self._wake.notify()
 
@@ -8206,6 +8209,12 @@ def main():
         "--host", required=True, help="the panel's address (its port: option)"
     )
     parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument(
+        "--relay-input",
+        action="store_true",
+        help="the panel is the P4 Launcher's Workspace app on its SVP Relay "
+        "screen: ask it, at every connection, to send its touches back",
+    )
     parser.add_argument("--audio-port", type=int, default=0,
                         help="experimental separate TCP PCM port; 0 keeps shared TCP")
     parser.add_argument(
@@ -9678,10 +9687,16 @@ def main():
         # rather than ending, so this can be left running as a service.
         while True:
             endpoint = connect_tcp(args.host, args.port)
+            if args.relay_input:
+                # Before the writer exists, so it is the first thing on the
+                # wire; Workspace sends no touch until it has it.
+                endpoint.write(build_relay_input())
+                print("Asked the Workspace relay to send its touches")
             audio_endpoint = (try_connect_audio(args.host, args.audio_port)
                               if audio is not None and 0 < args.audio_port <= 65535
                               and args.audio_port != args.port else None)
             writer = PanelWriter(endpoint, audio_endpoint)
+            writer.audio_explicit = args.relay_input
             if audio is not None:
                 writer.audio_channels = audio.channels
                 writer.audio_rate = audio.rate

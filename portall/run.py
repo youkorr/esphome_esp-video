@@ -2190,6 +2190,8 @@ def command_for(panel):
     # the way a shell would, not on whitespace. The flag people actually need
     # here has spaces inside it (--host-resolver-rules="MAP * 1.1.1.1"), and
     # splitting on whitespace tore it into three flags that mean nothing.
+    if given(panel.get("workspace")) and truthy(panel.get("workspace")):
+        argv += ["--relay-input"]
     if panel.get("on_launcher"):
         # And Android's press on the launcher's own buttons: see the
         # sender's TOUCH_FX_JS.
