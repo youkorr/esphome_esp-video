@@ -1,3 +1,7 @@
+## 4.72.25-beta.48 — Workspace: fewer, larger pieces
+
+- Workspace handles one piece of picture per turn of its loop, about 30 a second at most, so an animation sent as many small pieces was slower than a few larger ones. The add-on now groups them, and still sends a whole screen only when the change covers most of it.
+
 ## 4.72.25-beta.47 — Workspace: less for its software decoder
 
 - Workspace decodes every picture in software, about half a second for a whole 1024x600 screen, where Portall's own firmware uses the P4's hardware decoder. With `workspace: true` the add-on now sends only the parts of the screen that changed, never the extra finished picture of `sharp`, and no dither. It stays far slower than Portall's own firmware.

@@ -129,10 +129,14 @@ def rect_cost_fraction(width, height):
     the same rule holds out to nine rectangles and weighs the area again.
     """
     return RECT_FIXED_MS / (PANEL_DECODE_MS_PER_MPX * width * height / 1e6)
-# What a rectangle costs Workspace's relay against a whole panel: next to
-# nothing, since its software decoder's time is the area, so only the header
-# and the JPEG tables of each piece count.
-RELAY_RECT_COST = 0.01
+# What a rectangle costs Workspace's relay against a whole panel. Its
+# receiver takes ONE packet per turn of its loop and then reads the touch,
+# draws and sleeps (relay.c: "Draw/input gets a turn before another
+# picture"), so every piece has a fixed cost on top of its area. Measured on
+# a Waveshare 7B: about 30 rectangles a second at most (~33 ms each) and a
+# whole 1024x600 panel in about half a second -- a ratio of about 0.07.
+# 0.01 was tried first and sent an animation as a swarm of small pieces.
+RELAY_RECT_COST = 0.07
 # No rectangle narrower or shorter than this.
 #
 # The P4's JPEG decoder is a DMA engine working in 16x16 units, and a sliver
@@ -8728,7 +8732,7 @@ def main():
         # milliseconds on the P4's own decoder. So no finished picture (a
         # second whole panel after every change), no dither (bigger JPEGs
         # for a screen it does not help much) and rectangles rather than
-        # whole panels, whatever their number.
+        # whole panels unless there are many of them (RELAY_RECT_COST).
         args.no_refine = True
         args.no_dither = True
         if args.rect_cost is None:
