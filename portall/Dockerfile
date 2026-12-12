@@ -239,7 +239,7 @@ COPY Dockerfile /usr/share/doc/uxplay/portall-build.Dockerfile
 RUN uxplay -v && ! ldd /usr/local/bin/uxplay | grep -E 'libdns_sd|libavahi-client'
 RUN gst-inspect-1.0 playbin3 >/dev/null && gst-inspect-1.0 hlsdemux2 >/dev/null \
     && gst-inspect-1.0 souphttpsrc >/dev/null && gst-inspect-1.0 pulsesink >/dev/null
-ARG BUNDLE=4.72.25-beta.45
+ARG BUNDLE=4.72.25-beta.46
 RUN echo "${BUNDLE}" > /app/BUNDLE
 
 # Fetched rather than copied: the add-on builds with its own folder as the

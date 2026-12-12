@@ -62,6 +62,12 @@ AUDIO_CHANNELS = 1
 # Not a picture: the host marking the end of what it was sending. The board
 # counts its payload out and says nothing, which makes an empty one a heartbeat.
 UDISP_TYPE_END = 0xFF
+# Not Portall's: the "SVP Relay" receiver in the P4 Launcher's Workspace app
+# reads this same header, and keeps its touches to itself until the sender
+# sends this one with no payload and x = 1. Read off workspace.papp's own
+# relay parser (type - 3 indexes its control table; 0x21 stores x != 0 as
+# "send input"). A Portall board never receives it: --relay-input only.
+UDISP_TYPE_RELAY_INPUT = 0x21
 
 # crc16, type, cmd, x, y, width, height, then a packed word holding a 10-bit
 # frame id and a 22-bit payload length. Little-endian, 16 bytes, and it is
@@ -91,7 +97,8 @@ def build_header(width, height, payload_len, frame_id, x=0, y=0):
     return _HEADER.pack(0, UDISP_TYPE_JPG, 0, x, y, width, height, packed)
 
 
-def build_audio_header(payload_len, channels=AUDIO_CHANNELS, rate=AUDIO_RATE):
+def build_audio_header(payload_len, channels=AUDIO_CHANNELS, rate=AUDIO_RATE,
+                       explicit=False):
     """One block of sound's header.
 
     The same sixteen bytes as a rectangle, and deliberately so: one definition
@@ -124,8 +131,10 @@ def build_audio_header(payload_len, channels=AUDIO_CHANNELS, rate=AUDIO_RATE):
     if not 0 < rate < 1 << 16:
         raise ValueError(f"a rate of {rate} Hz does not fit the height field")
     packed = (payload_len & 0x3FFFFF) << 10
-    width = channels if channels > 1 else 0
-    height = rate if rate != AUDIO_RATE else 0
+    # explicit: Workspace's relay receiver refuses a block whose width is not
+    # 1 or 2 and whose height is not 8000-48000, so both are written out.
+    width = channels if channels > 1 or explicit else 0
+    height = rate if rate != AUDIO_RATE or explicit else 0
     return _HEADER.pack(0, UDISP_TYPE_PCM, 0, 0, 0, width, height, packed)
 
 
@@ -139,6 +148,16 @@ def build_heartbeat():
     connection is alive.
     """
     return _HEADER.pack(0, UDISP_TYPE_END, 0, 0, 0, 0, 0, 0)
+
+
+def build_relay_input(enable=True):
+    """Ask a Workspace relay receiver to send its touches back.
+
+    Sixteen bytes, no payload. Only for --relay-input: a Portall board has no
+    use for it.
+    """
+    return _HEADER.pack(0, UDISP_TYPE_RELAY_INPUT, 0, 1 if enable else 0,
+                        0, 0, 0, 0)
 
 
 def _bundled_backend():
@@ -320,6 +339,17 @@ def parse_messages(buffer):
         if kind == ord("C"):
             messages.append(("depth", 24 if buffer[at + 1] == 24 else 16))
             at += 2
+            continue
+        # Workspace's relay receiver (P4 Launcher) sends three more, which a
+        # Portall board never does: "P" a pointer (x, y little-endian, a
+        # wheel step, buttons -- 7 bytes), "R" the reply to its ping (3) and
+        # "X" a key as a keysym (5). Skipped whole, because skipping them a
+        # byte at a time could read an x coordinate of 0x54 as a "T".
+        size = {ord("P"): 7, ord("R"): 3, ord("X"): 5}.get(kind)
+        if size is not None:
+            if len(buffer) - at < size:
+                break
+            at += size
             continue
         if kind == ord("K"):
             if len(buffer) - at < 5:

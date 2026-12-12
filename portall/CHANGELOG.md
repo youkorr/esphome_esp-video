@@ -1,3 +1,9 @@
+## 4.72.25-beta.46 — touch from the P4 Launcher's Workspace app
+
+- A screen can be the Workspace app (P4 Launcher) on its SVP Relay screen: `workspace: true` in its Advanced. Workspace reads Portall's pictures as they are, but keeps its touches until the sender asks for them; this asks at every connection. Its other replies (pointer, ping, keys) are skipped whole.
+- With `workspace: true` every sound block says its channel count and rate, which Workspace requires (Portall's board reads 0 as mono 48 kHz).
+- `render_width` / `render_height` are in a screen's Advanced, for a screen whose picture is smaller than its touch. Not needed for Workspace's dashboard screen, which takes 1024x600 on a Waveshare 7B. Not yet tried on a Workspace screen.
+
 ## 4.72.25-beta.45 — restore AirPlay beta.30 baseline
 
 - Restore the exact Portall beta.30 source tree, including ESPHome components, AirPlay, secondary display, documentation and tests. Suspend the experimental CarPlay work, which remains preserved on experimental-portall-carplay at beta.44.

@@ -127,6 +127,15 @@ configuration:
           audio_port:
             name: Port TCP audio séparé
             description: Connexion PCM audio facultative vers l’écran.
+          workspace:
+            name: 🖥️ Workspace (P4 Launcher)
+            description: 'Cet écran est l’app Workspace sur son écran SVP Relay et non une carte Portall : lui demande de renvoyer les appuis.'
+          render_width:
+            name: Largeur de l’image
+            description: '0 ou vide : la largeur de l’écran. Pour Workspace : 512, avec width à la taille de son tactile (1024).'
+          render_height:
+            name: Hauteur de l’image
+            description: '0 ou vide : la hauteur de l’écran. Pour Workspace : 300, avec height 600.'
           stereo:
             name: 🔊 Son en stéréo
             description: 'Le double de données. Carte à jour obligatoire, et num_channels: 2 sur l''enceinte
