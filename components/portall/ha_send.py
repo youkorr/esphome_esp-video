@@ -129,6 +129,10 @@ def rect_cost_fraction(width, height):
     the same rule holds out to nine rectangles and weighs the area again.
     """
     return RECT_FIXED_MS / (PANEL_DECODE_MS_PER_MPX * width * height / 1e6)
+# What a rectangle costs Workspace's relay against a whole panel: next to
+# nothing, since its software decoder's time is the area, so only the header
+# and the JPEG tables of each piece count.
+RELAY_RECT_COST = 0.01
 # No rectangle narrower or shorter than this.
 #
 # The P4's JPEG decoder is a DMA engine working in 16x16 units, and a sliver
@@ -8717,6 +8721,21 @@ def main():
     parser.add_argument("--kiosk-mode", action="store_true",
                         help="restrict this panel to its configured HA dashboard")
     args = parser.parse_args()
+    if args.relay_input:
+        # Workspace (the P4 Launcher's app) decodes every JPEG in software
+        # with TJpgDec, so its cost is the area decoded and nothing else:
+        # about half a second for a whole 1024x600 panel, against a few
+        # milliseconds on the P4's own decoder. So no finished picture (a
+        # second whole panel after every change), no dither (bigger JPEGs
+        # for a screen it does not help much) and rectangles rather than
+        # whole panels, whatever their number.
+        args.no_refine = True
+        args.no_dither = True
+        if args.rect_cost is None:
+            args.rect_cost = RELAY_RECT_COST
+        print("Workspace relay: rectangles rather than whole panels, "
+              "no finished picture, no dither -- it decodes in software",
+              flush=True)
     global OPTIMIZE_JPEG
     OPTIMIZE_JPEG = not args.no_jpeg_optimize
     if not OPTIMIZE_JPEG:

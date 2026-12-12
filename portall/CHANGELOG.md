@@ -1,3 +1,9 @@
+## 4.72.25-beta.47 — Workspace: less for its software decoder
+
+- Workspace decodes every picture in software, about half a second for a whole 1024x600 screen, where Portall's own firmware uses the P4's hardware decoder. With `workspace: true` the add-on now sends only the parts of the screen that changed, never the extra finished picture of `sharp`, and no dither. It stays far slower than Portall's own firmware.
+- Workspace closed the connection on Portall's "still here" message (type 0xFF). With `workspace: true` that message is type 0, which it accepts.
+- A Home Assistant link opens logged in only with `home_assistant: true` on that screen.
+
 ## 4.72.25-beta.46 — touch from the P4 Launcher's Workspace app
 
 - A screen can be the Workspace app (P4 Launcher) on its SVP Relay screen: `workspace: true` in its Advanced. Workspace reads Portall's pictures as they are, but keeps its touches until the sender asks for them; this asks at every connection. Its other replies (pointer, ping, keys) are skipped whole.

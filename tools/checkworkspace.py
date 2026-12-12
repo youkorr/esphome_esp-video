@@ -203,6 +203,8 @@ def sender_case():
     out = proc.communicate()[0]
     check("nothing the sender writes makes Workspace close the connection",
           "refused" not in seen, f"type {seen.get('refused', 0):#x}")
+    check("the sender says it is tuned for Workspace's software decoder",
+          "Workspace relay: rectangles rather than whole panels" in out)
     check("the request is the first thing the sender writes",
           seen.get("first") == build_relay_input(), repr(seen.get("first")))
     clicked = Page.clicks[0] if Page.clicks else ""
