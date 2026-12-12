@@ -138,8 +138,18 @@ def build_audio_header(payload_len, channels=AUDIO_CHANNELS, rate=AUDIO_RATE,
     return _HEADER.pack(0, UDISP_TYPE_PCM, 0, 0, 0, width, height, packed)
 
 
-def build_heartbeat():
+UDISP_TYPE_RELAY_NOTHING = 0x00
+
+
+def build_heartbeat(relay=False):
     """Sixteen bytes that say "still here" and nothing else.
+
+    For Workspace's relay (relay=True) the type is 0 instead: its receiver
+    closes the connection on any type it does not know, 0xFF among them
+    ("Unsupported relay stream"), and a still page sends a heartbeat every
+    few seconds -- so the link dropped and came back over and over, and the
+    touches it carries were lost with it. Type 0 with no payload is a
+    control message it accepts and ignores (relay.c, header_check).
 
     A sender that only transmits what changed is silent while nothing changes,
     and a board cannot tell that apart from a sender that has died. This is the
@@ -147,7 +157,8 @@ def build_heartbeat():
     zero bytes and carries on, so it costs one header and means only that the
     connection is alive.
     """
-    return _HEADER.pack(0, UDISP_TYPE_END, 0, 0, 0, 0, 0, 0)
+    kind = UDISP_TYPE_RELAY_NOTHING if relay else UDISP_TYPE_END
+    return _HEADER.pack(0, kind, 0, 0, 0, 0, 0, 0)
 
 
 def build_relay_input(enable=True):

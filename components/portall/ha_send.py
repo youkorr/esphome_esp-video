@@ -10260,7 +10260,7 @@ def main():
                             if pieces[0][2:4] == (send_w, send_h):
                                 last_full = started
                     elif started - last_sent >= HEARTBEAT_S and free:
-                        writer.offer([build_heartbeat()])
+                        writer.offer([build_heartbeat(args.relay_input)])
                         last_sent = started
 
                     reports = []
