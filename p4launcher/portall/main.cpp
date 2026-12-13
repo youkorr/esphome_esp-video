@@ -42,7 +42,7 @@ __attribute__((section(".papp_manifest"),
 static const uint16_t PORT = 5000;
 static const int HEADER = 16;
 static const uint8_t TYPE_JPEG = 3, TYPE_PCM = 0x10, TYPE_END = 0xFF;
-static const size_t PAYLOAD_MAX = 2u << 20;   // what a whole panel ever weighs
+static const size_t PAYLOAD_MAX = 1u << 20;   // a whole panel is under 300 KiB
 static const int64_t SILENCE_US = 30000000;   // the add-on beats every 3 s
 static const int64_t EXIT_HOLD_US = 1500000;  // three fingers, as long as this
 static const int64_t PRESENT_US = 16000;      // at most one present a frame
@@ -71,7 +71,9 @@ static bool open_screen() {
   fb = (uint16_t *)papp_disp_lock(surface, &stride);
   return fb != NULL;
 }
+static void draw_stats();
 static void present() {
+  draw_stats();
   papp_disp_present(surface);
   fb = (uint16_t *)papp_disp_lock(surface, &stride);
 }
@@ -159,8 +161,10 @@ static void waiting_screen(const papp_if_net_t *net, const char *status) {
   const char *back = "Back to the launcher";
   text(button_x + (button_w - text(0, 0, back, false, 0, true)) / 2,
        button_y + 40, back, false, INK);
-  centred(H - 18, "Or hold three fingers on the screen, or press HOME", false,
-          FAINT);
+  centred(H - 18,
+          "Or hold three fingers on the screen, or press HOME. "
+          "Four fingers: measurements",
+          false, FAINT);
   present();
 }
 static bool button_pressed() {
@@ -195,6 +199,42 @@ static void play(const uint8_t *pcm, size_t len, unsigned channels,
   papp_audio_write(audio, pcm, len / (2 * channels), 0);
 }
 
+// ── Measurements ────────────────────────────────────────────────────────
+// Shown on the screen while four fingers have switched them on, because the
+// add-on's stats only see the network from its side: they cannot say whether
+// the board's time goes to the decoder, the display or the link.
+static struct {
+  int64_t decode_us, present_us;
+  uint32_t bytes;  // 32 bits: the reader adds to it, and RV32 has no 64-bit atomics
+  uint32_t decodes, decoded_px, presents;
+} stat;
+static bool show_stats;
+static char stats_line[160];
+static int64_t stats_since;
+
+static void stats_tick(int64_t now, unsigned queued) {
+  if (now - stats_since < 1000000)
+    return;
+  double s = (now - stats_since) / 1e6;
+  snprintf(stats_line, sizeof stats_line,
+           "%.1f img/s  decode %.1f ms (%.0f%% panel)  present %.1f ms  "
+           "%.0f KiB/s in  queued %u",
+           stat.presents / s,
+           stat.decodes ? stat.decode_us / 1000.0 / stat.decodes : 0.0,
+           stat.decodes ? 100.0 * stat.decoded_px / stat.decodes / (W * H) : 0.0,
+           stat.presents ? stat.present_us / 1000.0 / stat.presents : 0.0,
+           stat.bytes / 1024.0 / s, queued);
+  papp_log("Portall: %s", stats_line);
+  memset(&stat, 0, sizeof stat);
+  stats_since = now;
+}
+static void draw_stats() {
+  if (!show_stats || !stats_line[0])
+    return;
+  fill(0, 0, text(0, 0, stats_line, false, 0, true) + 16, 30, 0);
+  text(8, 22, stats_line, false, 0xFFE0);
+}
+
 // ── Pictures ────────────────────────────────────────────────────────────
 static const papp_if_codc_t *codec;
 static unsigned refused;
@@ -205,7 +245,11 @@ static bool draw_jpeg(const uint8_t *jpg, size_t len, int x, int y, int w,
   uint16_t *out = fb + y * stride + x;
   size_t room = ((size_t)(H - y) * stride - x) * 2;
   uint16_t dw = 0, dh = 0;
+  int64_t t = papp_time_us();
   int rc = codec->jpeg_decode(jpg, len, out, stride, room, &dw, &dh);
+  stat.decode_us += papp_time_us() - t;
+  stat.decodes++;
+  stat.decoded_px += (uint32_t)w * h;
   if (rc != PAPP_E_OK || dw != w || dh != h) {
     if (!refused++)
       papp_log("Portall: a %dx%d picture was not decoded (%d)", w, h, rc);
@@ -257,7 +301,86 @@ static int touches(const papp_if_net_t *net, papp_sock_t *s, bool *failed) {
 }
 
 // ── One session with the add-on ─────────────────────────────────────────
-static uint8_t *payload;
+// Two threads, because one cannot keep up: while the main thread decodes a
+// picture and waits for the display, nothing would read the socket, the
+// board's TCP window fills and the add-on waits ("panel wait" in its stats).
+// The reader only reads: whole packets go into SLOTS buffers, in order, and
+// the main thread decodes, draws, plays and sends the touches meanwhile.
+static const int SLOTS = 4;
+struct Item {
+  uint8_t slot, type;  // type CLOSED: the reader stopped (closed or failed)
+  uint16_t x, y, w, h;
+  uint32_t len;
+};
+static const uint8_t CLOSED = 0xEE;
+static uint8_t *slot_mem[SLOTS];
+struct Reader {
+  const papp_if_net_t *net;
+  papp_sock_t *sock;
+  papp_queue_t *free_q, *ready_q;
+  volatile bool stop;
+  volatile int64_t heard;
+};
+
+// Reads exactly len bytes into to (NULL: drops them). False: closed, failed
+// or told to stop.
+static bool read_exact(Reader *r, uint8_t *to, size_t len) {
+  uint8_t sink[1024];
+  while (len) {
+    if (r->stop)
+      return false;
+    size_t want = to ? len : (len < sizeof sink ? len : sizeof sink);
+    int n = r->net->recv(r->sock, to ? to : sink, want, 100);
+    if (n == PAPP_E_TIMEOUT)
+      continue;
+    if (n <= 0)  // 0: the add-on closed; below: the link failed
+      return false;
+    r->heard = papp_time_us();
+    if (to)
+      to += n;
+    len -= (size_t)n;
+    __atomic_add_fetch(&stat.bytes, (uint32_t)n, __ATOMIC_RELAXED);
+  }
+  return true;
+}
+static int reader_main(void *arg) {
+  Reader *r = (Reader *)arg;
+  uint8_t header[HEADER];
+  while (read_exact(r, header, HEADER)) {
+    Item it{};
+    it.type = header[2];
+    it.x = (uint16_t)(header[4] | header[5] << 8);
+    it.y = (uint16_t)(header[6] | header[7] << 8);
+    it.w = (uint16_t)(header[8] | header[9] << 8);
+    it.h = (uint16_t)(header[10] | header[11] << 8);
+    uint32_t packed = header[12] | header[13] << 8 |
+                      (uint32_t)header[14] << 16 | (uint32_t)header[15] << 24;
+    it.len = packed >> 10;
+    if (!it.len || it.type == TYPE_END)
+      continue;  // a heartbeat, or nothing
+    if (it.len > PAYLOAD_MAX || (it.type != TYPE_JPEG && it.type != TYPE_PCM)) {
+      if (!read_exact(r, NULL, it.len))  // not ours, or too big: step over
+        break;
+      continue;
+    }
+    uint8_t slot;
+    bool got = false;
+    while (!r->stop && !(got = papp_queue_recv(r->free_q, &slot, 100)))
+      ;
+    if (!got)
+      break;
+    if (!read_exact(r, slot_mem[slot], it.len)) {
+      papp_queue_send(r->free_q, &slot, 0);
+      break;
+    }
+    it.slot = slot;
+    papp_queue_send(r->ready_q, &it, PAPP_WAIT_FOREVER);
+  }
+  Item end{};
+  end.type = CLOSED;
+  papp_queue_send(r->ready_q, &end, PAPP_WAIT_FOREVER);
+  return 0;
+}
 
 // Returns true when the app should end (HOME, or three fingers).
 static bool serve(const papp_if_net_t *net, papp_sock_t *s) {
@@ -269,90 +392,103 @@ static bool serve(const papp_if_net_t *net, papp_sock_t *s) {
     return false;
   last_touch_len = 0;
 
-  uint8_t header[HEADER];
-  size_t have = 0, want = HEADER, skip = 0;
-  bool in_payload = false, changed = false, failed = false;
-  unsigned type = 0, x = 0, y = 0, w = 0, h = 0;
-  int64_t heard = papp_time_us(), presented = 0, three_since = 0;
-  while (!papp_exit_requested() && !failed) {
-    // Read whatever is waiting, a header or a payload at a time.
-    for (int burst = 0; burst < 64; burst++) {
-      int n;
-      if (skip) {
-        uint8_t sink[1024];
-        n = net->recv(s, sink, skip < sizeof sink ? skip : sizeof sink, 0);
-        if (n > 0)
-          skip -= (size_t)n;
-      } else {
-        uint8_t *to = in_payload ? payload + have : header + have;
-        n = net->recv(s, to, want - have, 0);
-        if (n > 0)
-          have += (size_t)n;
-      }
-      if (n == PAPP_E_TIMEOUT)
-        break;
-      if (n <= 0) {  // 0: the add-on closed; below: the link failed
-        failed = true;
-        break;
-      }
-      heard = papp_time_us();
-      if (skip || have < want)
-        continue;
-      if (!in_payload) {
-        type = header[2];
-        x = header[4] | header[5] << 8;
-        y = header[6] | header[7] << 8;
-        w = header[8] | header[9] << 8;
-        h = header[10] | header[11] << 8;
-        uint32_t packed = header[12] | header[13] << 8 |
-                          (uint32_t)header[14] << 16 |
-                          (uint32_t)header[15] << 24;
-        size_t len = packed >> 10;
-        have = 0;
-        want = HEADER;
-        if (!len || type == TYPE_END)
-          continue;
-        if (len > PAYLOAD_MAX ||
-            (type != TYPE_JPEG && type != TYPE_PCM)) {
-          skip = len;  // not ours, or too big to hold: step over it
-          continue;
-        }
-        in_payload = true;
-        want = len;
-        continue;
-      }
-      if (type == TYPE_JPEG)
-        changed |= draw_jpeg(payload, want, (int)x, (int)y, (int)w, (int)h);
-      else
-        play(payload, want, w ? w : 1, h ? h : 48000);
-      in_payload = false;
-      have = 0;
-      want = HEADER;
-    }
-    if (failed)
-      break;
+  static Reader r;
+  r.net = net;
+  r.sock = s;
+  r.stop = false;
+  r.heard = papp_time_us();
+  r.free_q = papp_queue_create(SLOTS, 1);
+  r.ready_q = papp_queue_create(SLOTS + 1, sizeof(Item));  // + the CLOSED
+  for (uint8_t i = 0; i < SLOTS; i++)
+    papp_queue_send(r.free_q, &i, 0);
+  papp_thread_cfg_t cfg{};
+  cfg.name = "portall_rx";
+  cfg.stack_size = 8192;
+  cfg.prio = PAPP_PRIO_HIGH;
+  cfg.core = -1;
+  papp_thread_t *reader = papp_thread_create(reader_main, &r, &cfg);
+  if (!reader) {
+    papp_queue_destroy(r.free_q);
+    papp_queue_destroy(r.ready_q);
+    return false;
+  }
 
+  bool changed = false, failed = false, closed = false, quit = false;
+  int64_t presented = 0, three_since = 0, four_since = 0;
+  bool four_done = false;
+  stats_since = papp_time_us();
+  while (!failed && !closed && !(quit = papp_exit_requested())) {
+    // Everything that has arrived, so the rectangles of one picture are
+    // presented together; wait a little when nothing has.
+    Item it;
+    bool any = papp_queue_recv(r.ready_q, &it, changed ? 0 : 4);
+    while (any) {
+      if (it.type == CLOSED) {
+        closed = true;
+        break;
+      }
+      if (it.type == TYPE_JPEG)
+        changed |= draw_jpeg(slot_mem[it.slot], it.len, it.x, it.y, it.w, it.h);
+      else
+        play(slot_mem[it.slot], it.len, it.w ? it.w : 1, it.h ? it.h : 48000);
+      papp_queue_send(r.free_q, &it.slot, 0);
+      any = papp_queue_recv(r.ready_q, &it, 0);
+    }
     int64_t now = papp_time_us();
-    if (changed && now - presented >= PRESENT_US) {
+    stats_tick(now, papp_queue_count(r.ready_q));
+    if ((changed || (show_stats && now - presented > 1000000)) &&
+        now - presented >= PRESENT_US) {
+      int64_t t = papp_time_us();
       present();
+      stat.present_us += papp_time_us() - t;
+      stat.presents++;
       presented = now;
       changed = false;
     }
     int fingers = touches(net, s, &failed);
-    if (fingers >= 3) {
+    // Four fingers held a second: the measurements on or off.
+    if (fingers >= 4) {
+      if (!four_since)
+        four_since = now;
+      else if (now - four_since >= 1000000 && !four_done) {
+        show_stats = !show_stats;
+        four_done = true;
+        changed = true;
+      }
+    } else
+      four_since = 0, four_done = false;
+    if (fingers == 3) {
       if (!three_since)
         three_since = now;
-      else if (now - three_since >= EXIT_HOLD_US)
-        return true;
+      else if (now - three_since >= EXIT_HOLD_US) {
+        quit = true;
+        break;
+      }
     } else
       three_since = 0;
-    if (now - heard > SILENCE_US) {
+    if (now - r.heard > SILENCE_US) {
       papp_log("Portall: nothing from the add-on for 30 s, waiting again");
       break;
     }
-    papp_delay_ms(1);
   }
-  return papp_exit_requested();
+  r.stop = true;
+  // The reader may be waiting to hand over an item: take them until it ends.
+  Item it;
+  while (!papp_thread_join(reader, 20, NULL))
+    while (papp_queue_recv(r.ready_q, &it, 0))
+      if (it.type != CLOSED)
+        papp_queue_send(r.free_q, &it.slot, 0);
+  papp_queue_destroy(r.free_q);
+  papp_queue_destroy(r.ready_q);
+  return quit || papp_exit_requested();
+}
+
+static void free_slots() {
+  for (int i = 0; i < SLOTS; i++)
+    if (slot_mem[i]) {
+      papp_free(slot_mem[i]);
+      slot_mem[i] = NULL;
+    }
 }
 
 int main(int, char **) {
@@ -372,16 +508,16 @@ int main(int, char **) {
     papp_ui_message("Portall", "This launcher has no network service.");
     return -1;
   }
-  payload = (uint8_t *)papp_alloc(PAYLOAD_MAX, PAPP_MEM_LARGE, 64);
-  if (!payload)
-    return -1;
+  for (int i = 0; i < SLOTS; i++)
+    if (!(slot_mem[i] = (uint8_t *)papp_alloc(PAYLOAD_MAX, PAPP_MEM_LARGE, 64)))
+      return -1;
   fill(0, 0, W, H, BG);
   centred(H / 2, "Joining the network...", false, INK);
   present();
   if (net->up && net->up(20000) != PAPP_E_OK) {
     papp_ui_message("Portall",
                     "No network. Join a Wi-Fi network in Settings first.");
-    papp_free(payload);
+    free_slots();
     return -1;
   }
   papp_sock_t *listener = net->socket(PAPP_SOCK_TCP, NULL);
@@ -392,7 +528,7 @@ int main(int, char **) {
     papp_ui_message("Portall", "Port 5000 is not free on this device.");
     if (listener)
       net->close(listener);
-    papp_free(payload);
+    free_slots();
     return -1;
   }
 
@@ -422,7 +558,7 @@ int main(int, char **) {
     status = "The add-on disconnected. It reconnects by itself.";
   }
   net->close(listener);
-  papp_free(payload);
+  free_slots();
   papp_disp_surface_destroy(surface);
   return 0;
 }

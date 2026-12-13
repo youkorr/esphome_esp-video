@@ -11,7 +11,13 @@ ordinary Portall screen. Checks that a page reaches the screen and a change
 of it too, that a tap lands where it was made, and that three fingers end the
 app. Needs g++, libjpeg, Playwright; CHROMIUM names a browser.
 
-    python tools/checkpapp.py"""
+    python tools/checkpapp.py
+    python tools/checkpapp.py --motion [--ref REV]
+
+--motion measures instead: a page that never stops moving, the decode and
+the present given the P4's times (STUB_DECODE_MS 8, STUB_PRESENT_MS 16), and
+the sender's own stats line read after 15 s. --ref REV builds main.cpp as it
+was at REV, to compare."""
 import os
 import re
 import subprocess
@@ -56,14 +62,75 @@ class Page(BaseHTTPRequestHandler):
         pass
 
 
+MOTION = b"""<!doctype html><html><body style="margin:0">
+<canvas id=c width=1024 height=600></canvas><script>
+var c=document.getElementById('c').getContext('2d'),t=0;
+(function f(){t++;for(var i=0;i<40;i++){c.fillStyle='hsl('+((t*7+i*9)%360)+',80%,50%)';
+c.fillRect((i*97+t*13)%1024,(i*53+t*7)%600,180,140);}requestAnimationFrame(f);})();
+</script></body></html>"""
+
+
+def build(work, ref=None):
+    exe = work / "portall_host"
+    src = ROOT / "p4launcher/portall/main.cpp"
+    if ref:
+        src = work / "main_ref.cpp"
+        src.write_bytes(subprocess.run(["git", "-C", str(ROOT), "show",
+                                        f"{ref}:p4launcher/portall/main.cpp"],
+                                       capture_output=True, check=True).stdout)
+    inc = [f"-I{ROOT / 'p4launcher/portall'}", f"-I{SDK / 'include'}",
+           f"-I{SDK.parent / 'components/papp_abi/include'}"]
+    r = subprocess.run(["g++", "-std=gnu++17", "-O1", "-Wall", "-Werror", *inc,
+                        '-DPAPP_APP_VERSION="test"', str(src),
+                        str(ROOT / "tools/papptest/stub_papp.cpp"), "-ljpeg", "-pthread",
+                        "-o", str(exe)], capture_output=True, text=True)
+    return exe, r
+
+
+def motion(ref):
+    global PAGE
+    PAGE = MOTION
+    work = Path(tempfile.mkdtemp())
+    exe, r = build(work, ref)
+    if r.returncode:
+        print(r.stderr[-800:])
+        return 1
+    web = ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    env = dict(os.environ, STUB_SECONDS="22", STUB_DECODE_MS="8", STUB_PRESENT_MS="16",
+               STUB_RCVBUF=os.environ.get("STUB_RCVBUF", "65536"))
+    app = subprocess.Popen([str(exe)], env=env, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    argv = [sys.executable, str(ROOT / "components/portall/ha_send.py"),
+            "--host", "127.0.0.1", "--port", "5000",
+            "--url", f"http://127.0.0.1:{web.server_address[1]}/",
+            "--width", "1024", "--height", "600", "--no-token", "--audio", "off",
+            "--stats", "--fps", "30", "--urgent-fps", "30"]
+    if os.environ.get("CHROMIUM"):
+        argv += ["--browser", os.environ["CHROMIUM"]]
+    sender = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, start_new_session=True)
+    app.communicate(timeout=40)
+    os.killpg(sender.pid, 9)
+    out = sender.communicate()[0]
+    lines = [ln for ln in out.splitlines() if "pictures/s" in ln]
+    for ln in lines[-3:]:
+        m = re.search(r"([\d.]+) pictures/s.*?([\d.]+) KiB/s, panel wait (\d+)%", ln)
+        print("  ", m.groups() if m else ln[:160])
+    return 0
+
+
 def main():
+    if "--motion" in sys.argv:
+        ref = sys.argv[sys.argv.index("--ref") + 1] if "--ref" in sys.argv else None
+        return motion(ref)
     work = Path(tempfile.mkdtemp())
     exe = work / "portall_host"
     inc = [f"-I{ROOT / 'p4launcher/portall'}", f"-I{SDK / 'include'}",
            f"-I{SDK.parent / 'components/papp_abi/include'}"]
     r = subprocess.run(["g++", "-std=gnu++17", "-O1", "-Wall", "-Werror", *inc,
                         '-DPAPP_APP_VERSION="test"', str(ROOT / "p4launcher/portall/main.cpp"),
-                        str(ROOT / "tools/papptest/stub_papp.cpp"), "-ljpeg", "-o", str(exe)],
+                        str(ROOT / "tools/papptest/stub_papp.cpp"), "-ljpeg", "-pthread", "-o", str(exe)],
                        capture_output=True, text=True)
     check("the app compiles on Linux against the stand-in launcher", r.returncode == 0,
           r.stderr[-600:])

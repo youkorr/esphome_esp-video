@@ -10,6 +10,9 @@
 //   STUB_FINGERS   "t0,t1,n": n fingers held between t0 and t1 seconds
 //   STUB_DUMP      a PPM of the screen as last presented, written at exit
 //   STUB_W/STUB_H  the display (default 1024x600)
+//   STUB_DECODE_MS each decode takes at least this (the P4's engine: ~6-10)
+//   STUB_PRESENT_MS each present waits this (a vsync: ~16)
+//   STUB_RCVBUF    the accepted socket's receive buffer, in bytes
 #include <papp/papp.h>
 #include <arpa/inet.h>
 #include <errno.h>
@@ -25,6 +28,12 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 static int64_t t0;
 static double since() { return (papp_time_us() - t0) / 1e6; }
@@ -92,7 +101,13 @@ void *papp_disp_lock(papp_surface_t *s, int *stride) {
   *stride = s->w;
   return s->pix;
 }
+static void stall(const char *var) {
+  const char *v = getenv(var);
+  if (v)
+    usleep((useconds_t)(atof(v) * 1000));
+}
 int papp_disp_present(papp_surface_t *s) {
+  stall("STUB_PRESENT_MS");
   memcpy(s->shown, s->pix, s->w * s->h * 2);
   presents++;
   return 0;
@@ -176,6 +191,7 @@ static int jpeg_decode(const void *jpg, size_t len, uint16_t *out, int stride,
   jpeg_finish_decompress(&d);
   jpeg_destroy_decompress(&d);
   decodes++;
+  stall("STUB_DECODE_MS");
   return PAPP_E_OK;
 }
 static papp_if_codc_t codc;
@@ -219,6 +235,10 @@ static papp_sock_t *accept_(papp_sock_t *s, papp_addr_t *, uint32_t ms,
   }
   int fd = accept(s->fd, NULL, NULL);
   if (fd < 0) return NULL;
+  if (getenv("STUB_RCVBUF")) {
+    int v = atoi(getenv("STUB_RCVBUF"));
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &v, sizeof v);
+  }
   auto *c = new papp_sock;
   c->fd = fd;
   return c;
@@ -254,6 +274,74 @@ const papp_if_net_t *papp_net(void) {
   net.set_opt = set_opt;
   net.close = close_;
   return &net;
+}
+
+/* Threads and queues */
+struct papp_thread {
+  std::thread t;
+  std::mutex m;
+  std::condition_variable cv;
+  bool done = false;
+  int code = 0;
+};
+papp_thread_t *papp_thread_create(papp_thread_fn_t fn, void *arg,
+                                  const papp_thread_cfg_t *) {
+  auto *t = new papp_thread;
+  t->t = std::thread([t, fn, arg] {
+    int c = fn(arg);
+    std::lock_guard<std::mutex> g(t->m);
+    t->code = c;
+    t->done = true;
+    t->cv.notify_all();
+  });
+  return t;
+}
+bool papp_thread_join(papp_thread_t *t, uint32_t ms, int *code) {
+  {
+    std::unique_lock<std::mutex> g(t->m);
+    if (!t->cv.wait_for(g, std::chrono::milliseconds(ms), [t] { return t->done; }))
+      return false;
+  }
+  t->t.join();
+  if (code) *code = t->code;
+  delete t;
+  return true;
+}
+struct papp_queue {
+  std::mutex m;
+  std::condition_variable cv;
+  std::deque<std::vector<uint8_t>> items;
+  uint32_t length, size;
+};
+papp_queue_t *papp_queue_create(uint32_t length, uint32_t size) {
+  auto *q = new papp_queue;
+  q->length = length;
+  q->size = size;
+  return q;
+}
+void papp_queue_destroy(papp_queue_t *q) { delete q; }
+uint32_t papp_queue_count(papp_queue_t *q) {
+  std::lock_guard<std::mutex> g(q->m);
+  return (uint32_t)q->items.size();
+}
+bool papp_queue_send(papp_queue_t *q, const void *item, uint32_t ms) {
+  std::unique_lock<std::mutex> g(q->m);
+  auto room = [q] { return q->items.size() < q->length; };
+  if (ms == PAPP_WAIT_FOREVER) q->cv.wait(g, room);
+  else if (!q->cv.wait_for(g, std::chrono::milliseconds(ms), room)) return false;
+  q->items.emplace_back((const uint8_t *)item, (const uint8_t *)item + q->size);
+  q->cv.notify_all();
+  return true;
+}
+bool papp_queue_recv(papp_queue_t *q, void *item, uint32_t ms) {
+  std::unique_lock<std::mutex> g(q->m);
+  auto some = [q] { return !q->items.empty(); };
+  if (ms == PAPP_WAIT_FOREVER) q->cv.wait(g, some);
+  else if (!q->cv.wait_for(g, std::chrono::milliseconds(ms), some)) return false;
+  memcpy(item, q->items.front().data(), q->size);
+  q->items.pop_front();
+  q->cv.notify_all();
+  return true;
 }
 }  // extern "C"
 extern int main(int, char **);
