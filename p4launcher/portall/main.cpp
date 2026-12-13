@@ -52,6 +52,14 @@ static papp_disp_info_t disp;
 static papp_surface_t *surface;
 static uint16_t *fb;  // the surface's own pixels: decoded straight into
 static int stride;
+// Two buffers, because the launcher then presents in a task of its own and
+// returns at once: the next picture decodes while the last one is copied to
+// the panel (with one, present() blocks for the copy and a vsync, ~38 ms on a
+// Waveshare 7B). The buffer handed back after a present holds the picture of
+// two presents ago, so anything that does not cover the whole screen first
+// brings it up to date from the one just shown.
+static uint16_t *shown;
+static bool fresh = true;
 static int W, H;
 
 static bool open_screen() {
@@ -64,24 +72,37 @@ static bool open_screen() {
   cfg.height = (uint16_t)H;
   cfg.format = PAPP_PIXFMT_RGB565;
   cfg.scale = PAPP_SCALE_NONE;
-  cfg.buffers = 1;  // what a rectangle does not cover stays as it was
+  cfg.buffers = 2;
   surface = papp_disp_surface_create(&cfg);
   if (!surface)
     return false;
   fb = (uint16_t *)papp_disp_lock(surface, &stride);
   return fb != NULL;
 }
+static void make_fresh() {
+  if (fresh || !shown || shown == fb)
+    return;
+  for (int y = 0; y < H; y++)
+    memcpy(fb + y * stride, shown + y * stride, (size_t)W * 2);
+  fresh = true;
+}
 static void draw_stats();
 static void present() {
   draw_stats();
   papp_disp_present(surface);
+  shown = fb;
   fb = (uint16_t *)papp_disp_lock(surface, &stride);
+  fresh = fb == shown;
 }
 static void fill(int x, int y, int w, int h, uint16_t c) {
   if (x < 0) { w += x; x = 0; }
   if (y < 0) { h += y; y = 0; }
   if (x + w > W) w = W - x;
   if (y + h > H) h = H - y;
+  if (x == 0 && y == 0 && w == W && h == H)
+    fresh = true;  // everything is about to be drawn
+  else
+    make_fresh();
   for (int j = 0; j < h; j++) {
     uint16_t *row = fb + (y + j) * stride + x;
     for (int i = 0; i < w; i++)
@@ -99,6 +120,8 @@ static int text(int x, int y, const char *s, bool large, uint16_t color,
                 bool measure = false) {
   const glyph_t *font = large ? font_large : font_small;
   const uint8_t *bits = large ? font_large_bits : font_small_bits;
+  if (!measure)
+    make_fresh();
   int start = x;
   for (; *s; s++) {
     unsigned c = (unsigned char)*s;
@@ -206,7 +229,7 @@ static void play(const uint8_t *pcm, size_t len, unsigned channels,
 static struct {
   int64_t decode_us, present_us;
   uint32_t bytes;  // 32 bits: the reader adds to it, and RV32 has no 64-bit atomics
-  uint32_t decodes, decoded_px, presents;
+  uint32_t decodes, decoded_px, presents, dropped;
 } stat;
 static bool show_stats;
 static char stats_line[160];
@@ -218,12 +241,12 @@ static void stats_tick(int64_t now, unsigned queued) {
   double s = (now - stats_since) / 1e6;
   snprintf(stats_line, sizeof stats_line,
            "%.1f img/s  decode %.1f ms (%.0f%% panel)  present %.1f ms  "
-           "%.0f KiB/s in  queued %u",
+           "%.0f KiB/s in  queued %u  skipped %u",
            stat.presents / s,
            stat.decodes ? stat.decode_us / 1000.0 / stat.decodes : 0.0,
            stat.decodes ? 100.0 * stat.decoded_px / stat.decodes / (W * H) : 0.0,
            stat.presents ? stat.present_us / 1000.0 / stat.presents : 0.0,
-           stat.bytes / 1024.0 / s, queued);
+           stat.bytes / 1024.0 / s, queued, stat.dropped);
   papp_log("Portall: %s", stats_line);
   memset(&stat, 0, sizeof stat);
   stats_since = now;
@@ -231,6 +254,7 @@ static void stats_tick(int64_t now, unsigned queued) {
 static void draw_stats() {
   if (!show_stats || !stats_line[0])
     return;
+  make_fresh();
   fill(0, 0, text(0, 0, stats_line, false, 0, true) + 16, 30, 0);
   text(8, 22, stats_line, false, 0xFFE0);
 }
@@ -242,6 +266,9 @@ static bool draw_jpeg(const uint8_t *jpg, size_t len, int x, int y, int w,
                       int h) {
   if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > W || y + h > H)
     return false;
+  bool whole = x == 0 && y == 0 && w == W && h == H;
+  if (!whole)
+    make_fresh();
   uint16_t *out = fb + y * stride + x;
   size_t room = ((size_t)(H - y) * stride - x) * 2;
   uint16_t dw = 0, dh = 0;
@@ -255,6 +282,8 @@ static bool draw_jpeg(const uint8_t *jpg, size_t len, int x, int y, int w,
       papp_log("Portall: a %dx%d picture was not decoded (%d)", w, h, rc);
     return false;
   }
+  if (whole)
+    fresh = true;
   return true;
 }
 
@@ -420,19 +449,32 @@ static bool serve(const papp_if_net_t *net, papp_sock_t *s) {
   while (!failed && !closed && !(quit = papp_exit_requested())) {
     // Everything that has arrived, so the rectangles of one picture are
     // presented together; wait a little when nothing has.
-    Item it;
-    bool any = papp_queue_recv(r.ready_q, &it, changed ? 0 : 4);
-    while (any) {
+    Item got[SLOTS + 1];
+    int n = 0;
+    if (papp_queue_recv(r.ready_q, &got[0], changed ? 0 : 4))
+      for (n = 1; n < SLOTS + 1 && papp_queue_recv(r.ready_q, &got[n], 0); n++)
+        ;
+    // A whole picture makes everything drawn before it pointless: decode
+    // only from the newest one. Sound is played whatever comes after it.
+    int from = 0;
+    for (int i = 0; i < n; i++)
+      if (got[i].type == TYPE_JPEG && got[i].x == 0 && got[i].y == 0 &&
+          got[i].w == W && got[i].h == H)
+        from = i;
+    for (int i = 0; i < n; i++) {
+      Item &it = got[i];
       if (it.type == CLOSED) {
         closed = true;
-        break;
+        continue;
       }
-      if (it.type == TYPE_JPEG)
-        changed |= draw_jpeg(slot_mem[it.slot], it.len, it.x, it.y, it.w, it.h);
-      else
+      if (it.type == TYPE_JPEG) {
+        if (i >= from)
+          changed |= draw_jpeg(slot_mem[it.slot], it.len, it.x, it.y, it.w, it.h);
+        else
+          stat.dropped++;
+      } else
         play(slot_mem[it.slot], it.len, it.w ? it.w : 1, it.h ? it.h : 48000);
       papp_queue_send(r.free_q, &it.slot, 0);
-      any = papp_queue_recv(r.ready_q, &it, 0);
     }
     int64_t now = papp_time_us();
     stats_tick(now, papp_queue_count(r.ready_q));

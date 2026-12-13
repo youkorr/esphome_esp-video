@@ -64,7 +64,9 @@ void *papp_alloc(size_t n, uint32_t, size_t align) {
 void papp_free(void *p) { free(p); }
 
 /* Display */
-struct papp_surface { uint16_t *pix, *shown; int w, h; };
+// buffers 2 as the launcher does it: lock() hands one buffer, present()
+// shows it and the next lock() hands the other, as it was two presents ago.
+struct papp_surface { uint16_t *buf[2], *shown; int w, h, nbuf, cur; };
 static papp_surface surf;
 static int presents;
 bool papp_disp_info(papp_disp_info_t *o) {
@@ -77,7 +79,10 @@ bool papp_disp_info(papp_disp_info_t *o) {
 papp_surface_t *papp_disp_surface_create(const papp_surface_cfg_t *c) {
   surf.w = c->width;
   surf.h = c->height;
-  surf.pix = (uint16_t *)calloc(surf.w * surf.h, 2);
+  surf.nbuf = c->buffers > 1 ? 2 : 1;
+  surf.cur = 0;
+  for (int i = 0; i < surf.nbuf; i++)
+    surf.buf[i] = (uint16_t *)calloc(surf.w * surf.h, 2);
   surf.shown = (uint16_t *)calloc(surf.w * surf.h, 2);
   return &surf;
 }
@@ -99,16 +104,30 @@ void papp_disp_surface_destroy(papp_surface_t *s) {
 }
 void *papp_disp_lock(papp_surface_t *s, int *stride) {
   *stride = s->w;
-  return s->pix;
+  return s->buf[s->cur];
 }
 static void stall(const char *var) {
   const char *v = getenv(var);
   if (v)
     usleep((useconds_t)(atof(v) * 1000));
 }
+// One buffer: the copy and the vsync happen inside present(). Two: the
+// launcher hands the copy to a task of its own, and a present only waits for
+// the one before it to be out (lx_comp.c present_pixels, s_idle).
+static int64_t job_end;
 int papp_disp_present(papp_surface_t *s) {
-  stall("STUB_PRESENT_MS");
-  memcpy(s->shown, s->pix, s->w * s->h * 2);
+  const char *v = getenv("STUB_PRESENT_MS");
+  int64_t cost = v ? (int64_t)(atof(v) * 1000) : 0;
+  if (s->nbuf < 2) {
+    stall("STUB_PRESENT_MS");
+  } else {
+    int64_t now = papp_time_us();
+    if (job_end > now)
+      usleep((useconds_t)(job_end - now));
+    job_end = papp_time_us() + cost;
+  }
+  memcpy(s->shown, s->buf[s->cur], s->w * s->h * 2);
+  s->cur = (s->cur + 1) % s->nbuf;
   presents++;
   return 0;
 }
