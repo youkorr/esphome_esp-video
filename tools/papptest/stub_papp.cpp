@@ -131,7 +131,19 @@ int papp_disp_present(papp_surface_t *s) {
   presents++;
   return 0;
 }
-int papp_disp_touch(papp_surface_t *, papp_touch_point_t *p, int max) {
+static int disp_w() { return getenv("STUB_W") ? atoi(getenv("STUB_W")) : 1024; }
+static int disp_h() { return getenv("STUB_H") ? atoi(getenv("STUB_H")) : 600; }
+static int touch_raw(papp_touch_point_t *p, int max);
+// As lx_comp_touch_read: the panel's contacts in the surface's own pixels.
+int papp_disp_touch(papp_surface_t *s, papp_touch_point_t *p, int max) {
+  int n = touch_raw(p, max);
+  for (int i = 0; i < n; i++) {
+    p[i].x = (uint16_t)(p[i].x * s->w / disp_w());
+    p[i].y = (uint16_t)(p[i].y * s->h / disp_h());
+  }
+  return n;
+}
+static int touch_raw(papp_touch_point_t *p, int max) {
   double t = since(), a, b;
   int x, y, n;
   const char *f = getenv("STUB_FINGERS");

@@ -62,22 +62,34 @@ static uint16_t *shown;
 static bool fresh = true;
 static int W, H;
 
-static bool open_screen() {
-  if (!papp_disp_info(&disp))
-    return false;
-  W = disp.width;
-  H = disp.height;
+// The surface is the size of the pictures, which is the panel's unless the
+// add-on renders smaller (render_width / render_height on this screen): the
+// launcher's PPA then scales it up as it presents, for nothing. Decoding is
+// what bounds full motion here (~50 ms for a whole 1024x600 picture on a
+// Waveshare 7B whatever the quality), and a quarter of the pixels is a
+// quarter of that.
+static bool make_surface(int w, int h) {
+  if (surface)
+    papp_disp_surface_destroy(surface);
+  W = w;
+  H = h;
   papp_surface_cfg_t cfg{};
   cfg.width = (uint16_t)W;
   cfg.height = (uint16_t)H;
   cfg.format = PAPP_PIXFMT_RGB565;
-  cfg.scale = PAPP_SCALE_NONE;
+  cfg.scale = (W == disp.width && H == disp.height) ? PAPP_SCALE_NONE
+                                                     : PAPP_SCALE_STRETCH;
   cfg.buffers = 2;
   surface = papp_disp_surface_create(&cfg);
   if (!surface)
     return false;
   fb = (uint16_t *)papp_disp_lock(surface, &stride);
+  shown = NULL;
+  fresh = true;
   return fb != NULL;
+}
+static bool open_screen() {
+  return papp_disp_info(&disp) && make_surface(disp.width, disp.height);
 }
 static void make_fresh() {
   if (fresh || !shown || shown == fb)
@@ -313,6 +325,10 @@ static int touches(const papp_if_net_t *net, papp_sock_t *s, bool *failed) {
   msg[at++] = 'T';
   msg[at++] = (uint8_t)n;
   for (int i = 0; i < n; i++) {
+    // The add-on maps contacts from the panel's own size, whatever it
+    // renders at.
+    p[i].x = (uint16_t)(p[i].x * disp.width / W);
+    p[i].y = (uint16_t)(p[i].y * disp.height / H);
     msg[at++] = p[i].id;
     msg[at++] = (uint8_t)(p[i].x & 0xFF);
     msg[at++] = (uint8_t)(p[i].x >> 8);
@@ -443,6 +459,7 @@ static bool serve(const papp_if_net_t *net, papp_sock_t *s) {
   }
 
   bool changed = false, failed = false, closed = false, quit = false;
+  bool sized = false;
   int64_t presented = 0, three_since = 0, four_since = 0;
   bool four_done = false;
   stats_since = papp_time_us();
@@ -466,6 +483,22 @@ static bool serve(const papp_if_net_t *net, papp_sock_t *s) {
       if (it.type == CLOSED) {
         closed = true;
         continue;
+      }
+      // The size comes from the first picture of the session, which the
+      // add-on always sends whole. Any later picture at 0,0 may be a mere
+      // rectangle of the top left corner, and is never taken for a size.
+      bool first = it.type == TYPE_JPEG && !sized;
+      if (first)
+        sized = true;
+      if (first && it.x == 0 && it.y == 0 && (it.w != W || it.h != H) &&
+          it.w <= disp.width && it.h <= disp.height && it.w >= 64 &&
+          it.h >= 64) {
+        papp_log("Portall: pictures are %ux%u, drawn on a %dx%d panel", it.w,
+                 it.h, disp.width, disp.height);
+        if (!make_surface(it.w, it.h)) {
+          papp_log("Portall: no surface of that size");
+          closed = true;
+        }
       }
       if (it.type == TYPE_JPEG) {
         if (i >= from)
@@ -598,6 +631,9 @@ int main(int, char **) {
       audio = NULL;
     }
     status = "The add-on disconnected. It reconnects by itself.";
+    if (!quit && (W != disp.width || H != disp.height) &&
+        !make_surface(disp.width, disp.height))
+      break;
   }
   net->close(listener);
   free_slots();

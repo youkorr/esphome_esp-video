@@ -132,6 +132,75 @@ def motion(ref):
     return 0
 
 
+def run_case(exe, work, web, render):
+    Page.clicks = []
+    dump = work / "screen.ppm"
+    if dump.exists():
+        dump.unlink()
+    env = dict(os.environ, STUB_SECONDS="40", STUB_TOUCH="11,11.2,512,300",
+               STUB_FINGERS="16,19,3", STUB_DUMP=str(dump))
+    app = subprocess.Popen([str(exe)], env=env, stderr=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    argv = [sys.executable, str(ROOT / "components/portall/ha_send.py"),
+            "--host", "127.0.0.1", "--port", "5000",
+            "--url", f"http://127.0.0.1:{web.server_address[1]}/",
+            "--width", "1024", "--height", "600", "--no-token", "--audio", "off",
+            "--stats",
+            # No finished picture: it is a second whole picture after every
+            # change, which leaves both of the app's buffers up to date and
+            # would hide a partial update drawn on a stale one.
+            "--no-refine"]
+    if render:
+        argv += ["--render-width", str(render[0]), "--render-height", str(render[1])]
+    if os.environ.get("CHROMIUM"):
+        argv += ["--browser", os.environ["CHROMIUM"]]
+    sender = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, start_new_session=True)
+    started = time.time()
+    try:
+        app_err = app.communicate(timeout=45)[1]
+    except subprocess.TimeoutExpired:
+        app.kill()
+        app_err = app.communicate()[1]
+    ended = time.time() - started
+    os.killpg(sender.pid, 9)
+    out = sender.communicate()[0]
+    pw, ph = render or (1024, 600)
+
+    check("the add-on connected to the app", "the add-on connected" in app_err, app_err[-400:])
+    presents = int((re.search(r"(\d+) presents", app_err) or [0, 0])[1])
+    check("pictures reached the screen", presents > 0, app_err[-400:])
+    check("no picture was refused by the decoder", "was not decoded" not in app_err,
+          app_err[-400:])
+    if render:
+        check(f"the app takes the {pw}x{ph} pictures' size",
+              f"pictures are {pw}x{ph}" in app_err, app_err[-400:])
+    click = Page.clicks[0] if Page.clicks else ""
+    ok = bool(click) and all(abs(int(v) - w) <= 3 for v, w in
+                             zip(re.findall(r"=(\d+)", click), (pw // 2, ph // 2)))
+    check(f"a tap at the middle of the panel lands at the middle of the {pw}x{ph} page",
+          ok, click or out[-600:])
+    check("three fingers held end the app before its time", ended < 30, f"{ended:.1f} s")
+    if dump.exists():
+        data = dump.read_bytes()
+        dims = data.split(b"\n")[1].split()
+        dw, dh = int(dims[0]), int(dims[1])
+        head = data.index(b"255\n") + 4
+
+        def at(x, y):
+            return data[head + (y * dw + x) * 3: head + (y * dw + x) * 3 + 3]
+        check(f"the screen is {pw}x{ph}", (dw, dh) == (pw, ph), f"{dw}x{dh}")
+        px = at(dw // 2, dh // 2)
+        check("the screen shows the page as it is now, blue", px[2] > 150 and px[0] < 80,
+              f"rgb {tuple(px)}")
+        box = at(30, 30)
+        check("a small change after a whole one lands on the whole one, not on the "
+              "picture before it", box[0] > 180 and box[1] > 180 and box[2] < 100
+              and px[2] > 150, f"box rgb {tuple(box)}, middle {tuple(px)}")
+    else:
+        check("the screen was written out", False)
+
+
 def main():
     if "--motion" in sys.argv:
         ref = sys.argv[sys.argv.index("--ref") + 1] if "--ref" in sys.argv else None
@@ -150,59 +219,10 @@ def main():
         return 1
     web = ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=web.serve_forever, daemon=True).start()
-    dump = work / "screen.ppm"
-    env = dict(os.environ, STUB_SECONDS="40", STUB_TOUCH="11,11.2,512,300",
-               STUB_FINGERS="16,19,3", STUB_DUMP=str(dump))
-    app = subprocess.Popen([str(exe)], env=env, stderr=subprocess.PIPE, text=True)
-    time.sleep(0.5)
-    argv = [sys.executable, str(ROOT / "components/portall/ha_send.py"),
-            "--host", "127.0.0.1", "--port", "5000",
-            "--url", f"http://127.0.0.1:{web.server_address[1]}/",
-            "--width", "1024", "--height", "600", "--no-token", "--audio", "off",
-            "--stats",
-            # No finished picture: it is a second whole picture after every
-            # change, which leaves both of the app's buffers up to date and
-            # would hide a partial update drawn on a stale one.
-            "--no-refine"]
-    if os.environ.get("CHROMIUM"):
-        argv += ["--browser", os.environ["CHROMIUM"]]
-    sender = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, start_new_session=True)
-    started = time.time()
-    try:
-        app_err = app.communicate(timeout=45)[1]
-    except subprocess.TimeoutExpired:
-        app.kill()
-        app_err = app.communicate()[1]
-    ended = time.time() - started
-    os.killpg(sender.pid, 9)
-    out = sender.communicate()[0]
-
-    check("the add-on connected to the app", "the add-on connected" in app_err, app_err[-400:])
-    presents = int((re.search(r"(\d+) presents", app_err) or [0, 0])[1])
-    check("pictures reached the screen", presents > 0, app_err[-400:])
-    check("no picture was refused by the decoder", "was not decoded" not in app_err,
-          app_err[-400:])
-    click = Page.clicks[0] if Page.clicks else ""
-    ok = bool(click) and all(abs(int(v) - w) <= 3 for v, w in
-                             zip(re.findall(r"=(\d+)", click), (512, 300)))
-    check("a tap at (512,300) on the screen lands at (512,300) on the page", ok,
-          click or out[-600:])
-    check("three fingers held end the app before its time", ended < 30, f"{ended:.1f} s")
-    if dump.exists():
-        data = dump.read_bytes()
-        head = data.index(b"255\n") + 4
-        px = data[head + (300 * 1024 + 512) * 3: head + (300 * 1024 + 512) * 3 + 3]
-        check("the screen shows the page as it is now, blue", px[2] > 150 and px[0] < 80,
-              f"rgb {tuple(px)}")
-        box = data[head + (60 * 1024 + 60) * 3: head + (60 * 1024 + 60) * 3 + 3]
-        check("a small change after a whole one lands on the whole one, not on the "
-              "picture before it", box[0] > 180 and box[1] > 180 and box[2] < 100
-              and px[2] > 150, f"box rgb {tuple(box)}, middle {tuple(px)}")
-    else:
-        check("the screen was written out", False)
-    m = re.findall(r"([\d.]+) pictures/s.*?panel wait (\d+)%", out)
-    print("  sender:", m[-3:] if m else out[-300:])
+    print("At the panel's own size:")
+    run_case(exe, work, web, None)
+    print("Rendered at half size, scaled up by the launcher:")
+    run_case(exe, work, web, (512, 296))
     print("ok" if not failures else f"{failures} ECHEC")
     return 1 if failures else 0
 
