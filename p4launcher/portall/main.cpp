@@ -246,7 +246,7 @@ static void stats_tick(int64_t now, unsigned queued) {
            stat.decodes ? stat.decode_us / 1000.0 / stat.decodes : 0.0,
            stat.decodes ? 100.0 * stat.decoded_px / stat.decodes / (W * H) : 0.0,
            stat.presents ? stat.present_us / 1000.0 / stat.presents : 0.0,
-           stat.bytes / 1024.0 / s, queued, stat.dropped);
+           stat.bytes / 1024.0 / s, queued, (unsigned)stat.dropped);
   papp_log("Portall: %s", stats_line);
   memset(&stat, 0, sizeof stat);
   stats_since = now;
