@@ -34,7 +34,7 @@ them.
    - `url`: `launcher` for the add-on's page of links, or a dashboard's address, for example
      `http://homeassistant:8123/lovelace/0`;
    - `width` and `height`: the two numbers the waiting screen shows;
-   - `rotate` and touch `rotate`: `0` (the app already turns the picture and the touches).
+   - `rotate` and touch `rotate`: `0` (the launcher turns the picture and the touches for its board).
 4. **Start the add-on.** Within a few seconds the waiting screen gives way to the page. If the
    add-on stops or restarts, the app goes back to waiting and the add-on reconnects by itself.
 
