@@ -10,19 +10,53 @@ speaks what the ESPHome `portall` component speaks, so the add-on needs no speci
 Back to the launcher: HOME (or Select + Start held), three fingers held 1.5 s, or the button on the
 waiting screen.
 
+## How it works
+
+The board does not run a browser. A Home Assistant server renders the page in a headless Chrome, at
+the size of the board's screen, and sends only what changed, as JPEG rectangles over the network.
+The app decodes them with the P4's hardware JPEG engine and draws them. A touch on the board goes back
+over the same connection and the add-on replays it into that browser, so the board behaves like the
+screen of that browser. The page's sound comes the same way. A still page sends nothing.
+
+What it shows is whatever the add-on is told to open: a Home Assistant dashboard, any web site, or
+the add-on's own page of links (Jellyfin, YouTube, a camera...), with the way back to it from any of
+them.
+
+## Setting it up
+
+1. **On the board:** install Portall from the Store and open it. The waiting screen shows the
+   board's address (`host`), the port (5000), and the screen's width and height.
+2. **In Home Assistant:** Settings > Add-ons > Add-on store > the three dots > Repositories, add
+   `https://github.com/youkorr/esphome_esp-video`, then install the **Portall** add-on.
+3. **In the add-on's Configuration,** under *My screens*, add a screen:
+   - `name`: any name, for example `salon`;
+   - `host`: the address the waiting screen shows;
+   - `url`: `launcher` for the add-on's page of links, or a dashboard's address, for example
+     `http://homeassistant:8123/lovelace/0`;
+   - `width` and `height`: the two numbers the waiting screen shows;
+   - `rotate` and touch `rotate`: `0` (the app already turns the picture and the touches).
+4. **Start the add-on.** Within a few seconds the waiting screen gives way to the page. If the
+   add-on stops or restarts, the app goes back to waiting and the add-on reconnects by itself.
+
+The add-on's own documentation (its Documentation tab in Home Assistant) covers the rest: the page
+of links, signing in to sites, the sound, remotes and gamepads.
+
 Build: `python build.py --sdk <launcher checkout>/papp-sdk` with the `riscv32-esp-elf` toolchain and
 pyelftools; copy `build/portall.papp` and `icon.png` to `/sd/apps/portall/`.
 
-Needs launcher 0.37+ (hardware JPEG for apps). Two launcher changes make it fast, proposed to the
-launcher from youkorr/ESP32_P4_Launcher:
+Needs launcher 0.37+ (hardware JPEG for apps). Two launcher changes make it fast, both merged into
+the launcher on 14 December 2026:
 
-- `pr/sdio-network`: the network profile a Portall ESPHome panel gets (TCP window 512000, the C6's
-  Wi-Fi buffers, the RX engine). ESP-IDF's default 5760-byte window caps the picture at a few hundred
-  KiB/s.
-- `pr/jpeg-direct`: the JPEG engine decodes a whole picture straight into the app's screen buffer,
-  where the stock launcher decoded into its own buffer and then copied the picture over.
+- [#141](https://github.com/giltal/ESP32_P4_Launcher/pull/141): the network profile for boards with
+  a C6 on SDIO (the C6's Wi-Fi buffers, a 512000-byte TCP window). ESP-IDF's default 5760-byte window
+  caps the picture at a few hundred KiB/s. The launcher took its first step: the Wi-Fi buffers and
+  the window, not the RX engine.
+- [#142](https://github.com/giltal/ESP32_P4_Launcher/pull/142): the JPEG engine decodes a whole
+  picture straight into the app's screen buffer, where the launcher decoded into its own buffer and
+  then copied the picture over.
 
-Measured on a Waveshare 7B at 1024x600, with a video from the add-on:
+Measured on a Waveshare 7B at 1024x600, with a video from the add-on, before the merge and with the
+full profile (RX engine included):
 
 | launcher | received | pictures/s |
 |---|---|---|
