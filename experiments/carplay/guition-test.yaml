@@ -1,0 +1,39 @@
+# Ajouter à un panneau qui possède déjà portall_bt (id: dongle).
+# Aucun démarrage automatique, aucune clé MFi ou modification du Wi-Fi.
+portall_carplay:
+  id: carplay_lab
+  portall_bt_id: dongle
+
+text_sensor:
+  - platform: template
+    name: "CarPlay - clé Bluetooth"
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: 'return std::string(id(dongle).describe_controller());'
+  - platform: template
+    name: "CarPlay - état iAP2"
+    update_interval: 1s
+    lambda: 'return std::string(id(carplay_lab).state());'
+
+button:
+  - platform: template
+    name: "CarPlay - rechercher un iPhone"
+    on_press:
+      - lambda: 'id(carplay_lab).discover();'
+  - platform: template
+    name: "CarPlay - arrêter"
+    on_press:
+      - lambda: 'id(carplay_lab).stop();'
+
+# Saisir uniquement les six chiffres vus sur son propre iPhone.
+# La comparaison a lieu sur le P4. Pas de capteur qui enregistre le code.
+text:
+  - platform: template
+    name: "CarPlay - code de l'iPhone"
+    mode: password
+    min_length: 6
+    max_length: 6
+    optimistic: false
+    restore_value: false
+    set_action:
+      - lambda: 'id(carplay_lab).confirm_pairing(x);'

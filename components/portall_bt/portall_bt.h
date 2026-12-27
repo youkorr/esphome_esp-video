@@ -8,6 +8,10 @@
 #include "esphome/core/preferences.h"
 
 #include <atomic>
+#ifdef USE_PORTALL_CARPLAY_WIRE
+#include <mutex>
+#include "accessory_pairing.h"
+#endif
 #include <functional>
 #include <new>
 #include <string>
@@ -610,6 +614,27 @@ class PortallBT : public Component {
    * paying for. reconnect_tick_() asks this one flag instead. */
   void set_bt_enabled(bool on);
   bool bt_enabled() const { return !this->bt_off_; }
+#ifdef USE_PORTALL_CARPLAY_WIRE
+  /// Read-only transport observation; never a CarPlay or pairing readiness claim.
+  const char *describe_controller() const;
+  /// An optional outbound accessory probe must not run during a normal pairing scan.
+  bool accessory_probe_allowed() const { return this->profiles_up_ && !this->bt_off_ && !this->reconnect_paused_; }
+  // Serialize the optional discovery window with the existing Pair button.
+  bool accessory_discovery_active() const { return this->accessory_discovery_.load(); }
+  void set_accessory_discovery(bool active) { this->accessory_discovery_.store(active); }
+  bool begin_accessory_pairing();
+  bool end_accessory_pairing();
+  bool accessory_confirm_request(uint8_t *peer, uint32_t code);
+  bool accessory_reject_legacy(uint8_t *peer, bool passkey);
+  void accessory_auth_result(const uint8_t *peer, bool ok, int status);
+  void accessory_pairing_tick();
+  void confirm_accessory_code(const std::string &code);
+  std::string accessory_code();
+  AccessoryPairing::State accessory_pairing_state();
+  bool accessory_accept_rfcomm(const uint8_t *peer);
+  void forget_accessory_peer();
+  void accessory_forget_result(const uint8_t *peer, bool ok, int status);
+#endif
 
   /// Forget by ROLE rather than every bond at once: the speaker, or every
   /// input device. One device at a time is forget_input(slot), for a screen
@@ -981,6 +1006,15 @@ class PortallBT : public Component {
   bool reconnect_paused_{false};
   /// See set_bt_enabled: a flag, because the clock is re-armed elsewhere.
   bool bt_off_{false};
+#ifdef USE_PORTALL_CARPLAY_WIRE
+  std::atomic<bool> accessory_discovery_{false};
+  std::mutex accessory_mutex_;
+  AccessoryPairing accessory_pairing_;
+  bool accessory_iocap_changed_{false};
+  // Last peer actually observed during the current boot, not a guessed MAC.
+  uint8_t accessory_last_peer_[6]{};
+  bool accessory_forget_pending_{false};
+#endif
   uint16_t heard_{0};
   uint16_t skipped_known_{0};
   /* WHICH device this pairing run actually reached for, and whether it

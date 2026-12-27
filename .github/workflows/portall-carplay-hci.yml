@@ -1,0 +1,28 @@
+name: Portall Guition wireless transport test
+on:
+  push:
+    branches: [codex/portall-guition-wireless-lab]
+    paths:
+      - 'components/portall_bt/**'
+      - 'components/portall_carplay/**'
+      - 'experiments/carplay/**'
+      - '.github/workflows/portall-carplay-hci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/esphome/esphome:2026.12.2
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate and compile local USB HCI component
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror experiments/carplay/test_probe_protocol.cpp -o /tmp/probe-test
+          /tmp/probe-test
+          esphome version
+          esphome config experiments/carplay/esp32p4-hci.yaml
+          esphome compile experiments/carplay/esp32p4-hci.yaml
+

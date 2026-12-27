@@ -1,0 +1,26 @@
+# Compile-only fixture, no real Wi-Fi credentials or hardware activation.
+esphome:
+  name: portall-carplay-hci-ci
+esp32:
+  board: esp32-p4-evboard
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    advanced:
+      enable_idf_experimental_features: true
+logger:
+psram:
+  speed: 200MHz
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [portall_bt, portall_carplay]
+portall_bt:
+  id: dongle
+  host_stack: bluedroid
+  audio: true
+  hid: true
+  device_name: "Portall HCI CI"
+packages:
+  carplay: !include guition-test.yaml
