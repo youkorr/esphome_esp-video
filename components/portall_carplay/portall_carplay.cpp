@@ -178,7 +178,7 @@ void PortallCarPlay::on_spp(esp_spp_cb_event_t event, esp_spp_cb_param_t *p) {
       if (!p->data_ind.data || p->data_ind.len == 0) return;
       e.kind = DATA; e.handle = p->data_ind.handle;
       // Preserve fragments and coalesced packets; never silently truncate.
-      if (p->data_ind.len > LINK_LIMIT + sizeof(DETECT)) {
+      if (p->data_ind.len > 16 * sizeof(e.data)) {
         self->overflow_.store(true);
         return;
       }
@@ -298,7 +298,7 @@ void PortallCarPlay::loop() {
       static_cast<int32_t>(millis() - next_syn_) >= 0) {
     ++syn_attempts_;
     next_syn_ = millis() + 1000;
-    if (!send_frame(link_syn(local_seq_))) { finish("portall-iap2:failed"); return; }
+    if (!send_frame(link_syn(local_seq_, offered_))) { finish("portall-iap2:failed"); return; }
   }
   if (phase_ == IDLE || phase_ == BLOCKED || static_cast<int32_t>(millis() - deadline_) < 0) return;
   if (incoming_ && (discovery_pending() || discovery_cleaning())) emergency_cleanup();
@@ -315,12 +315,14 @@ void PortallCarPlay::loop() {
 // encrypted/authenticated RFCOMM listener shared by the two SDP records.
 // Bluedroid adds registered 128-bit services to its EIR UUID list. The EIR
 // is an experimental compatibility advertisement, not MFi certification.
-void PortallCarPlay::discover() {
+void PortallCarPlay::discover(uint8_t version) {
+  if (version != 1 && version != 2) return;
   if (!queue_ || phase_ != IDLE) {
     ESP_LOGW(TAG, "Discovery busy or blocked");
     return;
   }
   if (!available()) { report("portall-iap2:waiting_hci"); return; }
+  offered_ = version;
   incoming_ = true;
   cancelled_ = false;
   reply_ = DetectReply{};
@@ -409,7 +411,10 @@ bool PortallCarPlay::link_active() const {
 bool PortallCarPlay::send_bytes(const uint8_t *data, size_t size) {
   if (!link_ || !size || size > sizeof(tx_)) return false;
   if (tx_busy_) {
-    if (queued_tx_.size) return false;
+    // Never disturb the buffer owned by SPP. Pending ACKs on the same
+    // link are cumulative, so only the newest needs to be queued.
+    if (queued_tx_.size && !(size == LINK_HEADER && data[4] == LINK_ACK &&
+                             queued_tx_.size == LINK_HEADER && queued_tx_.data[4] == LINK_ACK)) return false;
     memcpy(queued_tx_.data, data, size);
     queued_tx_.size = size;
     return true;
@@ -426,11 +431,13 @@ void PortallCarPlay::begin_link_sync() {
   if (!incoming_) { finish("portall-iap2:detect_ok"); return; }
   reader_ = LinkReader{};
   local_seq_ = static_cast<uint8_t>(millis());
+  wireless_ = WirelessProbe(local_seq_, offered_);
+  ESP_LOGI(TAG, "iAP2 link v1, offering control session v%u", static_cast<unsigned>(offered_));
   syn_attempts_ = 1;
   next_syn_ = millis() + 1000;
   report("portall-iap2:link_sync");
   arm(LINK_SYNC, 6000);
-  if (!send_frame(link_syn(local_seq_))) finish("portall-iap2:failed");
+  if (!send_frame(link_syn(local_seq_, offered_))) finish("portall-iap2:failed");
 }
 void PortallCarPlay::receive_data(const Event &e) {
   for (size_t i = 0; i < e.length && link_active(); ++i) {
@@ -445,41 +452,24 @@ void PortallCarPlay::receive_data(const Event &e) {
     if (result == LinkReader::BAD) { finish("portall-iap2:link_bad_frame"); return; }
     if (result != LinkReader::PACKET) continue;
     if (reader_.flags() & LINK_RST) { finish("portall-iap2:link_reset"); return; }
-    if (phase_ == LINK_SYNC) {
-      if (!reader_.sync_reply(local_seq_, control_session_)) {
-        finish("portall-iap2:link_unsupported"); return;
-      }
-      peer_seq_ = reader_.seq();
-      if (!send_frame(link_frame(LINK_ACK,local_seq_,peer_seq_,0))) {
-        finish("portall-iap2:failed"); return;
-      }
+    const auto action = wireless_.consume(reader_);
+    if (action == WirelessProbe::INVALID) { finish("portall-iap2:link_unsupported"); return; }
+    if (phase_ == LINK_SYNC && wireless_.ready()) {
+      // Version zero means that the peer only sent link parameters.
+      ESP_LOGI(TAG, "iAP2 peer control version=%u (0=unspecified)", static_cast<unsigned>(wireless_.version()));
       report("portall-iap2:link_ready");
       arm(LINK_CONTROL, 10000);
-    } else if (phase_ == LINK_CONTROL) {
-      if (reader_.flags() == (LINK_SYN|LINK_ACK)) {
-        uint8_t sid = 0;
-        if (!reader_.sync_reply(local_seq_,sid) || sid != control_session_ ||
-            reader_.seq() != peer_seq_ ||
-            !send_frame(link_frame(LINK_ACK,local_seq_,peer_seq_,0))) {
-          finish("portall-iap2:link_unsupported"); return;
-        }
-        continue;
-      }
-      // A bare ACK is not a control message.
-      if (reader_.flags() == LINK_ACK && !reader_.payload_size() &&
-          reader_.session() == 0 && reader_.ack() == local_seq_) continue;
-      uint16_t message = 0;
-      if (!reader_.first_control(local_seq_,peer_seq_,control_session_,message)) {
-        finish("portall-iap2:link_unsupported"); return;
-      }
-      ESP_LOGI(TAG, "iAP2 first control message: id=0x%04x (metadata only)", static_cast<unsigned>(message));
-      control_result_ = message == 0xaa00 ? "portall-iap2:auth_required" : "portall-iap2:control_seen";
-      peer_seq_ = reader_.seq();
-      if (!send_frame(link_frame(LINK_ACK,local_seq_,peer_seq_,0))) {
-        finish("portall-iap2:failed"); return;
-      }
-      // Acknowledge the link frame only, never fabricate a certificate or
-      // authentication response. End this bounded experiment after the ACK.
+    }
+    if (action == WirelessProbe::IGNORE) continue;
+    if (!send_frame(link_frame(LINK_ACK, local_seq_, wireless_.peer_seq(), 0))) {
+      finish("portall-iap2:failed");
+      return;
+    }
+    if (action == WirelessProbe::MESSAGE) {
+      ESP_LOGI(TAG, "iAP2 first control id=0x%04x", static_cast<unsigned>(wireless_.message()));
+      control_result_ = control_status(wireless_.message());
+      // End after link acknowledgement. Never supply a fabricated
+      // certificate or send Wi-Fi credentials to an unauthenticated peer.
       arm(CONTROL_DONE, 1500);
     }
   }

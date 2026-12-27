@@ -5,7 +5,10 @@ on:
     paths:
       - 'components/portall_bt/**'
       - 'components/portall_carplay/**'
-      - 'experiments/carplay/**'
+      - 'experiments/carplay/**.py'
+      - 'experiments/carplay/**.cpp'
+      - 'experiments/carplay/**.yaml'
+      - 'yaml/portall-guit-10-p4.yaml'
       - '.github/workflows/portall-carplay-hci.yml'
   workflow_dispatch:
 permissions:
@@ -18,11 +21,31 @@ jobs:
       image: ghcr.io/esphome/esphome:2026.12.2
     steps:
       - uses: actions/checkout@v7
-      - name: Validate and compile local USB HCI component
+        with:
+          persist-credentials: false
+      - name: Exercise iAP2 synchronization, fragmentation and pairing
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror experiments/carplay/test_probe_protocol.cpp -o /tmp/probe-test
           /tmp/probe-test
+      - name: Validate ESPHome configuration
+        run: |
           esphome version
           esphome config experiments/carplay/esp32p4-hci.yaml
-          esphome compile experiments/carplay/esp32p4-hci.yaml
+      - name: Compile on ESP32-P4
+        run: esphome compile experiments/carplay/esp32p4-hci.yaml
 
+  guition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/esphome/esphome:2026.12.2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate Guition JC8012P4A1 with disposable settings
+        run: |
+          python experiments/carplay/guition_ci.py
+          esphome config experiments/carplay/guition-ci.yaml >/dev/null
+      - name: Compile the Guition example with Portall, C6, display, touch and USB Bluetooth
+        run: esphome compile experiments/carplay/guition-ci.yaml

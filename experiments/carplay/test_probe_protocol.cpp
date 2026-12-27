@@ -85,17 +85,74 @@ int main() {
   for (auto v: DETECT) assert(r.feed(v)==LinkReader::WAIT);
   for (size_t i=0;i<synack.size;++i)
     assert(r.feed(synack.data[i]) == (i+1==synack.size ? LinkReader::PACKET : LinkReader::WAIT));
-  uint8_t sid=0;
-  assert(r.sync_reply(99,sid) && sid==CONTROL_SESSION && r.seq()==255);
-  assert(!r.sync_reply(98,sid));
+  auto parse = [](const SmallFrame &frame) {
+    LinkReader in;
+    assert(frame.size > 0);
+    for (size_t i = 0; i < frame.size; ++i)
+      assert(in.feed(frame.data[i]) == (i+1 == frame.size ? LinkReader::PACKET : LinkReader::WAIT));
+    return in;
+  };
+  using W = WirelessProbe;
+  assert(syn.data[9] == 1 && syn.data[21] == 2);
+  assert(link_syn(99,1).data[21] == 1 && !link_syn(99,0).size);
   uint8_t control[]={0x40,0x40,0,6,0xaa,0};
-  auto request=link_frame(LINK_ACK,0,99,sid,control,sizeof(control));
-  for (size_t i=0;i<request.size;++i)
-    assert(r.feed(request.data[i]) == (i+1==request.size ? LinkReader::PACKET : LinkReader::WAIT));
-  uint16_t message=0;
-  assert(r.first_control(99,255,sid,message) && message==0xaa00);
-  assert(!r.first_control(99,254,sid,message));
-  assert(!r.first_control(99,255,1,message));
+  auto request=link_frame(LINK_ACK,0,99,CONTROL_SESSION,control,sizeof(control));
+  W combined(99,2);
+  assert(combined.consume(r) == W::ACK_PEER && combined.ready() && combined.version()==2);
+  assert(combined.consume(r) == W::ACK_PEER);
+  assert(combined.consume(parse(request)) == W::MESSAGE && combined.message()==0xaa00);
+  assert(!strcmp(control_status(combined.message()),"portall-iap2:auth_required"));
+  assert(!strcmp(control_status(0x1d00),"portall-iap2:identification_requested"));
+  assert(!strcmp(control_status(0x5702),"portall-iap2:wifi_requested"));
+  assert(!strcmp(control_status(0xaa05),"portall-iap2:control_seen")); // no false success
+  assert(combined.consume(parse(request)) == W::INVALID);
+  const auto peer_syn = parse(link_frame(LINK_SYN,255,0,0,syn.data+9,13));
+  const auto ack = parse(link_frame(LINK_ACK,255,99,0));
+  W separate(99,2);
+  assert(separate.consume(peer_syn) == W::ACK_PEER && !separate.ready());
+  assert(separate.consume(ack) == W::IGNORE && separate.ready());
+  assert(separate.consume(parse(request)) == W::MESSAGE);
+  W piggyback(99,2);
+  assert(piggyback.consume(peer_syn) == W::ACK_PEER && !piggyback.ready());
+  assert(piggyback.consume(parse(request)) == W::MESSAGE && piggyback.ready());
+  W bare(99,2);
+  assert(bare.consume(parse(link_frame(LINK_SYN|LINK_ACK,255,99,0,syn.data+9,10))) == W::ACK_PEER);
+  assert(bare.version()==0 && bare.consume(parse(request))==W::MESSAGE);
+  W old(99,1);
+  assert(old.consume(r)==W::INVALID);
+  auto legacy = link_syn(12,1);
+  assert(old.consume(parse(link_frame(LINK_SYN|LINK_ACK,255,99,0,legacy.data+9,13))) == W::ACK_PEER);
+  assert(old.version()==1 && old.consume(parse(request))==W::MESSAGE);
+
+  // The message header itself can straddle frames, even at the 255 -> 0 wrap.
+  uint8_t other_control[] = {0x40,0x40,0,10,0x1d,0,0,4,0,0};
+  for (size_t split=1; split<sizeof(other_control); ++split) {
+    W fragments(99,2);
+    assert(fragments.consume(r)==W::ACK_PEER);
+    auto first = parse(link_frame(LINK_ACK,0,99,CONTROL_SESSION,other_control,split));
+    assert(fragments.consume(first)==W::ACK_PEER && !fragments.message());
+    assert(fragments.consume(first)==W::ACK_PEER && !fragments.message());
+    auto last = parse(link_frame(LINK_ACK,1,99,CONTROL_SESSION,other_control+split,sizeof(other_control)-split));
+    assert(fragments.consume(last)==W::MESSAGE && fragments.message()==0x1d00);
+  }
+  W wrong_ack(98,2), early(99,2);
+  assert(wrong_ack.consume(r)==W::INVALID && early.consume(ack)==W::INVALID);
+  assert(early.consume(peer_syn)==W::ACK_PEER);
+  assert(early.consume(parse(link_frame(LINK_ACK,255,98,0)))==W::INVALID && !early.ready());
+  for (const auto &invalid : {link_frame(LINK_ACK,1,99,CONTROL_SESSION,control,6),
+                              link_frame(LINK_ACK,0,99,11,control,6),
+                              link_frame(LINK_ACK,0,98,CONTROL_SESSION,control,6),
+                              link_frame(LINK_RST,0,99,0)}) {
+    W probe(99,2);
+    assert(probe.consume(r)==W::ACK_PEER && probe.consume(parse(invalid))==W::INVALID);
+  }
+  for (uint16_t size : {0, 5, 4097, 65535}) {
+    W probe(99,2);
+    uint8_t bytes[]={0x40,0x40,uint8_t(size>>8),uint8_t(size),0xaa,0};
+    assert(probe.consume(r)==W::ACK_PEER);
+    assert(probe.consume(parse(link_frame(LINK_ACK,0,99,CONTROL_SESSION,bytes,6)))==W::INVALID);
+    assert(!probe.message());
+  }
   LinkReader oversized;
   for (uint8_t v : {0xff,0x5a,0x02}) assert(oversized.feed(v)==LinkReader::WAIT);
   assert(oversized.feed(0x01)==LinkReader::BAD);

@@ -35,10 +35,11 @@ inline SmallFrame link_frame(uint8_t flags, uint8_t seq, uint8_t ack,
   }
   return frame;
 }
-inline SmallFrame link_syn(uint8_t seq) {
+inline SmallFrame link_syn(uint8_t seq, uint8_t version = 2) {
   // v1, single outstanding frame, 512-byte RX, 1s retry, 100ms ACK,
-  // three retransmissions, one cumulative ACK, control session v1.
-  constexpr uint8_t lsp[] = {1,1,2,0,3,232,0,100,3,1,CONTROL_SESSION,0,1};
+  // Link version stays 1. Only the *control session* version differs.
+  if (version != 1 && version != 2) return {};
+  const uint8_t lsp[] = {1,1,2,0,3,232,0,100,3,1,CONTROL_SESSION,0,version};
   return link_frame(LINK_SYN,seq,0,0,lsp,sizeof(lsp));
 }
 class LinkReader {
@@ -72,30 +73,97 @@ class LinkReader {
   uint8_t session() const { return data_[7]; }
   const uint8_t *payload() const { return data_+LINK_HEADER; }
   size_t payload_size() const { return size_ > LINK_HEADER ? size_-LINK_HEADER-1 : 0; }
-  bool sync_reply(uint8_t local_seq, uint8_t &control) const {
-    const auto n = payload_size();
-    const auto *p = payload();
-    if (flags() != (LINK_SYN|LINK_ACK) || ack() != local_seq || session() != 0 ||
-        n < 13 || (n-10)%3 || p[0] != 1 || p[1] == 0 || be16(p+2) < 16) return false;
-    bool found = false;
-    for (size_t i = 10; i < n; i+=3) {
-      if (p[i+1] != 0) continue;
-      if (found || !p[i] || p[i+2] != 1) return false;
-      found = true; control = p[i];
-    }
-    return found;
-  }
-  bool first_control(uint8_t local_seq, uint8_t peer_seq, uint8_t control, uint16_t &message) const {
-    const auto n = payload_size();
-    const auto *p = payload();
-    if (flags() != LINK_ACK || ack() != local_seq || seq() != static_cast<uint8_t>(peer_seq+1) ||
-        session() != control || n < 6 || be16(p) != 0x4040 || be16(p+2) < 6 || be16(p+2) > n)
-      return false;
-    message = be16(p+4);
-    return true;
-  }
  private:
   uint8_t data_[LINK_LIMIT]{};
   size_t used_{0}, expected_{0}, size_{0};
 };
+
+// Negotiation ends at the first *complete* control message. The phone
+// can split the SYN and ACK or put its ACK on the first data packet.
+// Keep only the six header bytes and count the rest, including across
+// packet boundaries. No credential, TLV or raw trace is retained here.
+class WirelessProbe {
+ public:
+  enum Result { INVALID, IGNORE, ACK_PEER, MESSAGE };
+  static constexpr size_t MAX_CONTROL = 4096;
+  WirelessProbe(uint8_t local, uint8_t version) : local_(local), offered_(version) {}
+  bool ready() const { return ready_; }
+  uint8_t peer_seq() const { return peer_; }
+  uint8_t version() const { return version_; }
+  uint16_t message() const { return complete_ ? be16(header_ + 4) : 0; }
+
+  Result consume(const LinkReader &packet) {
+    if (complete_ || (offered_ != 1 && offered_ != 2)) return INVALID;
+    const auto flags = packet.flags();
+    const auto size = packet.payload_size();
+    const auto *data = packet.payload();
+    if ((flags & LINK_ACK) && packet.ack() != local_) return INVALID;
+    if (flags == LINK_SYN || flags == (LINK_SYN | LINK_ACK)) {
+      if (packet.session() || size < 10 || (size - 10) % 3 || data[0] != 1 ||
+          !data[1] || be16(data + 2) < 16) return INVALID;
+      // A peer can return the ten link parameters alone. The sole
+      // offered control session then remains the only acceptable one.
+      uint8_t version = 0;
+      for (size_t i = 10; i < size; i += 3) {
+        if (data[i + 1] != 0) {
+          if (data[i] == CONTROL_SESSION) return INVALID;
+          continue;
+        }
+        if (version || data[i] != CONTROL_SESSION || !data[i+2] || data[i+2] > offered_)
+          return INVALID;
+        version = data[i + 2];
+      }
+      if (!version && size > 10) return INVALID;
+      if (sync_ && (received_ || peer_ != packet.seq() || version_ != version))
+        return INVALID;
+      peer_ = packet.seq();
+      sync_ = true;
+      version_ = version;
+      if (flags & LINK_ACK) ready_ = true;
+      return ACK_PEER;
+    }
+    if (flags != LINK_ACK || !sync_) return INVALID;
+    if (!size) {
+      if (packet.session() != 0 || packet.seq() != peer_) return INVALID;
+      ready_ = true;
+      return IGNORE;
+    }
+    if (packet.session() != CONTROL_SESSION) return INVALID;
+    if (packet.seq() == peer_ && received_) return ACK_PEER;  // retransmission
+    if (packet.seq() != static_cast<uint8_t>(peer_ + 1)) return INVALID;
+    ready_ = true;
+    peer_ = packet.seq();
+    for (size_t i = 0; i < size; ++i) {
+      if (received_ < sizeof(header_)) header_[received_] = data[i];
+      ++received_;
+      if (received_ == 2 && be16(header_) != 0x4040) return INVALID;
+      if (received_ == 4) {
+        expected_ = be16(header_ + 2);
+        if (expected_ < sizeof(header_) || expected_ > MAX_CONTROL) return INVALID;
+      }
+      if (received_ == expected_) {
+        complete_ = true;
+        return MESSAGE;
+      }
+    }
+    return ACK_PEER;
+  }
+
+ private:
+  uint8_t local_, offered_, peer_{0}, version_{0};
+  bool sync_{false}, ready_{false}, complete_{false};
+  uint8_t header_[6]{};
+  size_t received_{0}, expected_{0};
+};
+
+inline const char *control_status(uint16_t id) {
+  switch (id) {
+    case 0xaa00: return "portall-iap2:auth_required";
+    case 0x1d00: return "portall-iap2:identification_requested";
+    case 0xaa04: return "portall-iap2:auth_rejected";
+    case 0x5702: return "portall-iap2:wifi_requested";
+    case 0x4300: return "portall-iap2:availability_message";
+    default: return "portall-iap2:control_seen";
+  }
+}
 }  // namespace esphome::portall_carplay

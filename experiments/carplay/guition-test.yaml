@@ -21,6 +21,11 @@ button:
     on_press:
       - lambda: 'id(carplay_lab).discover();'
   - platform: template
+    name: "CarPlay - comparer avec le test v1"
+    entity_category: diagnostic
+    on_press:
+      - lambda: 'id(carplay_lab).discover(1);'
+  - platform: template
     name: "CarPlay - arrêter"
     on_press:
       - lambda: 'id(carplay_lab).stop();'

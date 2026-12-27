@@ -20,7 +20,7 @@ class PortallCarPlay : public Component {
   void loop() override;
   float get_setup_priority() const override { return setup_priority::LATE; }
   void probe(const std::string &peer);
-  void discover();
+  void discover(uint8_t version = 2);
   std::string pairing_code() { return parent_ ? parent_->accessory_code() : ""; }
   void confirm_pairing(const std::string &code) { if (parent_) parent_->confirm_accessory_code(code); }
   void stop();
@@ -88,7 +88,8 @@ class PortallCarPlay : public Component {
   SmallFrame queued_tx_{};
   uint8_t tx_[32]{};
   bool tx_busy_{false};
-  uint8_t local_seq_{0}, peer_seq_{0}, control_session_{0}, syn_attempts_{0};
+  uint8_t local_seq_{0}, offered_{2}, syn_attempts_{0};
+  WirelessProbe wireless_{0, 2};
   uint32_t next_syn_{0};
   const char *control_result_{"portall-iap2:control_seen"};
   const char *status_{"portall-iap2:idle"};
