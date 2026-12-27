@@ -561,6 +561,7 @@ display:
     color_depth: 16
     update_interval: never
     auto_clear_enabled: false
+    show_test_card: false
     framebuffers: 3
 
 
