@@ -22,7 +22,7 @@ packages:
   carplay_guition: github://youkorr/esphome_esp-video/experiments/carplay/guition-test.yaml@codex/portall-guition-wireless-lab
 ```
 
-3. Vérifie que le bloc `portall:` existant a `usb: false` et que `portall_bt:` contient `id: dongle` et `host_stack: bluedroid`. Si l’identifiant est différent, adapte les deux références à `dongle` dans une copie locale du [paquet](guition-test.yaml) et utilise `!include guition-test.yaml`. Si tu utilises `panel_buffers: true`, ajoute `show_test_card: false` dans le bloc `display:` de l’écran MIPI, au même niveau que `auto_clear_enabled: false`. ESPHome 2026.12.2 active sinon la mire et refuse cette configuration.
+3. Vérifie que le bloc `portall:` existant a `usb: false` et que `portall_bt:` contient `id: dongle` et `host_stack: bluedroid`. Si l’identifiant est différent, adapte les deux références à `dongle` dans une copie locale du [paquet](guition-test.yaml) et utilise `!include guition-test.yaml`. Avec `panel_buffers: true`, utilise `ref: codex/portall-direct-buffers` pour l’entrée `mipi_dsi` de `https://github.com/youkorr/lvgl_9.5`, comme dans [l’exemple Guition](../../yaml/portall-guit-10-p4.yaml). La branche `main` de ce pilote impose une mire qui entre en conflit avec Portall, même si `show_test_card: false` est renseigné.
 4. Dans ESPHome, valide et compile ta configuration avant installation. Utilise tes paramètres habituels. Les configurations de compilation automatique utilisent des identifiants jetables et ne sont pas destinées à l’installation.
 
 ## Essai à l’arrêt
