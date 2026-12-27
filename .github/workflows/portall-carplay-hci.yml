@@ -46,6 +46,6 @@ jobs:
       - name: Validate Guition JC8012P4A1 with disposable settings
         run: |
           python experiments/carplay/guition_ci.py
-          esphome config experiments/carplay/guition-ci.yaml >/dev/null
+          esphome config experiments/carplay/guition-ci.yaml
       - name: Compile the Guition example with Portall, C6, display, touch and USB Bluetooth
         run: esphome compile experiments/carplay/guition-ci.yaml
