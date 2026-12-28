@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "portall_carplay.h"
+#include "identification.h"
 #include "esphome/core/log.h"
+#include "esp_bt_device.h"
 #include "esp_gap_bt_api.h"
 
 namespace esphome::portall_carplay {
@@ -256,6 +258,7 @@ void PortallCarPlay::handle(const Event &e) {
           if (e.ok) cleanup(); else emergency_cleanup();
         } else if (phase_ == CLOSING && e.ok) phase_ = IDLE;
         else if (phase_ == CONTROL_DONE) finish(control_result_);
+        else if (phase_ == LINK_CONTROL && wireless_.accepted()) finish("portall-iap2:identification_accepted");
         else if (link_active()) finish("portall-iap2:link_closed");
         else if (!discovery_cleaning() && phase_ != BLOCKED) phase_ = BLOCKED;
       }
@@ -298,7 +301,7 @@ void PortallCarPlay::loop() {
       static_cast<int32_t>(millis() - next_syn_) >= 0) {
     ++syn_attempts_;
     next_syn_ = millis() + 1000;
-    if (!send_frame(link_syn(local_seq_, offered_))) { finish("portall-iap2:failed"); return; }
+    if (!send_frame(link_syn(wireless_.local_seq(), offered_))) { finish("portall-iap2:failed"); return; }
   }
   if (phase_ == IDLE || phase_ == BLOCKED || static_cast<int32_t>(millis() - deadline_) < 0) return;
   if (incoming_ && (discovery_pending() || discovery_cleaning())) emergency_cleanup();
@@ -306,8 +309,11 @@ void PortallCarPlay::loop() {
     phase_ = BLOCKED;
     report("portall-iap2:blocked");
   } else if (phase_ == LINK_SYNC) finish("portall-iap2:link_timeout");
-  else if (phase_ == LINK_CONTROL) finish("portall-iap2:control_timeout");
-  else if (phase_ == CONTROL_DONE) finish(control_result_);
+  else if (phase_ == LINK_CONTROL) {
+    if (wireless_.accepted()) finish("portall-iap2:identification_accepted");
+    else if (wireless_.description_sent()) finish("portall-iap2:identification_timeout");
+    else finish("portall-iap2:control_timeout");
+  } else if (phase_ == CONTROL_DONE) finish(control_result_);
   else finish("portall-iap2:timeout", phase_ != DETECT_REPLY);
 }
 
@@ -411,9 +417,9 @@ bool PortallCarPlay::link_active() const {
 bool PortallCarPlay::send_bytes(const uint8_t *data, size_t size) {
   if (!link_ || !size || size > sizeof(tx_)) return false;
   if (tx_busy_) {
-    // Never disturb the buffer owned by SPP. Pending ACKs on the same
-    // link are cumulative, so only the newest needs to be queued.
-    if (queued_tx_.size && !(size == LINK_HEADER && data[4] == LINK_ACK &&
+    // ACKs are cumulative. A data frame can supersede an earlier
+    // ACK-only frame, but an ACK must never overwrite queued data.
+    if (queued_tx_.size && !(size >= LINK_HEADER && data[4] == LINK_ACK &&
                              queued_tx_.size == LINK_HEADER && queued_tx_.data[4] == LINK_ACK)) return false;
     memcpy(queued_tx_.data, data, size);
     queued_tx_.size = size;
@@ -421,23 +427,30 @@ bool PortallCarPlay::send_bytes(const uint8_t *data, size_t size) {
   }
   memcpy(tx_, data, size);
   tx_busy_ = true;
-  if (esp_spp_write(link_, static_cast<int>(size), tx_) == ESP_OK) return true;
-  tx_busy_ = false;
-  return false;
+  if (esp_spp_write(link_, static_cast<int>(size), tx_) != ESP_OK) {
+    tx_busy_ = false;
+    return false;
+  }
+  if (size > LINK_HEADER && data[7] == CONTROL_SESSION) {
+    if (!wireless_.submit_description()) return false;
+    ESP_LOGI(TAG, "iAP2 Bluetooth description 0x1d01 submitted (%u bytes)", static_cast<unsigned>(size));
+    report("portall-iap2:identification_sent");
+    arm(LINK_CONTROL, 10000);
+  }
+  return true;
 }
 void PortallCarPlay::begin_link_sync() {
   report("portall-iap2:detect_ok");
   // The earlier outbound probe remains detect-only.
   if (!incoming_) { finish("portall-iap2:detect_ok"); return; }
   reader_ = LinkReader{};
-  local_seq_ = static_cast<uint8_t>(millis());
-  wireless_ = WirelessProbe(local_seq_, offered_);
+  wireless_ = WirelessProbe(static_cast<uint8_t>(millis()), offered_);
   ESP_LOGI(TAG, "iAP2 link v1, offering control session v%u", static_cast<unsigned>(offered_));
   syn_attempts_ = 1;
   next_syn_ = millis() + 1000;
   report("portall-iap2:link_sync");
   arm(LINK_SYNC, 6000);
-  if (!send_frame(link_syn(local_seq_, offered_))) finish("portall-iap2:failed");
+  if (!send_frame(link_syn(wireless_.local_seq(), offered_))) finish("portall-iap2:failed");
 }
 void PortallCarPlay::receive_data(const Event &e) {
   for (size_t i = 0; i < e.length && link_active(); ++i) {
@@ -452,6 +465,7 @@ void PortallCarPlay::receive_data(const Event &e) {
     if (result == LinkReader::BAD) { finish("portall-iap2:link_bad_frame"); return; }
     if (result != LinkReader::PACKET) continue;
     if (reader_.flags() & LINK_RST) { finish("portall-iap2:link_reset"); return; }
+    const bool accepted = wireless_.accepted();
     const auto action = wireless_.consume(reader_);
     if (action == WirelessProbe::INVALID) { finish("portall-iap2:link_unsupported"); return; }
     if (phase_ == LINK_SYNC && wireless_.ready()) {
@@ -461,13 +475,45 @@ void PortallCarPlay::receive_data(const Event &e) {
       arm(LINK_CONTROL, 10000);
     }
     if (action == WirelessProbe::IGNORE) continue;
-    if (!send_frame(link_frame(LINK_ACK, local_seq_, wireless_.peer_seq(), 0))) {
+    if (!accepted && wireless_.accepted()) {
+      ESP_LOGI(TAG, "iAP2 identification accepted (0x1d02)");
+      report("portall-iap2:identification_accepted");
+      arm(LINK_CONTROL, 5000);  // listen for a follow-up, including in the same packet
+    }
+    if (action == WirelessProbe::MESSAGE) {
+      ESP_LOGI(TAG, "iAP2 %s control id=0x%04x", wireless_.description_sent() ? "next" : "first",
+               static_cast<unsigned>(wireless_.message()));
+      if (wireless_.wants_description()) {
+        report("portall-iap2:identification_requested");
+        const auto frame = BluetoothDescription{}.build(wireless_, esp_bt_dev_get_address());
+        if (!frame.size) {
+          ESP_LOGW(TAG, "Check local USB Bluetooth address and peer frame limit (%u)",
+                   static_cast<unsigned>(wireless_.peer_limit()));
+          finish("portall-iap2:identification_unavailable");
+          return;
+        }
+        // The data frame also acknowledges the StartIdentification request.
+        if (!wireless_.queue_description() || !send_frame(frame)) {
+          finish("portall-iap2:failed");
+          return;
+        }
+        continue;
+      }
+    }
+    if (!send_frame(link_frame(LINK_ACK, wireless_.local_seq(), wireless_.peer_seq(), 0))) {
       finish("portall-iap2:failed");
       return;
     }
     if (action == WirelessProbe::MESSAGE) {
-      ESP_LOGI(TAG, "iAP2 first control id=0x%04x", static_cast<unsigned>(wireless_.message()));
-      control_result_ = control_status(wireless_.message());
+      if (wireless_.message() == 0x1d03) {
+        const auto &fields = wireless_.rejection();
+        for (size_t n = 0; n < fields.count; ++n)
+          ESP_LOGI(TAG, "iAP2 rejected parameter=%u", static_cast<unsigned>(fields.ids[n]));
+        if (fields.truncated) ESP_LOGI(TAG, "iAP2 additional rejected parameters omitted");
+      }
+      control_result_ = wireless_.description_sent() && wireless_.message() == 0x1d00
+                            ? "portall-iap2:identification_repeated"
+                            : control_status(wireless_.message());
       // End after link acknowledgement. Never supply a fabricated
       // certificate or send Wi-Fi credentials to an unauthenticated peer.
       arm(CONTROL_DONE, 1500);

@@ -86,9 +86,9 @@ class PortallCarPlay : public Component {
   DetectReply reply_{};
   LinkReader reader_{};
   SmallFrame queued_tx_{};
-  uint8_t tx_[32]{};
+  uint8_t tx_[TX_LIMIT]{};
   bool tx_busy_{false};
-  uint8_t local_seq_{0}, offered_{2}, syn_attempts_{0};
+  uint8_t offered_{2}, syn_attempts_{0};
   WirelessProbe wireless_{0, 2};
   uint32_t next_syn_{0};
   const char *control_result_{"portall-iap2:control_seen"};

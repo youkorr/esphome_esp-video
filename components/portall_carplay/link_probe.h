@@ -3,10 +3,11 @@
 #include "probe_protocol.h"
 
 namespace esphome::portall_carplay {
-// Experimental v1 link synchronization only. No accessory identity or
-// authentication response is generated. All receive memory is bounded.
+// Bounded v1 link transport. Only the v2 control experiment can send
+// a Bluetooth description. No authentication or network responses.
 constexpr uint8_t LINK_SYN = 0x80, LINK_ACK = 0x40, LINK_RST = 0x10;
 constexpr size_t LINK_HEADER = 9, LINK_LIMIT = 512;
+constexpr size_t TX_LIMIT = 192;
 constexpr uint8_t CONTROL_SESSION = 10;
 inline uint8_t checksum(const uint8_t *p, size_t n) {
   uint8_t sum = 0;
@@ -17,7 +18,7 @@ inline uint16_t be16(const uint8_t *p) {
   return static_cast<uint16_t>((uint16_t(p[0]) << 8) | p[1]);
 }
 struct SmallFrame {
-  uint8_t data[32]{};
+  uint8_t data[TX_LIMIT]{};
   size_t size{0};
 };
 inline SmallFrame link_frame(uint8_t flags, uint8_t seq, uint8_t ack,
@@ -26,7 +27,8 @@ inline SmallFrame link_frame(uint8_t flags, uint8_t seq, uint8_t ack,
   if (n > sizeof(frame.data) - 10 || (n && !payload)) return frame;
   frame.size = LINK_HEADER + (n ? n + 1 : 0);
   auto *p = frame.data;
-  p[0] = 0xff; p[1] = 0x5a; p[2] = 0; p[3] = static_cast<uint8_t>(frame.size);
+  p[0] = 0xff; p[1] = 0x5a;
+  p[2] = static_cast<uint8_t>(frame.size >> 8); p[3] = static_cast<uint8_t>(frame.size);
   p[4] = flags; p[5] = seq; p[6] = ack; p[7] = session;
   p[8] = checksum(p, 8);
   if (n) {
@@ -78,28 +80,82 @@ class LinkReader {
   size_t used_{0}, expected_{0}, size_{0};
 };
 
-// Negotiation ends at the first *complete* control message. The phone
-// can split the SYN and ACK or put its ACK on the first data packet.
-// Keep only the six header bytes and count the rest, including across
-// packet boundaries. No credential, TLV or raw trace is retained here.
+// Record only rejection parameter IDs, never their values. Headers
+// and values can each span multiple link packets.
+struct RejectionFields {
+  uint16_t ids[8]{};
+  size_t count{0};
+  bool truncated{false};
+  bool feed(uint8_t byte, size_t remaining) {
+    if (skip_) {
+      --skip_;
+    } else {
+      header_[used_++] = byte;
+      if (used_ == sizeof(header_)) {
+        used_ = 0;
+        const auto length = be16(header_);
+        if (length < 4 || length - 4U > remaining) return false;
+        skip_ = length - 4;
+        if (count < sizeof(ids) / sizeof(ids[0])) ids[count++] = be16(header_ + 2);
+        else truncated = true;
+      }
+    }
+    return remaining || (!used_ && !skip_);
+  }
+ private:
+  uint8_t header_[4]{};
+  size_t used_{0}, skip_{0};
+};
+
+// Keep link sequence numbers across the one possible outgoing message.
+// No control payload is retained beyond its header and rejection IDs.
 class WirelessProbe {
  public:
   enum Result { INVALID, IGNORE, ACK_PEER, MESSAGE };
   static constexpr size_t MAX_CONTROL = 4096;
   WirelessProbe(uint8_t local, uint8_t version) : local_(local), offered_(version) {}
   bool ready() const { return ready_; }
+  uint8_t local_seq() const { return local_; }
   uint8_t peer_seq() const { return peer_; }
+  uint16_t peer_limit() const { return peer_limit_; }
   uint8_t version() const { return version_; }
   uint16_t message() const { return complete_ ? be16(header_ + 4) : 0; }
+  bool wants_description() const {
+    return stage_ == FIRST && version_ == 2 && message() == 0x1d00;
+  }
+  bool description_sent() const { return stage_ == SENT || stage_ == ACCEPTED; }
+  bool accepted() const { return stage_ == ACCEPTED; }
+  const RejectionFields &rejection() const { return rejected_; }
+  bool queue_description() {
+    if (!wants_description()) return false;
+    stage_ = QUEUED;
+    return true;
+  }
+  // Called only when the SPP write has actually been submitted.
+  bool submit_description() {
+    if (stage_ != QUEUED) return false;
+    ++local_;
+    stage_ = SENT;
+    reset_message();
+    return true;
+  }
 
   Result consume(const LinkReader &packet) {
+    // Duplicate request or old link ACK while a prior SPP write drains.
+    // The queued reply will already acknowledge this packet.
+    if (stage_ == QUEUED)
+      return packet.flags() == LINK_ACK && packet.seq() == peer_ && packet.ack() == local_ ? IGNORE : INVALID;
     if (complete_ || (offered_ != 1 && offered_ != 2)) return INVALID;
     const auto flags = packet.flags();
     const auto size = packet.payload_size();
     const auto *data = packet.payload();
-    if ((flags & LINK_ACK) && packet.ack() != local_) return INVALID;
+    if ((flags & LINK_ACK) && packet.ack() != local_) {
+      if (stage_ == SENT && flags == LINK_ACK && packet.seq() == peer_ &&
+          packet.ack() == static_cast<uint8_t>(local_ - 1)) return IGNORE;
+      return INVALID;
+    }
     if (flags == LINK_SYN || flags == (LINK_SYN | LINK_ACK)) {
-      if (packet.session() || size < 10 || (size - 10) % 3 || data[0] != 1 ||
+      if (has_data_ || packet.session() || size < 10 || (size - 10) % 3 || data[0] != 1 ||
           !data[1] || be16(data + 2) < 16) return INVALID;
       // A peer can return the ten link parameters alone. The sole
       // offered control session then remains the only acceptable one.
@@ -114,8 +170,9 @@ class WirelessProbe {
         version = data[i + 2];
       }
       if (!version && size > 10) return INVALID;
-      if (sync_ && (received_ || peer_ != packet.seq() || version_ != version))
+      if (sync_ && (peer_ != packet.seq() || version_ != version || peer_limit_ != be16(data + 2)))
         return INVALID;
+      peer_limit_ = be16(data + 2);
       peer_ = packet.seq();
       sync_ = true;
       version_ = version;
@@ -129,9 +186,10 @@ class WirelessProbe {
       return IGNORE;
     }
     if (packet.session() != CONTROL_SESSION) return INVALID;
-    if (packet.seq() == peer_ && received_) return ACK_PEER;  // retransmission
+    if (packet.seq() == peer_ && has_data_) return ACK_PEER;  // retransmission
     if (packet.seq() != static_cast<uint8_t>(peer_ + 1)) return INVALID;
     ready_ = true;
+    has_data_ = true;
     peer_ = packet.seq();
     for (size_t i = 0; i < size; ++i) {
       if (received_ < sizeof(header_)) header_[received_] = data[i];
@@ -141,7 +199,20 @@ class WirelessProbe {
         expected_ = be16(header_ + 2);
         if (expected_ < sizeof(header_) || expected_ > MAX_CONTROL) return INVALID;
       }
+      if (received_ > sizeof(header_) && be16(header_ + 4) == 0x1d03 && stage_ == SENT &&
+          !rejected_.feed(data[i], expected_ - received_)) return INVALID;
       if (received_ == expected_) {
+        const auto id = be16(header_ + 4);
+        if (id == 0x1d02 || id == 0x1d03) {
+          if (stage_ != SENT) return INVALID;
+          if (id == 0x1d02) {
+            if (expected_ != sizeof(header_)) return INVALID;
+            stage_ = ACCEPTED;
+            reset_message();
+            continue;  // another control message can share this packet
+          }
+        }
+        if (i + 1 != size) return INVALID;
         complete_ = true;
         return MESSAGE;
       }
@@ -150,8 +221,16 @@ class WirelessProbe {
   }
 
  private:
+  void reset_message() {
+    received_ = expected_ = 0;
+    complete_ = false;
+  }
+  enum Stage { FIRST, QUEUED, SENT, ACCEPTED };
+  Stage stage_{FIRST};
+  RejectionFields rejected_{};
+  uint16_t peer_limit_{0};
   uint8_t local_, offered_, peer_{0}, version_{0};
-  bool sync_{false}, ready_{false}, complete_{false};
+  bool sync_{false}, ready_{false}, complete_{false}, has_data_{false};
   uint8_t header_[6]{};
   size_t received_{0}, expected_{0};
 };
@@ -160,6 +239,7 @@ inline const char *control_status(uint16_t id) {
   switch (id) {
     case 0xaa00: return "portall-iap2:auth_required";
     case 0x1d00: return "portall-iap2:identification_requested";
+    case 0x1d03: return "portall-iap2:identification_rejected";
     case 0xaa04: return "portall-iap2:auth_rejected";
     case 0x5702: return "portall-iap2:wifi_requested";
     case 0x4300: return "portall-iap2:availability_message";

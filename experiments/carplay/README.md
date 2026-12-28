@@ -2,7 +2,11 @@
 
 **Portall 4.72.25-beta.48 · Guition JC8012P4A1 · ESP32-P4 et C6 · clé USB Bluetooth Classic existante**
 
-Cet essai permet de voir ce que l’iPhone demande **après** l’appairage Bluetooth, sans câble entre l’iPhone et le Guition. Le micrologiciel termine l’échange après le premier message de contrôle iAP2. Il ne lance pas encore l’interface CarPlay, la vidéo ou le son. Il ne contient pas d’identité d’accessoire, ne transmet aucun mot de passe Wi-Fi et ne change pas le mode du C6. Le tableau de bord Portall continue d’utiliser le réseau domestique.
+Cet essai vérifie le jumelage et l’identification du Guition par l’iPhone, sans câble. Le bouton principal utilise iAP2 avec une session de contrôle v2. Si l’iPhone demande une description, le Guition lui répond une fois et attend son verdict. Le test v1 s’arrête toujours au premier message.
+
+**Si la branche d’essai est déjà installée** avec `refresh: 0s`, recompile et installe le micrologiciel avec ton YAML actuel. Utilise **CarPlay - rechercher un iPhone**. La nouvelle ligne `iAP2 Bluetooth description 0x1d01 submitted` indique que la pile Bluetooth a pris en charge la réponse.
+
+La description mentionne le modèle JC8012P4A1 et la clé Bluetooth. L’adresse de cette clé, déjà connue de l’iPhone jumelé, sert aussi de numéro de série du test. Le micrologiciel ne fournit aucun certificat MFi ni identifiant réseau. Le C6 conserve son mode Wi-Fi et la connexion de Portall au réseau domestique. L’interface CarPlay, le son et la vidéo restent à développer.
 
 ## Installation sur un panneau qui fonctionne déjà
 
@@ -43,17 +47,24 @@ packages:
 | `control_timeout` | La liaison est synchronisée. Aucun premier message complet n’a été reçu dans les dix secondes. |
 | `auth_required` | L’iPhone a demandé un certificat d’accessoire (0xAA00). L’essai s’arrête ici. |
 | `identification_requested` | L’iPhone a demandé la description de l’accessoire (0x1D00). |
+| `identification_sent` | La réponse Bluetooth 0x1D01 a été confiée à la pile Bluetooth. L’iPhone dispose de dix secondes pour répondre. |
+| `identification_accepted` | L’iPhone a accepté la description (0x1D02). Le Guition attend encore cinq secondes une éventuelle demande. L’authentification de l’accessoire reste distincte. |
+| `identification_rejected` | L’iPhone a refusé la description (0x1D03). Les lignes `iAP2 rejected parameter=` indiquent jusqu’à huit numéros de champ, sans leurs valeurs. |
+| `identification_timeout` / `identification_repeated` | L’iPhone n’a pas répondu dans le délai ou a renouvelé la demande. Le test n’envoie la description qu’une fois. |
+| `identification_unavailable` | Adresse Bluetooth locale indisponible ou taille maximale annoncée par l’iPhone insuffisante. |
 | `wifi_requested` / `availability_message` | Une demande Wi-Fi ou un message de disponibilité a été reçu. Aucune session média n'est établie. |
 | `control_seen` | Un autre message de contrôle est arrivé. Son identifiant figure dans le journal. |
 | `blocked` | L’arrêt de la pile n’a pas pu être confirmé. Redémarre le panneau avant un nouvel essai. |
 
-Pour le diagnostic, partage seulement l’état final et, si disponibles, les lignes `iAP2 peer control version` et `iAP2 first control id`. Évite les journaux complets, les codes Bluetooth et les secrets du YAML.
+Pour le diagnostic, partage seulement l’état final et, si disponibles, les lignes `iAP2 peer control version`, `iAP2 first control id`, `iAP2 next control id` et `iAP2 rejected parameter=`. Évite les journaux complets, les codes Bluetooth et les secrets du YAML.
 
 **Retour à la configuration habituelle** — Remets l’entrée Portall d’origine, retire le paquet et recompile. Le test ne supprime pas les associations Bluetooth enregistrées.
 
 ## Ce qui a changé depuis la beta.44
 
-[Le premier essai](https://github.com/youkorr/esphome_esp-video/blob/bf1733b3d57c588821caf46c8265d07c2a595e7c/experiments/carplay/IAP2-PROBE.md#L159-L173) avait établi une liaison RFCOMM chiffrée et obtenu une réponse de détection. La beta.44 exigeait un SYN-ACK combiné et un premier message de contrôle complet dans une seule trame. Cette branche accepte aussi les réponses séparées, une confirmation jointe aux données et les messages fragmentés. Les trames sont limitées à 512 octets et le premier message à 4 096 octets. Seul l’en-tête du message est conservé pendant le réassemblage.
+[Le premier essai](https://github.com/youkorr/esphome_esp-video/blob/bf1733b3d57c588821caf46c8265d07c2a595e7c/experiments/carplay/IAP2-PROBE.md#L159-L173) avait établi une liaison RFCOMM chiffrée et obtenu une réponse de détection. La beta.44 exigeait un SYN-ACK combiné et un premier message de contrôle complet dans une seule trame. Cette branche accepte aussi les réponses séparées, une confirmation jointe aux données et les messages fragmentés. Les trames entrantes sont limitées à 512 octets et chaque message à 4 096 octets. Le réassemblage conserve uniquement les en-têtes et les numéros de paramètres refusés.
+
+Le [projet ESP-CarPlay](https://github.com/Wireless-TAG-Maker/ESP-CarPlay/blob/v0.1.0/src/iap2_client.cpp#L162-L172) distingue l’identification de l’authentification. Le Guition déclare uniquement le [composant de transport Bluetooth 17](https://github.com/f-io/LIVI/blob/cd10cf07c8ee308870482b16681c5cc9abca4d10/native/crates/iap2-csm/src/messages/identification.rs#L204-L258). Les listes de fonctions optionnelles sont vides. L’acceptation de ce profil minimal dépend de l’iPhone.
 
 - [ESP-CarPlay v0.1.0](https://github.com/Wireless-TAG-Maker/ESP-CarPlay/releases/tag/v0.1.0) a obtenu l’image et le tactile en USB. [Le mode téléphone requiert une identité logicielle](https://github.com/Wireless-TAG-Maker/ESP-CarPlay/blob/v0.1.0/src/CMakeLists.txt#L12-L21).
 - [Le retour d’expérience CoreP4X](https://github.com/zhuzhe1983/carplay_esp32_p4x_s31/blob/19caeba41e55172568d0d82a085ba0e29686945f/docs/releases/corep4x-v1.1.0.md#english) concerne une autre carte avec un C6 et une clé CSR8510. [Le mode sans fil propose une session de contrôle v2](https://github.com/zhuzhe1983/carplay_esp32_p4x_s31/blob/19caeba41e55172568d0d82a085ba0e29686945f/main/vendor/iap2_core.c#L212-L233). Les essais sur cette carte ne valident pas le Guition.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "../../components/portall_carplay/probe_protocol.h"
 #include "../../components/portall_carplay/link_probe.h"
+#include "../../components/portall_carplay/identification.h"
 #include <cassert>
 #include "../../components/portall_bt/accessory_pairing.h"
 using namespace esphome::portall_carplay;
@@ -44,6 +45,7 @@ int main() {
   assert(sizeof(ACCESSORY_UUID)==16 && ACCESSORY_UUID[15]==0xff && PHONE_UUID[15]==0xfe);
   assert(sizeof(CARPLAY_UUID)==16 && CARPLAY_UUID[0]==0xec && CARPLAY_UUID[15]==0xd3);
   using namespace esphome::portall_bt::carplay_wire;
+  using esphome::portall_carplay::be16;
   uint8_t eir[244]={0x52,0x0c,241,0,49,7};
   memcpy(eir+6,ACCESSORY_UUID,16);memcpy(eir+22,CARPLAY_UUID,16);
   memset(eir+38,0x56,16);
@@ -153,6 +155,103 @@ int main() {
     assert(probe.consume(parse(link_frame(LINK_ACK,0,99,CONTROL_SESSION,bytes,6)))==W::INVALID);
     assert(!probe.message());
   }
+  // Guition lab v2: one Bluetooth-only description, then observe the phone.
+  const uint8_t identify[] = {0x40,0x40,0,6,0x1d,0};
+  const uint8_t accepted[] = {0x40,0x40,0,6,0x1d,2};
+  const uint8_t rejected[] = {0x40,0x40,0,16,0x1d,3, 0,6,0,6,0x10,0x20, 0,4,0,17};
+  const uint8_t addr[] = {1,2,3,4,5,6};
+  auto begin = [&](uint16_t limit, uint8_t version = 2) {
+    W p(255, version);
+    auto params = link_syn(255, version);
+    params.data[11] = static_cast<uint8_t>(limit >> 8);
+    params.data[12] = static_cast<uint8_t>(limit);
+    assert(p.consume(parse(link_frame(LINK_SYN|LINK_ACK,254,255,0,params.data+9,13))) == W::ACK_PEER);
+    assert(p.consume(parse(link_frame(LINK_ACK,255,255,CONTROL_SESSION,identify,6))) == W::MESSAGE);
+    return p;
+  };
+  auto id = begin(512);
+  assert(id.wants_description() && !id.accepted() && !id.description_sent());
+  assert(!id.submit_description());
+  const uint8_t none[6]{}, broadcast[6]{255,255,255,255,255,255};
+  BluetoothDescription description;
+  assert(!description.build(id,nullptr).size && !description.build(id,none).size);
+  assert(!description.build(id,broadcast).size && !description.build(begin(512,1),addr).size);
+  assert(!description.build(combined,addr).size && !combined.queue_description());
+  auto answer = description.build(id,addr);
+  assert(answer.size > 32 && answer.size <= TX_LIMIT);
+  assert(!description.build(begin(answer.size-1),addr).size);
+  assert(description.build(begin(answer.size),addr).size == answer.size);
+  const auto decoded = parse(answer);
+  assert(decoded.seq()==0 && decoded.ack()==255 && decoded.session()==CONTROL_SESSION);
+  assert(decoded.flags()==LINK_ACK && decoded.payload_size()==answer.size-10);
+  auto body = decoded.payload();
+  assert(be16(body)==0x4040 && be16(body+4)==0x1d01 && be16(body+2)==decoded.payload_size());
+  size_t offset = 6;
+  for (uint16_t field : {0,1,2,3,4,5,6,7,8,9,12,13,17}) {
+    assert(offset+4 <= decoded.payload_size());
+    size_t n = be16(body+offset);
+    assert(n>=4 && offset+n <= decoded.payload_size() && be16(body+offset+2)==field);
+    if (field==6 || field==7) assert(n==4);
+    if (field==17) {
+      size_t sub = offset+4;
+      for (uint16_t part=0;part<4;++part) {
+        assert(sub+4 <= offset+n && be16(body+sub+2)==part);
+        size_t length = be16(body+sub);
+        assert(length>=4 && sub+length<=offset+n);
+        if (part==2) assert(length==4);
+        if (part==3) assert(length==10 && !memcmp(body+sub+4,addr,6));
+        sub += length;
+      }
+      assert(sub==offset+n);
+    } else if (field<=5 || field==12 || field==13) {
+      assert(n>4 && body[offset+n-1]==0);
+    }
+    offset += n;
+  }
+  assert(offset==decoded.payload_size());
+  auto repeat = parse(link_frame(LINK_ACK,255,255,CONTROL_SESSION,identify,6));
+  auto ok = parse(link_frame(LINK_ACK,0,0,CONTROL_SESSION,accepted,6));
+  assert(id.queue_description() && !id.queue_description());
+  assert(!description.build(id,addr).size && id.consume(repeat)==W::IGNORE);
+  assert(id.consume(ok)==W::INVALID && !id.accepted()); // no reply submitted yet
+  assert(id.submit_description() && id.local_seq()==0 && !id.submit_description());
+  assert(id.description_sent() && !id.accepted() && id.consume(repeat)==W::IGNORE);
+  W confirmed=id;
+  assert(confirmed.consume(parse(link_frame(LINK_ACK,255,0,0)))==W::IGNORE);
+  assert(!confirmed.accepted()); // bare ACK is not IdentificationAccepted
+  assert(confirmed.consume(ok)==W::ACK_PEER && confirmed.accepted());
+  assert(confirmed.consume(ok)==W::ACK_PEER && confirmed.accepted());
+  assert(confirmed.consume(parse(link_frame(LINK_ACK,1,0,CONTROL_SESSION,control,6)))==W::MESSAGE);
+  assert(confirmed.message()==0xaa00 && confirmed.accepted() && !confirmed.wants_description());
+  W simultaneous=id;
+  uint8_t joined[12]{};
+  memcpy(joined,accepted,6); memcpy(joined+6,control,6);
+  assert(simultaneous.consume(parse(link_frame(LINK_ACK,0,0,CONTROL_SESSION,joined,12)))==W::MESSAGE);
+  assert(simultaneous.accepted() && simultaneous.message()==0xaa00);
+  W again=id;
+  assert(again.consume(parse(link_frame(LINK_ACK,0,0,CONTROL_SESSION,identify,6)))==W::MESSAGE);
+  assert(!again.wants_description() && !again.queue_description());
+  for (size_t split=1; split<sizeof(rejected); ++split) {
+    W refused=id;
+    auto first = parse(link_frame(LINK_ACK,0,0,CONTROL_SESSION,rejected,split));
+    assert(refused.consume(first)==W::ACK_PEER && refused.consume(first)==W::ACK_PEER);
+    assert(refused.consume(parse(link_frame(LINK_ACK,1,0,CONTROL_SESSION,rejected+split,sizeof(rejected)-split)))==W::MESSAGE);
+    const auto &fields=refused.rejection();
+    assert(!refused.accepted() && refused.message()==0x1d03);
+    assert(fields.count==2 && fields.ids[0]==6 && fields.ids[1]==17 && !fields.truncated);
+    assert(!strcmp(control_status(refused.message()),"portall-iap2:identification_rejected"));
+  }
+  for (uint8_t size : {0,3,5}) {
+    W invalid=id;
+    uint8_t damaged[] = {0x40,0x40,0,10,0x1d,3,0,size,0,17};
+    assert(invalid.consume(parse(link_frame(LINK_ACK,0,0,CONTROL_SESSION,damaged,10)))==W::INVALID);
+  }
+  W unsolicited(99,2);
+  assert(unsolicited.consume(r)==W::ACK_PEER);
+  assert(unsolicited.consume(parse(link_frame(LINK_ACK,0,99,CONTROL_SESSION,accepted,6)))==W::INVALID);
+  assert(!unsolicited.accepted());
+  assert(begin(512).wants_description());  // no state carried over to a fresh session
+
   LinkReader oversized;
   for (uint8_t v : {0xff,0x5a,0x02}) assert(oversized.feed(v)==LinkReader::WAIT);
   assert(oversized.feed(0x01)==LinkReader::BAD);
