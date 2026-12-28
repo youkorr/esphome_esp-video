@@ -8,6 +8,10 @@ Cet essai vérifie le jumelage et l’identification du Guition par l’iPhone, 
 
 La description mentionne le modèle JC8012P4A1 et la clé Bluetooth. L’adresse de cette clé, déjà connue de l’iPhone jumelé, sert aussi de numéro de série du test. Le micrologiciel ne fournit aucun certificat MFi ni identifiant réseau. Le C6 conserve son mode Wi-Fi et la connexion de Portall au réseau domestique. L’interface CarPlay, le son et la vidéo restent à développer.
 
+## Commandes sur l’écran tactile
+
+La [page de contrôle CarPlay pour Home Assistant](dashboard/README.md) réunit les deux boutons de jumelage, un pavé numérique et le dernier état iAP2 dans une vue tactile accessible depuis le lanceur Portall. Si les entités de jumelage sont déjà présentes, cette page ne demande aucune recompilation. Elle indique clairement le point d’arrêt si l’iPhone demande un certificat.
+
 ## Installation sur un panneau qui fonctionne déjà
 
 1. Garde une copie du YAML et du micrologiciel qui fonctionnent. Conserve la configuration Wi-Fi et la clé de chiffrement de l’API ESPHome. L’extension Home Assistant reste en beta.48. Ne change rien dans ses options.
