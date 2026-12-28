@@ -622,10 +622,10 @@ class PortallBT : public Component {
   // Serialize the optional discovery window with the existing Pair button.
   bool accessory_discovery_active() const { return this->accessory_discovery_.load(); }
   void set_accessory_discovery(bool active) { this->accessory_discovery_.store(active); }
-  bool begin_accessory_pairing();
+  bool begin_accessory_pairing(bool keyboard = false);
   bool end_accessory_pairing();
-  bool accessory_confirm_request(uint8_t *peer, uint32_t code);
-  bool accessory_reject_legacy(uint8_t *peer, bool passkey);
+  bool accessory_ssp_request(uint8_t *peer, bool entry, uint32_t code);
+  bool accessory_reject_pin(uint8_t *peer);
   void accessory_auth_result(const uint8_t *peer, bool ok, int status);
   void accessory_pairing_tick();
   void confirm_accessory_code(const std::string &code);

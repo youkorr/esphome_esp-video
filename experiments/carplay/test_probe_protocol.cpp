@@ -40,6 +40,49 @@ int main() {
   assert(pairing.request(phone,123456,100));
   assert(pairing.auth(phone,false) && pairing.state==P::FAILED);
   assert(!pairing.allows_rfcomm(phone));
+  // The keyboard trial is independent of Numeric Comparison and of
+  // previously authenticated links. A passkey reply is not proof of success.
+  uint32_t entry=123;
+  pairing.begin();
+  assert(!pairing.request_entry(phone,0) && !pairing.parse_entry("000000",0,entry));
+  pairing.begin(true);
+  assert(pairing.keyboard() && !pairing.allows_rfcomm(phone));
+  assert(!pairing.request(phone,42,100) && !pairing.parse_entry("000042",100,entry));
+  assert(pairing.auth(phone,true) && !pairing.allows_rfcomm(phone));
+  assert(!pairing.request_entry(other,100));
+  assert(pairing.request_entry(phone,100) && pairing.state==P::ENTER_PASSKEY);
+  assert(!pairing.request_entry(phone,200) && !pairing.request_entry(other,200));
+  assert(!pairing.accepts("000000",200) && pairing.digits().empty());
+  for (auto bad : {"", "42", "12345", "1234567", "12345 ", "-12345", "00a042", "12.345"})
+    assert(!pairing.parse_entry(bad,200,entry) && entry==123);
+  assert(pairing.parse_entry("000000",200,entry) && entry==0);
+  assert(pairing.parse_entry("999999",200,entry) && entry==999999);
+  assert(pairing.parse_entry("000042",25099,entry) && entry==42);
+  assert(pairing.expired(25100) && !pairing.parse_entry("000042",25100,entry));
+  pairing.end();
+  assert(!pairing.keyboard() && !pairing.parse_entry("000042",25101,entry));
+  pairing.begin(true);
+  assert(pairing.request_entry(phone,UINT32_MAX-1000));
+  assert(!pairing.expired(23998) && pairing.expired(23999));
+  pairing.begin(true);
+  assert(pairing.request_entry(phone,100));
+  assert(pairing.auth(phone,true) && pairing.state==P::ENTER_PASSKEY);
+  assert(!pairing.allows_rfcomm(phone) && pairing.parse_entry("001234",200,entry));
+  pairing.state=P::PASSKEY_SENT;
+  assert(!pairing.parse_entry("001234",201,entry) && !pairing.allows_rfcomm(phone));
+  assert(!pairing.auth(other,true) && pairing.state==P::PASSKEY_SENT);
+  assert(pairing.auth(phone,true) && pairing.state==P::PAIRED);
+  assert(pairing.allows_rfcomm(phone) && !pairing.allows_rfcomm(other));
+  for (auto terminal : {P::METHOD_MISMATCH,P::ENTRY_EXPIRED,P::NO_ENTRY}) {
+    pairing.state=terminal;
+    assert(!pairing.auth(phone,true) && !pairing.allows_rfcomm(phone));
+    assert(!pairing.request_entry(phone,300));
+  }
+  pairing.begin(true);
+  assert(pairing.request_entry(phone,1) && pairing.auth(phone,false) && pairing.state==P::FAILED);
+  assert(!pairing.parse_entry("000042",2,entry) && !pairing.allows_rfcomm(phone));
+  pairing.begin();
+  assert(!pairing.keyboard() && pairing.request(phone,42,1) && pairing.accepts("000042",2));
   static_assert(sdp_name_length("Wireless iAP") == 13);
   static_assert(sdp_name_length("CarPlay") == 8);
   assert(sizeof(ACCESSORY_UUID)==16 && ACCESSORY_UUID[15]==0xff && PHONE_UUID[15]==0xfe);

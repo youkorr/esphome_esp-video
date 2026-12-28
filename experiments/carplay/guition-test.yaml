@@ -21,6 +21,10 @@ button:
     on_press:
       - lambda: 'id(carplay_lab).discover();'
   - platform: template
+    name: "CarPlay - jumelage par saisie"
+    on_press:
+      - lambda: 'id(carplay_lab).discover_passkey();'
+  - platform: template
     name: "CarPlay - comparer avec le test v1"
     entity_category: diagnostic
     on_press:
@@ -31,7 +35,7 @@ button:
       - lambda: 'id(carplay_lab).stop();'
 
 # Saisir uniquement les six chiffres vus sur son propre iPhone.
-# La comparaison a lieu sur le P4. Pas de capteur qui enregistre le code.
+# Comparaison ou saisie manuelle selon le bouton. Aucun capteur de code.
 text:
   - platform: template
     name: "CarPlay - code de l'iPhone"

@@ -4,7 +4,7 @@
 
 Cet essai vérifie le jumelage et l’identification du Guition par l’iPhone, sans câble. Le bouton principal utilise iAP2 avec une session de contrôle v2. Si l’iPhone demande une description, le Guition lui répond une fois et attend son verdict. Le test v1 s’arrête toujours au premier message.
 
-**Si la branche d’essai est déjà installée** avec `refresh: 0s`, recompile et installe le micrologiciel avec ton YAML actuel. Utilise **CarPlay - rechercher un iPhone**. La nouvelle ligne `iAP2 Bluetooth description 0x1d01 submitted` indique que la pile Bluetooth a pris en charge la réponse.
+**Si la branche d’essai est déjà installée** avec `refresh: 0s`, le paquet distant [guition-test.yaml](guition-test.yaml) contient le nouveau bouton de jumelage. Si les boutons sont écrits directement dans ton YAML, ajoute le bloc indiqué plus bas avant de recompiler. Le bouton principal reste inchangé.
 
 La description mentionne le modèle JC8012P4A1 et la clé Bluetooth. L’adresse de cette clé, déjà connue de l’iPhone jumelé, sert aussi de numéro de série du test. Le micrologiciel ne fournit aucun certificat MFi ni identifiant réseau. Le C6 conserve son mode Wi-Fi et la connexion de Portall au réseau domestique. L’interface CarPlay, le son et la vidéo restent à développer.
 
@@ -29,7 +29,27 @@ packages:
 3. Vérifie que le bloc `portall:` existant a `usb: false` et que `portall_bt:` contient `id: dongle` et `host_stack: bluedroid`. Si l’identifiant est différent, adapte les deux références à `dongle` dans une copie locale du [paquet](guition-test.yaml) et utilise `!include guition-test.yaml`. Avec `panel_buffers: true`, utilise `ref: codex/portall-direct-buffers` pour l’entrée `mipi_dsi` de `https://github.com/youkorr/lvgl_9.5`, comme dans [l’exemple Guition](../../yaml/portall-guit-10-p4.yaml). La branche `main` de ce pilote impose une mire qui entre en conflit avec Portall, même si `show_test_card: false` est renseigné.
 4. Dans ESPHome, valide et compile ta configuration avant installation. Utilise tes paramètres habituels. Les configurations de compilation automatique utilisent des identifiants jetables et ne sont pas destinées à l’installation.
 
-## Essai à l’arrêt
+## Si l’iPhone n’affiche plus le code de comparaison
+
+L’état `confirm_pairing` suivi de `CarPlay SSP comparison expired` indique que la comparaison a expiré sur le Guition. Cela ne permet pas de savoir pourquoi la fenêtre ne s’est pas affichée sur l’iPhone. Le mode **CarPlay - jumelage par saisie** demande un autre mode Bluetooth, appelé Passkey Entry. Il conserve la session de contrôle iAP2 v2.
+
+Si tu as copié les boutons dans ton YAML, ajoute ces quatre lignes dans la même liste que **CarPlay - rechercher un iPhone**, au même niveau d’indentation. Ne crée pas de deuxième section `button`. Si le paquet est chargé depuis GitHub, le bouton est déjà inclus.
+
+```yaml
+      - platform: template
+        name: "CarPlay - jumelage par saisie"
+        on_press:
+          - lambda: 'id(carplay_lab).discover_passkey();'
+```
+
+1. Recompile et installe. Attends `portall-hci:ready`. Prépare le champ **CarPlay - code de l'iPhone** sur un autre écran.
+2. À l’arrêt, lance uniquement **CarPlay - jumelage par saisie**. Attends `passkey_discoverable`, puis sélectionne le Guition depuis les réglages Bluetooth de l’iPhone déverrouillé.
+3. Si l’iPhone présente six chiffres et si le panneau indique `enter_passkey`, saisis ces six chiffres dans Home Assistant et valide sous 25 secondes, zéro initial compris. Suis les indications sur l’iPhone. Ne saisis rien si aucun code ne s’affiche.
+4. Note le dernier état. Pour une connexion déjà jumelée, utilise le bouton habituel **CarPlay - rechercher un iPhone** après l’arrêt du test. Aucune association n’est effacée par la nouvelle commande.
+
+Le Guition déclare temporairement la capacité Bluetooth `KeyboardOnly` et attend une demande de saisie du téléphone. iOS peut ne pas proposer cette méthode. Ce réglage concerne toute la clé pendant l’essai. Évite les autres jumelages en parallèle. Le code est transmis à la pile Bluetooth uniquement pendant la demande active. Le test exige une authentification réussie du même appareil après la saisie.
+
+## Essai habituel à l’arrêt
 
 - Laisse la clé Bluetooth sur le Guition. Sur l’iPhone, active Bluetooth et Wi-Fi. Ouvre la fiche ESPHome du **Guition** dans Home Assistant. Il n’y a pas de nouvelle tuile dans le lanceur Portall.
 - Vérifie que **CarPlay - clé Bluetooth** indique `portall-hci:ready`. Arrête toute recherche de haut-parleur ou de manette. Appuie sur **CarPlay - rechercher un iPhone**. Le Guition se rend visible pendant trois minutes.
@@ -41,6 +61,11 @@ packages:
 |---|---|
 | `waiting_hci` | La clé ou la pile Bluetooth n’est pas prête, ou un autre appairage est en cours. |
 | `discoverable` / `confirm_pairing` | Le panneau attend un iPhone ou la saisie des chiffres. |
+| `passkey_discoverable` / `enter_passkey` | Le mode clavier est actif. Seul le second état indique que la pile attend les six chiffres. |
+| `passkey_sent` | La pile a pris en charge la saisie. Le jumelage reste à confirmer par Bluetooth. |
+| `passkey_timeout` | Les 25 secondes de saisie sont écoulées. |
+| `pairing_method_mismatch` | Bluetooth a demandé une autre méthode de jumelage. Le Guition l’a refusée. |
+| `passkey_not_requested` | La liaison RFCOMM a été demandée sans nouvelle saisie. Essaie le bouton habituel pour une connexion enregistrée. |
 | `bt_authenticated` / `paired` | Le jumelage Bluetooth a progressé. L’authentification de l’accessoire reste à faire. |
 | `link_timeout` | La détection iAP2 a répondu, mais la synchronisation reste incomplète. |
 | `link_bad_frame` / `link_unsupported` | La trame ou la négociation sort des formats que le test accepte. Essaie le bouton v1. |

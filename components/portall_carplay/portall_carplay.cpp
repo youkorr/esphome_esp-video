@@ -83,6 +83,8 @@ void PortallCarPlay::finish(const char *state, bool pending) {
   report(state);
   if (incoming_) {
     if (pending && discovery_pending()) { cancelled_ = true; return; }
+    // Cancel a live prompt immediately, before asynchronous SDP teardown.
+    if (phase_ == LISTEN && !parent_->end_accessory_pairing()) { emergency_cleanup(); return; }
     cleanup();
     return;
   }
@@ -278,6 +280,11 @@ void PortallCarPlay::loop() {
       using P = portall_bt::AccessoryPairing;
       if (pairing == P::AUTHENTICATED) report("portall-iap2:bt_authenticated");
       else if (pairing == P::COMPARE) report("portall-iap2:confirm_pairing");
+      else if (pairing == P::ENTER_PASSKEY) report("portall-iap2:enter_passkey");
+      else if (pairing == P::PASSKEY_SENT) report("portall-iap2:passkey_sent");
+      else if (pairing == P::METHOD_MISMATCH) finish("portall-iap2:pairing_method_mismatch");
+      else if (pairing == P::ENTRY_EXPIRED) finish("portall-iap2:passkey_timeout");
+      else if (pairing == P::NO_ENTRY) finish("portall-iap2:passkey_not_requested");
       else if (pairing == P::CONFIRMED) report("portall-iap2:pairing_confirmed");
       else if (pairing == P::PAIRED) report("portall-iap2:paired");
       else if (pairing == P::FAILED) finish("portall-iap2:pairing_failed");
@@ -321,7 +328,7 @@ void PortallCarPlay::loop() {
 // encrypted/authenticated RFCOMM listener shared by the two SDP records.
 // Bluedroid adds registered 128-bit services to its EIR UUID list. The EIR
 // is an experimental compatibility advertisement, not MFi certification.
-void PortallCarPlay::discover(uint8_t version) {
+void PortallCarPlay::start_discovery(uint8_t version, bool keyboard) {
   if (version != 1 && version != 2) return;
   if (!queue_ || phase_ != IDLE) {
     ESP_LOGW(TAG, "Discovery busy or blocked");
@@ -329,6 +336,7 @@ void PortallCarPlay::discover(uint8_t version) {
   }
   if (!available()) { report("portall-iap2:waiting_hci"); return; }
   offered_ = version;
+  keyboard_ = keyboard;
   incoming_ = true;
   cancelled_ = false;
   reply_ = DetectReply{};
@@ -382,7 +390,7 @@ void PortallCarPlay::add_record(bool carplay) {
   }
 }
 void PortallCarPlay::start_window() {
-  if (!parent_->begin_accessory_pairing()) { finish("portall-iap2:failed"); return; }
+  if (!parent_->begin_accessory_pairing(keyboard_)) { finish("portall-iap2:failed"); return; }
   esp_bt_eir_data_t eir{};
   eir.fec_required = true;
   eir.include_name = true;
@@ -401,7 +409,7 @@ void PortallCarPlay::start_window() {
     return;
   }
   visible_ = true;
-  report("portall-iap2:discoverable");
+  report(keyboard_ ? "portall-iap2:passkey_discoverable" : "portall-iap2:discoverable");
   arm(LISTEN, 180000);
 }
 void PortallCarPlay::close_window() {

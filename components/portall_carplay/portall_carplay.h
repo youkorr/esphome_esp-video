@@ -20,9 +20,12 @@ class PortallCarPlay : public Component {
   void loop() override;
   float get_setup_priority() const override { return setup_priority::LATE; }
   void probe(const std::string &peer);
-  void discover(uint8_t version = 2);
+  void discover(uint8_t version = 2) { start_discovery(version, false); }
+  void discover_passkey() { start_discovery(2, true); }
   std::string pairing_code() { return parent_ ? parent_->accessory_code() : ""; }
-  void confirm_pairing(const std::string &code) { if (parent_) parent_->confirm_accessory_code(code); }
+  void confirm_pairing(const std::string &code) {
+    if (parent_ && incoming_ && phase_ == LISTEN && !cancelled_) parent_->confirm_accessory_code(code);
+  }
   void stop();
   void forget_peer();
   const char *state() const { return status_; }
@@ -51,6 +54,7 @@ class PortallCarPlay : public Component {
   void begin_search();
   void begin_profiles();
   void begin_server();
+  void start_discovery(uint8_t version, bool keyboard);
   void add_record(bool carplay);
   void start_window();
   void open_link(uint32_t handle);
@@ -77,7 +81,7 @@ class PortallCarPlay : public Component {
   uint32_t deadline_{0};
   uint32_t link_{0};
   bool sdp_ready_{false}, spp_ready_{false};
-  bool incoming_{false}, cancelled_{false}, visible_{false};
+  bool incoming_{false}, cancelled_{false}, visible_{false}, keyboard_{false};
   portall_bt::AccessoryPairing::State last_pairing_{portall_bt::AccessoryPairing::INACTIVE};
   int iap_record_{-1}, carplay_record_{-1};
   uint8_t server_channel_{0};

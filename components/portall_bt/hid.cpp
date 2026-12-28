@@ -178,7 +178,7 @@ static void gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
       // 0000 is what every gamepad and remote that asks for one uses, and a
       // panel has no keyboard to type another with.
 #ifdef USE_PORTALL_CARPLAY_WIRE
-      if (g_bt->accessory_reject_legacy(param->pin_req.bda, false)) break;
+      if (g_bt->accessory_reject_pin(param->pin_req.bda)) break;
 #endif
       say_addr(addr, param->pin_req.bda);
       ESP_LOGI(TAG, "%s asked for a PIN; answering 0000", addr);
@@ -192,7 +192,7 @@ static void gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
       // panel declares NoInputNoOutput, so the comparison is not shown to
       // anybody and accepting is the whole of the protocol's "just works".
 #ifdef USE_PORTALL_CARPLAY_WIRE
-      if (g_bt->accessory_confirm_request(param->cfm_req.bda, param->cfm_req.num_val))
+      if (g_bt->accessory_ssp_request(param->cfm_req.bda, false, param->cfm_req.num_val))
         break;
 #endif
       esp_bt_gap_ssp_confirm_reply(param->cfm_req.bda, true);
@@ -205,7 +205,7 @@ static void gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
                                    static_cast<int>(param->remove_bond_dev_cmpl.status));
       break;
     case ESP_BT_GAP_KEY_REQ_EVT:
-      g_bt->accessory_reject_legacy(param->key_req.bda, true);
+      g_bt->accessory_ssp_request(param->key_req.bda, true, 0);
       break;
     case ESP_BT_GAP_KEY_NOTIF_EVT:
       ESP_LOGI(TAG, "SSP passkey notification (value not logged)");
@@ -1276,19 +1276,19 @@ void PortallBT::resume_reconnect() {
 #ifdef USE_PORTALL_CARPLAY_WIRE
 // The GAP callback remains owned by portall_bt. Mutex protects the comparison
 // across the Bluedroid callback task and the ESPHome loop/API actions.
-bool PortallBT::begin_accessory_pairing() {
+bool PortallBT::begin_accessory_pairing(bool keyboard) {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
   std::lock_guard<std::mutex> guard(this->accessory_mutex_);
   if (!this->accessory_discovery_.load() || this->accessory_iocap_changed_ || this->accessory_forget_pending_) return false;
-  esp_bt_io_cap_t cap = ESP_BT_IO_CAP_IO;
+  esp_bt_io_cap_t cap = keyboard ? ESP_BT_IO_CAP_IN : ESP_BT_IO_CAP_IO;
   const auto err = esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &cap, sizeof(cap));
   if (err != ESP_OK) {
-    ESP_LOGW(TAG, "SSP DisplayYesNo rejected: %s", esp_err_to_name(err));
+    ESP_LOGW(TAG, "SSP IO capability rejected: %s", esp_err_to_name(err));
     return false;
   }
   this->accessory_iocap_changed_ = true;
-  this->accessory_pairing_.begin();
-  ESP_LOGI(TAG, "CarPlay SSP DisplayYesNo requested; explicit comparison required");
+  this->accessory_pairing_.begin(keyboard);
+  ESP_LOGI(TAG, "CarPlay SSP %s requested", keyboard ? "KeyboardOnly" : "DisplayYesNo");
   return true;
 #else
   return false;
@@ -1301,6 +1301,8 @@ bool PortallBT::end_accessory_pairing() {
   bool ok = true;
   if (p.state == AccessoryPairing::COMPARE)
     ok = esp_bt_gap_ssp_confirm_reply(p.peer, false) == ESP_OK;
+  else if (p.state == AccessoryPairing::ENTER_PASSKEY)
+    ok = esp_bt_gap_ssp_passkey_reply(p.peer, false, 0) == ESP_OK;
   p.end();
   if (this->accessory_iocap_changed_) {
     esp_bt_io_cap_t cap = ESP_BT_IO_CAP_NONE;
@@ -1315,35 +1317,36 @@ bool PortallBT::end_accessory_pairing() {
   return true;
 #endif
 }
-bool PortallBT::accessory_confirm_request(uint8_t *peer, uint32_t code) {
+bool PortallBT::accessory_ssp_request(uint8_t *peer, bool entry, uint32_t code) {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
   std::lock_guard<std::mutex> guard(this->accessory_mutex_);
   if (!this->accessory_discovery_.load()) return false;
-  if (this->accessory_pairing_.request(peer, code, now_ms_())) {
+  auto &p = this->accessory_pairing_;
+  if (entry ? p.request_entry(peer, now_ms_()) : p.request(peer, code, now_ms_())) {
     memcpy(this->accessory_last_peer_, peer, 6);
-    ESP_LOGI(TAG, "CarPlay SSP numeric comparison pending (25 s); compare in Home Assistant");
-  } else if (this->accessory_pairing_.state == AccessoryPairing::COMPARE &&
-             this->accessory_pairing_.same_peer(peer) && this->accessory_pairing_.code == code) {
-    // Duplicate notification must not replace the live comparison.
+    ESP_LOGI(TAG, "CarPlay SSP %s pending (25 s), enter phone digits in Home Assistant",
+             entry ? "passkey entry" : "numeric comparison");
+  } else if (p.same_peer(peer) && (entry ? p.state == AccessoryPairing::ENTER_PASSKEY :
+                                  (p.state == AccessoryPairing::COMPARE && p.code == code))) {
+    // A duplicate must not restart the deadline.
   } else {
-    esp_bt_gap_ssp_confirm_reply(peer, false);
-    ESP_LOGW(TAG, "CarPlay SSP extra or out-of-window comparison rejected");
+    if (entry) esp_bt_gap_ssp_passkey_reply(peer, false, 0);
+    else esp_bt_gap_ssp_confirm_reply(peer, false);
+    if (entry != p.keyboard() && p.can_request(peer)) p.state = AccessoryPairing::METHOD_MISMATCH;
+    ESP_LOGW(TAG, "CarPlay SSP unexpected %s rejected", entry ? "passkey request" : "comparison");
   }
   return true;
 #else
   return false;
 #endif
 }
-bool PortallBT::accessory_reject_legacy(uint8_t *peer, bool passkey) {
+bool PortallBT::accessory_reject_pin(uint8_t *peer) {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
   std::lock_guard<std::mutex> guard(this->accessory_mutex_);
   if (!this->accessory_discovery_.load()) return false;
-  if (passkey) esp_bt_gap_ssp_passkey_reply(peer, false, 0);
-  else {
-    esp_bt_pin_code_t pin{};
-    esp_bt_gap_pin_reply(peer, false, 0, pin);
-  }
-  ESP_LOGW(TAG, "CarPlay SSP unsupported input method rejected");
+  esp_bt_pin_code_t pin{};
+  esp_bt_gap_pin_reply(peer, false, 0, pin);
+  ESP_LOGW(TAG, "CarPlay legacy PIN rejected");
   return true;
 #else
   return false;
@@ -1366,9 +1369,15 @@ void PortallBT::accessory_pairing_tick() {
   std::lock_guard<std::mutex> guard(this->accessory_mutex_);
   auto &p = this->accessory_pairing_;
   if (p.expired(now_ms_())) {
-    esp_bt_gap_ssp_confirm_reply(p.peer, false);
-    p.state = AccessoryPairing::FAILED;
-    ESP_LOGW(TAG, "CarPlay SSP comparison expired");
+    if (p.state == AccessoryPairing::ENTER_PASSKEY) {
+      esp_bt_gap_ssp_passkey_reply(p.peer, false, 0);
+      p.state = AccessoryPairing::ENTRY_EXPIRED;
+      ESP_LOGW(TAG, "CarPlay SSP passkey entry expired");
+    } else {
+      esp_bt_gap_ssp_confirm_reply(p.peer, false);
+      p.state = AccessoryPairing::FAILED;
+      ESP_LOGW(TAG, "CarPlay SSP comparison expired");
+    }
   }
 #endif
 }
@@ -1376,7 +1385,19 @@ void PortallBT::confirm_accessory_code(const std::string &code) {
 #ifdef CONFIG_BT_BLUEDROID_ENABLED
   std::lock_guard<std::mutex> guard(this->accessory_mutex_);
   auto &p = this->accessory_pairing_;
-  if (!this->accessory_discovery_.load() || !p.accepts(code, now_ms_())) {
+  if (!this->accessory_discovery_.load()) return;
+  if (p.state == AccessoryPairing::ENTER_PASSKEY) {
+    uint32_t value = 0;
+    if (!p.parse_entry(code, now_ms_(), value)) {
+      ESP_LOGW(TAG, "CarPlay SSP passkey must be six digits within the live window");
+      return;
+    }
+    const auto err = esp_bt_gap_ssp_passkey_reply(p.peer, true, value);
+    p.state = err == ESP_OK ? AccessoryPairing::PASSKEY_SENT : AccessoryPairing::FAILED;
+    ESP_LOGI(TAG, "CarPlay SSP passkey submission: %s", esp_err_to_name(err));
+    return;
+  }
+  if (!p.accepts(code, now_ms_())) {
     ESP_LOGW(TAG, "CarPlay SSP confirmation refused: no matching live comparison");
     return;
   }
@@ -1396,8 +1417,12 @@ AccessoryPairing::State PortallBT::accessory_pairing_state() {
 
 bool PortallBT::accessory_accept_rfcomm(const uint8_t *peer) {
   std::lock_guard<std::mutex> guard(this->accessory_mutex_);
-  if (!this->accessory_discovery_.load() || !this->accessory_pairing_.allows_rfcomm(peer))
+  if (!this->accessory_discovery_.load()) return false;
+  auto &p = this->accessory_pairing_;
+  if (!p.allows_rfcomm(peer)) {
+    if (p.keyboard() && p.can_request(peer)) p.state = AccessoryPairing::NO_ENTRY;
     return false;
+  }
   memcpy(this->accessory_last_peer_, peer, 6);
   return true;
 }
