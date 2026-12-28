@@ -22,6 +22,9 @@
 #include <vector>
 #endif
 
+#ifdef USE_PORTALL_VIDEO_TEST
+#include "../portall_carplay/video_test.h"
+#endif
 #include <atomic>
 #include <cstdint>
 
@@ -259,6 +262,13 @@ class Portall : public Component
   /// that no longer existed. A remote with a Back button is what wants it, so
   /// it is back rather than tidied away.
   void ask_home();
+
+#ifdef USE_PORTALL_VIDEO_TEST
+  void start_video_test();
+  bool video_test_running() const { return trial_.running(); }
+  void stop_video_test() { trial_.cancel(); }
+  const char *video_test_status() const { return trial_.status(); }
+#endif
 
   /// One key press, as the HID usage the device itself reported.
   ///
@@ -558,8 +568,12 @@ class Portall : public Component
   Mutex feed_lock_;
   // Whether the panel is showing anything to anybody, and whether the sender
   // has been told. Written from the loop, read from the network task.
-  bool asleep_{false};
-  volatile bool status_pending_{false};
+  std::atomic<bool> asleep_{false};
+  std::atomic<bool> status_pending_{false};
+#ifdef USE_PORTALL_VIDEO_TEST
+  portall_carplay::video::Trial trial_{};
+  const char *run_video_test_();
+#endif
   /* Written by the loop when the action plays and read by the network task,
      which is why it is volatile: it is a one-way latch and no decision hangs
      on catching it the same millisecond. It stays set while no sender is

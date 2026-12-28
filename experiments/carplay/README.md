@@ -6,7 +6,11 @@ Cet essai vérifie le jumelage et l’identification du Guition par l’iPhone, 
 
 **Si la branche d’essai est déjà installée** avec `refresh: 0s`, le paquet distant [guition-test.yaml](guition-test.yaml) contient le nouveau bouton de jumelage. Si les boutons sont écrits directement dans ton YAML, ajoute le bloc indiqué plus bas avant de recompiler. Le bouton principal reste inchangé.
 
-La description mentionne le modèle JC8012P4A1 et la clé Bluetooth. L’adresse de cette clé, déjà connue de l’iPhone jumelé, sert aussi de numéro de série du test. Le micrologiciel ne fournit aucun certificat MFi ni identifiant réseau. Le C6 conserve son mode Wi-Fi et la connexion de Portall au réseau domestique. L’interface CarPlay, le son et la vidéo restent à développer.
+La description mentionne le modèle JC8012P4A1 et la clé Bluetooth. L’adresse de cette clé, déjà connue de l’iPhone jumelé, sert aussi de numéro de série du test. Le micrologiciel ne fournit aucun certificat MFi ni identifiant réseau. Le C6 conserve son mode Wi-Fi et la connexion de Portall au réseau domestique. Le flux CarPlay et le son de l’iPhone restent à développer.
+
+## Vérifier l’affichage sans refaire le jumelage
+
+Le [test vidéo et tactile du Guition](video-guition.md) ajoute un bouton facultatif dans Home Assistant. Il lit une mire H.264 locale pendant douze secondes puis demande à Portall de réafficher le tableau de bord. Aucun changement de Wi-Fi n’est nécessaire. Cette étape ne valide pas la projection de l’iPhone.
 
 ## Après le jumelage
 

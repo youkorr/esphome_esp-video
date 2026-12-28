@@ -1,0 +1,18 @@
+# Paquet facultatif pour le Guition 10,1" déjà équipé de carplay_lab.
+# Le bouton lance seulement une vidéo locale de 12 secondes.
+portall_carplay:
+  video_test: true
+
+button:
+  - platform: template
+    name: "Guition - tester la vidéo H264"
+    entity_category: diagnostic
+    on_press:
+      - lambda: 'id(carplay_lab).start_video_test();'
+
+text_sensor:
+  - platform: template
+    name: "Guition - résultat vidéo"
+    entity_category: diagnostic
+    update_interval: 1s
+    lambda: 'return std::string(id(carplay_lab).video_status());'

@@ -31,7 +31,7 @@ void PortallCarPlay::arm(Phase phase, uint32_t ms) {
   deadline_ = millis() + ms;
 }
 void PortallCarPlay::probe(const std::string &peer) {
-  if (!queue_ || phase_ != IDLE) {
+  if (!queue_ || busy()) {
     ESP_LOGW(TAG, "Probe busy or blocked; no second operation started");
     return;
   }
@@ -106,6 +106,9 @@ void PortallCarPlay::forget_peer() {
   parent_->forget_accessory_peer();
 }
 void PortallCarPlay::stop() {
+#ifdef USE_PORTALL_VIDEO_TEST
+  if (panel_) panel_->stop_video_test();
+#endif
   if (phase_ == IDLE || phase_ == BLOCKED || phase_ == CLOSING || discovery_cleaning()) return;
   finish("portall-iap2:cancelled", phase_ != DETECT_REPLY);
 }
@@ -352,7 +355,7 @@ void PortallCarPlay::loop() {
 // is an experimental compatibility advertisement, not MFi certification.
 void PortallCarPlay::start_discovery(uint8_t version, bool keyboard) {
   if (version != 1 && version != 2) return;
-  if (!queue_ || phase_ != IDLE) {
+  if (!queue_ || busy()) {
     ESP_LOGW(TAG, "Discovery busy or blocked");
     return;
   }

@@ -16,8 +16,10 @@ Le fichier d’essai inclut le YAML habituel et surcharge son bloc `wifi.ap` ave
 ## Vérification physique
 
 - Depuis un **autre appareil connecté au réseau de la maison**, ouvrir Home Assistant et la fiche du Guition. Le diagnostic **Guition - Wi-Fi simultané et API** doit passer à « Connecté ». Il vérifie toutes les cinq secondes que la station Wi-Fi et le point d’accès sont actifs et qu’un client de l’API reçoit les états. Il ne prouve pas que le téléphone est connecté.
-- Sur l’iPhone, ouvrir Réglages → Wi-Fi, rejoindre **Guition-Essai-WiFi** et vérifier la coche et l’adresse IP attribuée. Le réseau ne fournit pas Internet. Rester connecté manuellement pour le test.
-- Pendant deux minutes, vérifier que l’iPhone garde son adresse, que le diagnostic reste connecté, que les capteurs habituels continuent à changer dans Home Assistant et que le tactile Portall répond. Si le panneau se déconnecte ou redémarre, arrêter l’essai.
+- Avant de connecter l’iPhone, vérifier que **Guition - Client Wi-Fi associé** indique « Déconnecté ». Laisser les autres appareils sur le réseau de la maison. Ce deuxième diagnostic interroge le C6 toutes les cinq secondes. Il indique si au moins un appareil a rejoint le point d’accès, sans publier d’adresse ni reconnaître le modèle du téléphone. Un état inconnu signifie que le point d’accès est inactif ou que la mesure manque.
+- Sur l’iPhone, ouvrir Réglages → Wi-Fi, rejoindre **Guition-Essai-WiFi** et vérifier la coche et l’adresse IP attribuée. Le réseau ne fournit pas Internet. Rester connecté manuellement pour le test. Le deuxième diagnostic devrait passer à « Connecté » en une dizaine de secondes.
+- Pendant deux minutes, vérifier que l’iPhone garde son adresse, que les deux diagnostics restent connectés, que les capteurs habituels continuent à changer dans Home Assistant et que le tactile Portall répond. Si le panneau se déconnecte ou redémarre, arrêter l’essai.
+- Sur l’iPhone, quitter le réseau d’essai. Vérifier que le diagnostic du client repasse à « Déconnecté » et que celui de l’API reste connecté.
 - Relever seulement le résultat de ces vérifications, sans adresse réseau ni code. Un résultat positif confirme la coexistence en faible charge. Le débit vidéo reste à mesurer.
 
 ## Retour au fonctionnement normal

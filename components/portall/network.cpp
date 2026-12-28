@@ -258,6 +258,9 @@ void Portall::press_home() {
 void Portall::set_awake(bool awake) {
   if (this->asleep_ != !awake) {
     this->asleep_ = !awake;
+#ifdef USE_PORTALL_VIDEO_TEST
+    if (!awake) this->trial_.cancel();
+#endif
     this->status_pending_ = true;
     ESP_LOGD(TAG, "Panel %s; telling the sender", awake ? "awake" : "asleep");
   }
@@ -277,11 +280,25 @@ void Portall::send_queued_messages_(int client) {
      half back needed no change to any sender at all.
 
      'K' is the new one, and it is five bytes rather than two. */
-  if (this->status_pending_) {
-    this->status_pending_ = false;
-    const uint8_t message[2] = {'S', (uint8_t) (this->asleep_ ? 0 : 1)};
-    if (::send(client, message, sizeof(message), MSG_DONTWAIT) < 0)
+  if (this->status_pending_.exchange(false)) {
+    bool pause = this->asleep_.load();
+#ifdef USE_PORTALL_VIDEO_TEST
+    const bool local = this->trial_.running();
+    pause |= local;
+#endif
+    const uint8_t message[2] = {'S', (uint8_t) (pause ? 0 : 1)};
+    const int written = ::send(client, message, sizeof(message), MSG_DONTWAIT);
+    if (written <= 0) {
       this->status_pending_ = true;
+    } else if (written != sizeof(message)) {
+      // A partial status would corrupt subsequent input messages.
+      ::shutdown(client, SHUT_RDWR);
+    }
+#ifdef USE_PORTALL_VIDEO_TEST
+    else {
+      this->trial_.sent_pause(local);
+    }
+#endif
   }
 
 #ifdef USE_SPEAKER
@@ -457,6 +474,9 @@ void Portall::run_network_task() {
       ::inet_ntoa_r(peer.sin_addr, peer_text, sizeof(peer_text));
       ESP_LOGI(TAG, "Sender connected from %s", peer_text);
       this->net_client_seen_ = true;
+#ifdef USE_PORTALL_VIDEO_TEST
+      this->trial_.set_connected(true);
+#endif
 #ifdef USE_SPEAKER
       this->net_peer_ip_.store(peer.sin_addr.s_addr);
       this->net_generation_.fetch_add(1);
@@ -530,6 +550,9 @@ void Portall::run_network_task() {
       }
 
       hold_wifi_for_stream(wifi_held, false);
+#ifdef USE_PORTALL_VIDEO_TEST
+      this->trial_.set_connected(false);
+#endif
 #ifdef USE_SPEAKER
       this->net_generation_.fetch_add(1);
       this->split_audio_active_.store(false);

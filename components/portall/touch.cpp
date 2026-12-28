@@ -51,6 +51,15 @@ void Portall::setup_touch_() {
 }
 
 void Portall::update(const touchscreen::TouchPoints_t &points) {
+#ifdef USE_PORTALL_VIDEO_TEST
+  for (const auto &point : points) {
+    if (point.state != touchscreen::STATE_PRESSED && point.state != touchscreen::STATE_UPDATED)
+      continue;
+    if (this->trial_.contact(point.x, point.y)) return;
+    break;
+  }
+  if (this->trial_.suppress()) return;
+#endif
 #if CFG_TUD_HID
   udisp_touch_report_t report = {};
 
@@ -83,6 +92,9 @@ void Portall::update(const touchscreen::TouchPoints_t &points) {
 }
 
 void Portall::release() {
+#ifdef USE_PORTALL_VIDEO_TEST
+  if (this->trial_.release()) return;
+#endif
   const touchscreen::TouchPoints_t none;
   this->queue_touch_(none);
 #if CFG_TUD_HID

@@ -3,6 +3,9 @@
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
 #include "../portall_bt/portall_bt.h"
+#ifdef USE_PORTALL_VIDEO_TEST
+#include "../portall/portall.h"
+#endif
 #include "probe_protocol.h"
 #include "accessory_session.h"
 #include <atomic>
@@ -34,6 +37,16 @@ class PortallCarPlay : public Component {
     if (parent_ && incoming_ && phase_ == LISTEN && !cancelled_) parent_->confirm_accessory_code(code);
   }
   void stop();
+#ifdef USE_PORTALL_VIDEO_TEST
+  void set_panel(portall::Portall *panel) { panel_ = panel; }
+  void start_video_test() {
+    if (panel_ && phase_ == IDLE) panel_->start_video_test();
+  }
+  const char *video_status() const {
+    if (phase_ != IDLE) return "bluetooth_occupe";
+    return panel_ ? panel_->video_test_status() : "attente_portall";
+  }
+#endif
   void forget_peer();
   const char *state() const { return status_; }
  private:
@@ -83,6 +96,15 @@ class PortallCarPlay : public Component {
   void finish(const char *state, bool pending = false);
   bool available() const;
   portall_bt::PortallBT *parent_{nullptr};
+#ifdef USE_PORTALL_VIDEO_TEST
+  portall::Portall *panel_{nullptr};
+#endif
+  bool busy() const {
+#ifdef USE_PORTALL_VIDEO_TEST
+    if (panel_ && panel_->video_test_running()) return true;
+#endif
+    return phase_ != IDLE;
+  }
   QueueHandle_t queue_{nullptr};
   std::atomic<bool> overflow_{false};
   std::atomic<uint32_t> orphan_{0};

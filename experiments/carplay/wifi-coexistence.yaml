@@ -4,6 +4,13 @@
 packages:
   guition_base: !include portall-guit-10-p4.yaml
 
+esphome:
+  includes:
+    - <atomic>
+    - <esp_wifi.h>
+    - <freertos/FreeRTOS.h>
+    - <freertos/task.h>
+
 substitutions:
   guition_trial_psk: !secret guition_trial_ap_password
 
@@ -32,6 +39,11 @@ binary_sensor:
     name: "Guition - Wi-Fi simultané et API"
     entity_category: diagnostic
     device_class: connectivity
+  - platform: template
+    id: guition_wifi_peer
+    name: "Guition - Client Wi-Fi associé"
+    entity_category: diagnostic
+    device_class: connectivity
 
 # Un abonné aux états est nécessaire. Le journal ESPHome seul ne suffit pas.
 # Ce capteur ne détecte ni la présence de l'iPhone ni une session CarPlay.
@@ -53,3 +65,46 @@ interval:
             - binary_sensor.template.publish:
                 id: guition_wifi_coexistence
                 state: OFF
+
+  # Le pilote du C6 interroge le coprocesseur par RPC synchrone. Une seule
+  # tâche attend sa réponse. Seule la boucle ESPHome publie le résultat.
+  - interval: 1s
+    then:
+      - lambda: |-
+          enum { AP_QUERY_PENDING, AP_QUERY_UNKNOWN, AP_QUERY_EMPTY, AP_QUERY_PRESENT };
+          static std::atomic<int> result{AP_QUERY_UNKNOWN};
+          static TaskHandle_t worker = nullptr;
+          static uint32_t started = 0;
+          static bool accept = false;
+          const uint32_t now = millis();
+          const bool active = wifi::global_wifi_component->is_ap_active();
+          const int value = result.load();
+          if (!active || (value == AP_QUERY_PENDING && now - started >= 3000)) {
+            accept = false;
+            id(guition_wifi_peer).invalidate_state();
+          }
+          if (!active || value == AP_QUERY_PENDING) return;
+          if (accept) {
+            if (value == AP_QUERY_UNKNOWN || now - started >= 3000)
+              id(guition_wifi_peer).invalidate_state();
+            else
+              id(guition_wifi_peer).publish_state(value == AP_QUERY_PRESENT);
+            accept = false;
+          }
+          if (worker && now - started < 5000) return;
+          if (!worker && xTaskCreate([](void *) {
+                for (;;) {
+                  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                  wifi_sta_list_t clients{};
+                  const auto err = esp_wifi_ap_get_sta_list(&clients);
+                  result.store(err == ESP_OK ? (clients.num > 0 ? AP_QUERY_PRESENT : AP_QUERY_EMPTY) : AP_QUERY_UNKNOWN);
+                }
+              }, "guition_ap", 5120, nullptr, 1, &worker) != pdPASS) {
+            worker = nullptr;
+            id(guition_wifi_peer).invalidate_state();
+            return;
+          }
+          started = now;
+          accept = true;
+          result.store(AP_QUERY_PENDING);
+          xTaskNotifyGive(worker);

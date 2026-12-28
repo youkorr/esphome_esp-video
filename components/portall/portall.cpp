@@ -282,7 +282,16 @@ void Portall::setup() {
   // buffer overflows: "Not enough free bytes in ring buffer", from a panel
   // playing YouTube or Jellyfin. A missed wake word is a failure somebody
   // notices; a picture drawn a few milliseconds later is not.
-  xTaskCreatePinnedToCore(Portall::decode_task, "udisp", 4096, this, 2, nullptr, 1);
+#ifdef USE_PORTALL_VIDEO_TEST
+  // The optional software decoder runs on this same task, never on the API loop.
+  constexpr size_t decoder_stack = 16384;
+#else
+  constexpr size_t decoder_stack = 4096;
+#endif
+  if (xTaskCreatePinnedToCore(Portall::decode_task, "udisp", decoder_stack, this, 2, nullptr, 1) != pdPASS) {
+    this->mark_failed(LOG_STR("Could not start the Portall decoder"));
+    return;
+  }
 
   const size_t psram_after = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   this->psram_taken_ = psram_before > psram_after ? psram_before - psram_after : 0;
@@ -445,7 +454,12 @@ bool Portall::rotate_(const Frame &frame, const uint8_t *decoded, uint16_t padde
 bool Portall::allocate_frames_() {
   this->frames_ = new Frame[this->frame_buffer_count_];
   this->empty_queue_ = xQueueCreate(this->frame_buffer_count_, sizeof(Frame *));
+#ifdef USE_PORTALL_VIDEO_TEST
+  // One extra slot for the single local presentation command (a null Frame).
+  this->filled_queue_ = xQueueCreate(this->frame_buffer_count_ + 1, sizeof(Frame *));
+#else
   this->filled_queue_ = xQueueCreate(this->frame_buffer_count_, sizeof(Frame *));
+#endif
   if (this->empty_queue_ == nullptr || this->filled_queue_ == nullptr)
     return false;
 
@@ -478,6 +492,14 @@ Portall::Frame *Portall::take_empty_(uint32_t wait_ms) {
 }
 
 void Portall::queue_filled_(Frame *frame) {
+#ifdef USE_PORTALL_VIDEO_TEST
+  // Keep the receiver draining whole packets during the switch. S1 forces
+  // the sender to redraw its page instead of continuing with stale deltas.
+  if (this->trial_.paused()) {
+    xQueueSend(this->empty_queue_, &frame, 0);
+    return;
+  }
+#endif
   if (xQueueSend(this->filled_queue_, &frame, 0) != pdTRUE)
     xQueueSend(this->empty_queue_, &frame, 0);
 }
@@ -709,6 +731,16 @@ void Portall::run_decode_task() {
       this->video_check_leave_();
 #endif
 
+#ifdef USE_PORTALL_VIDEO_TEST
+    if (frame == nullptr) {
+      const char *result = this->run_video_test_();
+      this->trial_.finish(result);
+      this->status_pending_ = true;
+      ESP_LOGI(TAG, "Guition H.264: %s", result);
+      continue;
+    }
+#endif
+
     // A host that sends faster than this board can draw is not doing anything
     // wrong -- it has no way to know -- but decoding and rotating a frame that
     // is already stale spends the memory bandwidth the audio needs. Turn it
@@ -924,6 +956,9 @@ void Portall::draw_decoded_(const Frame &frame, const uint8_t *decoded, uint16_t
 }
 
 void Portall::note_drawn_(const Frame &frame, uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+#ifdef USE_PORTALL_VIDEO_TEST
+  this->trial_.host_drawn(x == 0 && y == 0 && w == this->width_ && h == this->height_);
+#endif
   this->frames_drawn_++;
   this->last_draw_ms_ = millis();
   this->last_frame_w_ = frame.width;

@@ -3,6 +3,7 @@ on:
   push:
     branches: [codex/portall-guition-wireless-lab]
     paths:
+      - 'components/portall/**'
       - 'components/portall_bt/**'
       - 'components/portall_carplay/**'
       - 'experiments/carplay/**.py'
@@ -27,6 +28,8 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror experiments/carplay/test_probe_protocol.cpp -o /tmp/probe-test
           /tmp/probe-test
+          g++ -std=c++17 -Wall -Wextra -Werror experiments/carplay/test_video.cpp -o /tmp/video-test
+          /tmp/video-test
       - name: Validate ESPHome configuration
         run: |
           esphome version
