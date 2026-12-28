@@ -3,9 +3,11 @@
 #include "../../components/portall_carplay/link_probe.h"
 #include "../../components/portall_carplay/identification.h"
 #include <cassert>
+#include "test_accessory_session.h"
 #include "../../components/portall_bt/accessory_pairing.h"
 using namespace esphome::portall_carplay;
 int main() {
+  session_test::check();
   using P = esphome::portall_bt::AccessoryPairing;
   P pairing;
   uint8_t phone[6]={1,2,3,4,5,6}, other[6]={6,5,4,3,2,1};

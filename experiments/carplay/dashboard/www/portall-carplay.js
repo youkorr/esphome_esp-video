@@ -20,7 +20,8 @@
   const prompts = new Set(["enter_passkey","confirm_pairing"]);
   const live = new Set(["initializing","registering","discoverable","passkey_discoverable","bt_authenticated",
     ...prompts,"passkey_sent","pairing_confirmed","paired","rfcomm_open","detect_ok","link_sync","link_ready",
-    "identification_requested","identification_sent"]);
+    "identification_requested","identification_sent","auth_reading","auth_certificate","auth_challenge",
+    "auth_signing","auth_response","auth_verdict"]);
   const views = {
     idle:["Connexion sans fil","Préparez votre iPhone","Touchez « Jumeler » pour une première connexion ou « Rechercher » pour un iPhone déjà associé."],
     cancelled:["Test arrêté","Prêt pour un essai","La recherche est arrêtée. Vos jumelages enregistrés sont conservés."],
@@ -42,6 +43,16 @@
     identification_accepted:["Protocole iAP2","Description acceptée","L’iPhone a reconnu la description Bluetooth du Guition. L’authentification de l’accessoire reste distincte."],
     identification_rejected:["Protocole iAP2","Description refusée","Relevez les numéros de champ « iAP2 rejected parameter » dans le journal ESPHome."],
     auth_required:["Fin du test","Certificat MFi requis","L’iPhone demande le certificat de l’accessoire. Le test s’arrête ici. Aucun code à ressaisir."],
+    auth_reading:["Authentification","Lecture du certificat","Le Guition interroge le fournisseur d’authentification local."],
+    auth_certificate:["Authentification","Envoi du certificat","Le Guition attend la confirmation de réception de chaque fragment."],
+    auth_challenge:["Authentification","Certificat transmis","En attente du défi de l’iPhone."],
+    auth_signing:["Authentification","Défi reçu","Le fournisseur local prépare sa réponse."],
+    auth_response:["Authentification","Envoi de la réponse","En attente de la confirmation de réception."],
+    auth_verdict:["Authentification","Réponse transmise","En attente de la décision de l’iPhone."],
+    auth_accepted:["Fin du test","Authentification acceptée","L’iPhone a accepté la réponse. Le test s’arrête avant le Wi-Fi et la vidéo."],
+    auth_unavailable:["Fin du test","Authentification indisponible","Vérifiez la disponibilité du fournisseur d’authentification de l’accessoire."],
+    auth_timeout:["Fin du test","Authentification expirée","La réponse attendue n’est pas arrivée à temps."],
+    auth_invalid:["Fin du test","Échange interrompu","Le Guition a reçu une réponse inattendue pendant l’authentification."],
     auth_rejected:["Fin du test","Authentification refusée","L’iPhone a refusé l’authentification de l’accessoire."],
     wifi_requested:["Fin du test","Demande Wi-Fi reçue","Le Guition n’a transmis aucun paramètre réseau. Aucune session média n’a démarré."],
     availability_message:["Fin du test","Disponibilité reçue","Le test a reçu le message de disponibilité. Aucune session média n’a démarré."],

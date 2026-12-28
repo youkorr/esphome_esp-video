@@ -8,6 +8,14 @@ Cet essai vérifie le jumelage et l’identification du Guition par l’iPhone, 
 
 La description mentionne le modèle JC8012P4A1 et la clé Bluetooth. L’adresse de cette clé, déjà connue de l’iPhone jumelé, sert aussi de numéro de série du test. Le micrologiciel ne fournit aucun certificat MFi ni identifiant réseau. Le C6 conserve son mode Wi-Fi et la connexion de Portall au réseau domestique. L’interface CarPlay, le son et la vidéo restent à développer.
 
+## Après le jumelage
+
+Quand le journal affiche `0x1D02`, puis `0xAA00`, l’iPhone a accepté la description et demande maintenant le certificat d’accessoire. Le Guition termine volontairement cet essai si aucun fournisseur autorisé n’est installé. Changer de code de jumelage ou allonger le délai ne peut pas répondre à cette demande.
+
+- Le [test Wi-Fi facultatif](wifi-coexistence.md) vérifie séparément si le C6 peut accueillir un téléphone tout en conservant la connexion à Home Assistant. Il faut le lancer explicitement avec un autre fichier. Il ne valide ni l’authentification ni la vidéo.
+- La pile Bluetooth attend maintenant la fin de la congestion RFCOMM avant de reprendre les envois. Le fichier habituel conserve son Wi-Fi de secours.
+- [Apple décrit le rôle du certificat de l’accessoire et de MFi-SAP pour la vidéo CarPlay](https://support.apple.com/fr-fr/guide/security/sec70a4f377d/web). Cette branche ne contient aucune identité MFi. Ne jamais déposer de clés, documents d’identité ou binaires provisionnés sur GitHub.
+
 ## Commandes sur l’écran tactile
 
 La [page de contrôle CarPlay pour Home Assistant](dashboard/README.md) réunit les deux boutons de jumelage, un pavé numérique et le dernier état iAP2 dans une vue tactile accessible depuis le lanceur Portall. Si les entités de jumelage sont déjà présentes, cette page ne demande aucune recompilation. Elle indique clairement le point d’arrêt si l’iPhone demande un certificat.
@@ -91,10 +99,20 @@ Pour le diagnostic, partage seulement l’état final et, si disponibles, les li
 
 ## Ce qui a changé depuis la beta.44
 
-[Le premier essai](https://github.com/youkorr/esphome_esp-video/blob/bf1733b3d57c588821caf46c8265d07c2a595e7c/experiments/carplay/IAP2-PROBE.md#L159-L173) avait établi une liaison RFCOMM chiffrée et obtenu une réponse de détection. La beta.44 exigeait un SYN-ACK combiné et un premier message de contrôle complet dans une seule trame. Cette branche accepte aussi les réponses séparées, une confirmation jointe aux données et les messages fragmentés. Les trames entrantes sont limitées à 512 octets et chaque message à 4 096 octets. Le réassemblage conserve uniquement les en-têtes et les numéros de paramètres refusés.
+[Le premier essai](https://github.com/youkorr/esphome_esp-video/blob/bf1733b3d57c588821caf46c8265d07c2a595e7c/experiments/carplay/IAP2-PROBE.md#L159-L173) avait établi une liaison RFCOMM chiffrée et obtenu une réponse de détection. La beta.44 exigeait un SYN-ACK combiné et un premier message de contrôle complet dans une seule trame. Cette branche accepte aussi les réponses séparées, une confirmation jointe aux données et les messages fragmentés. Les trames entrantes sont limitées à 512 octets et chaque message à 4 096 octets. Sans fournisseur d’authentification, le réassemblage conserve uniquement les en-têtes et les numéros de paramètres refusés.
 
 Le [projet ESP-CarPlay](https://github.com/Wireless-TAG-Maker/ESP-CarPlay/blob/v0.1.0/src/iap2_client.cpp#L162-L172) distingue l’identification de l’authentification. Le Guition déclare uniquement le [composant de transport Bluetooth 17](https://github.com/f-io/LIVI/blob/cd10cf07c8ee308870482b16681c5cc9abca4d10/native/crates/iap2-csm/src/messages/identification.rs#L204-L258). Les listes de fonctions optionnelles sont vides. L’acceptation de ce profil minimal dépend de l’iPhone.
 
 - [ESP-CarPlay v0.1.0](https://github.com/Wireless-TAG-Maker/ESP-CarPlay/releases/tag/v0.1.0) a obtenu l’image et le tactile en USB. [Le mode téléphone requiert une identité logicielle](https://github.com/Wireless-TAG-Maker/ESP-CarPlay/blob/v0.1.0/src/CMakeLists.txt#L12-L21).
 - [Le retour d’expérience CoreP4X](https://github.com/zhuzhe1983/carplay_esp32_p4x_s31/blob/19caeba41e55172568d0d82a085ba0e29686945f/docs/releases/corep4x-v1.1.0.md#english) concerne une autre carte avec un C6 et une clé CSR8510. [Le mode sans fil propose une session de contrôle v2](https://github.com/zhuzhe1983/carplay_esp32_p4x_s31/blob/19caeba41e55172568d0d82a085ba0e29686945f/main/vendor/iap2_core.c#L212-L233). Les essais sur cette carte ne valident pas le Guition.
 - Pour poursuivre après cette mesure, il faudra une identité d’accessoire autorisée pour l’authentification, la négociation du point d’accès Wi-Fi, une session média et le raccordement vidéo, tactile et audio. Le C6 sert déjà à joindre Home Assistant. Le passage en point d’accès peut interrompre cette liaison. Aucun secret d’un autre projet n’a été repris.
+
+## Intégration réservée à un fournisseur MFi autorisé
+
+Le [transport expérimental](../../components/portall_carplay/accessory_session.h) suit l’ordre observé sur le Guition en session de contrôle v2. Il exige l’acceptation de la description Bluetooth avant toute requête du fournisseur. Les tailles des paramètres correspondent au [profil du projet ESP-CarPlay](https://github.com/Wireless-TAG-Maker/ESP-CarPlay/blob/v0.1.0/src/iap2_client.cpp#L89-L122). Les essais logiciels ne prouvent pas la compatibilité avec un vrai fournisseur.
+
+Un intégrateur disposant d’un SDK autorisé peut implémenter `AccessoryProvider` localement, créer une `AccessorySession` de même durée de vie que le composant et l’enregistrer avec `set_accessory_session` avant la première recherche. Le fournisseur possède les opérations privées, contrôle les requêtes selon ses règles et doit abandonner tout travail en cours à la fermeture de la session. Aucun champ YAML ou service Home Assistant ne reçoit une clé ou une demande de signature. Le tampon d’émission de 4 Kio est propre à l’adaptateur facultatif.
+
+Après la demande du certificat, l’envoi respecte la taille annoncée par le téléphone et attend chaque accusé de réception iAP2. La réponse au défi ne part qu’après réception d’un paramètre complet de 32 octets. L’état `auth_accepted` exige l’accusé de réception de la réponse et un verdict positif de l’iPhone. Même dans ce cas, le test s’arrête avant tout échange réseau ou média. Les états `auth_unavailable`, `auth_timeout`, `auth_invalid` et `auth_rejected` distinguent respectivement un fournisseur indisponible, une expiration, un échange inattendu et un refus du téléphone.
+
+Le [test sur ordinateur](test_accessory_session.h) utilise des suites d’octets synthétiques pour vérifier le découpage, les retransmissions et les cas d’erreur. Il reste hors du micrologiciel.

@@ -22,5 +22,13 @@ source = source.replace('password: ""', 'password: "' + secrets.token_hex(16) + 
 source = source.replace('password: "youkorr"', 'password: "' + secrets.token_hex(16) + '"')
 source = source.replace("!secret wifi_ssid", '"portall-compile-only"')
 source = source.replace("!secret wifi_password", '"' + secrets.token_hex(16) + '"')
-with target.open("x") as out:
+# Compile the exact optional AP + station overlay as well as the Bluetooth
+# component. Use a disposable secret, never a developer's secrets.yaml.
+base = target.with_name("guition-ci-base.yaml")
+trial = target.with_name("wifi-coexistence.yaml").read_text()
+trial = trial.replace("!include portall-guit-10-p4.yaml", "!include " + base.name)
+trial = trial.replace("!secret guition_trial_ap_password", '"' + secrets.token_hex(24) + '"')
+with base.open("x") as out:
     out.write(source + "\npackages:\n  carplay: !include guition-test.yaml\n")
+with target.open("x") as out:
+    out.write(trial)

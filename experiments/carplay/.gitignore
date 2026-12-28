@@ -1,3 +1,4 @@
 guition-ci.yaml
+guition-ci-base.yaml
 .esphome/
 secrets.yaml

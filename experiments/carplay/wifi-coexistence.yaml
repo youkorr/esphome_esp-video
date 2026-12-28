@@ -1,0 +1,55 @@
+# Fichier d'entrée temporaire, à côté du YAML habituel du Guition.
+# Lire wifi-coexistence.md avant de l'installer. Le point d'accès reste
+# actif jusqu'à la réinstallation du micrologiciel habituel.
+packages:
+  guition_base: !include portall-guit-10-p4.yaml
+
+substitutions:
+  guition_trial_psk: !secret guition_trial_ap_password
+
+# Conserver la station Wi-Fi du panneau. Seul le réseau de secours est
+# remplacé. Un secret vide ou trop court doit faire échouer la validation.
+wifi:
+  post_connect_roaming: false
+  ap:
+    ssid: "Guition-Essai-WiFi"
+    password: !secret guition_trial_ap_password
+    ap_mode: >-
+      ${'ALWAYS_ON' if guition_trial_psk is string
+      and guition_trial_psk.isascii() and guition_trial_psk.isalnum()
+      and 20 <= (guition_trial_psk | length) <= 63
+      and (guition_trial_psk | unique | list | length) >= 8
+      else 'INVALID_AP_PASSWORD'}
+
+# Écarter les serveurs de configuration et de fichiers du réseau d'essai.
+captive_portal: !remove
+web_server: !remove
+webdavbox3: !remove
+
+binary_sensor:
+  - platform: template
+    id: guition_wifi_coexistence
+    name: "Guition - Wi-Fi simultané et API"
+    entity_category: diagnostic
+    device_class: connectivity
+
+# Un abonné aux états est nécessaire. Le journal ESPHome seul ne suffit pas.
+# Ce capteur ne détecte ni la présence de l'iPhone ni une session CarPlay.
+interval:
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - wifi.ap_active:
+              - api.connected:
+                  state_subscription_only: true
+          then:
+            - binary_sensor.template.publish:
+                id: guition_wifi_coexistence
+                state: ON
+          else:
+            - binary_sensor.template.publish:
+                id: guition_wifi_coexistence
+                state: OFF

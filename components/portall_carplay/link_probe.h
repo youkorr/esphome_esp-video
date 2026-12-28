@@ -3,8 +3,8 @@
 #include "probe_protocol.h"
 
 namespace esphome::portall_carplay {
-// Bounded v1 link transport. Only the v2 control experiment can send
-// a Bluetooth description. No authentication or network responses.
+// Bounded v1 link transport. Only control v2 can send a description.
+// The optional accessory session makes no network configuration changes.
 constexpr uint8_t LINK_SYN = 0x80, LINK_ACK = 0x40, LINK_RST = 0x10;
 constexpr size_t LINK_HEADER = 9, LINK_LIMIT = 512;
 constexpr size_t TX_LIMIT = 192;
@@ -107,8 +107,8 @@ struct RejectionFields {
   size_t used_{0}, skip_{0};
 };
 
-// Keep link sequence numbers across the one possible outgoing message.
-// No control payload is retained beyond its header and rejection IDs.
+// Preserve sequence numbers between messages. The only parameter bytes
+// retained are a single bounded challenge for a registered accessory SDK.
 class WirelessProbe {
  public:
   enum Result { INVALID, IGNORE, ACK_PEER, MESSAGE };
@@ -125,6 +125,12 @@ class WirelessProbe {
   }
   bool description_sent() const { return stage_ == SENT || stage_ == ACCEPTED; }
   bool accepted() const { return stage_ == ACCEPTED; }
+  size_t body_size() const { return complete_ ? expected_ - sizeof(header_) : 0; }
+  const uint8_t *challenge() const {
+    return message() == 0xaa02 && capture_ && body_size() == sizeof(challenge_) &&
+           be16(challenge_) == sizeof(challenge_) && be16(challenge_ + 2) == 0
+               ? challenge_ + 4 : nullptr;
+  }
   const RejectionFields &rejection() const { return rejected_; }
   bool queue_description() {
     if (!wants_description()) return false;
@@ -150,7 +156,7 @@ class WirelessProbe {
     const auto size = packet.payload_size();
     const auto *data = packet.payload();
     if ((flags & LINK_ACK) && packet.ack() != local_) {
-      if (stage_ == SENT && flags == LINK_ACK && packet.seq() == peer_ &&
+      if (description_sent() && flags == LINK_ACK && packet.seq() == peer_ &&
           packet.ack() == static_cast<uint8_t>(local_ - 1)) return IGNORE;
       return INVALID;
     }
@@ -193,6 +199,11 @@ class WirelessProbe {
     peer_ = packet.seq();
     for (size_t i = 0; i < size; ++i) {
       if (received_ < sizeof(header_)) header_[received_] = data[i];
+      else if (capture_ && be16(header_ + 4) == 0xaa02) {
+        const size_t index = received_ - sizeof(header_);
+        if (index >= sizeof(challenge_)) return INVALID;
+        challenge_[index] = data[i];
+      }
       ++received_;
       if (received_ == 2 && be16(header_) != 0x4040) return INVALID;
       if (received_ == 4) {
@@ -221,6 +232,12 @@ class WirelessProbe {
   }
 
  private:
+  friend class AccessorySession;
+  void expect_response(bool capture_challenge) {
+    reset_message();
+    capture_ = capture_challenge;
+    memset(challenge_, 0, sizeof(challenge_));
+  }
   void reset_message() {
     received_ = expected_ = 0;
     complete_ = false;
@@ -231,6 +248,8 @@ class WirelessProbe {
   uint16_t peer_limit_{0};
   uint8_t local_, offered_, peer_{0}, version_{0};
   bool sync_{false}, ready_{false}, complete_{false}, has_data_{false};
+  bool capture_{false};
+  uint8_t challenge_[36]{};  // 4-byte parameter header + 32-byte challenge
   uint8_t header_[6]{};
   size_t received_{0}, expected_{0};
 };

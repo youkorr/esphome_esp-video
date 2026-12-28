@@ -4,7 +4,7 @@
 #include "esphome/core/hal.h"
 #include "../portall_bt/portall_bt.h"
 #include "probe_protocol.h"
-#include "link_probe.h"
+#include "accessory_session.h"
 #include <atomic>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -12,10 +12,17 @@
 #include "esp_spp_api.h"
 
 namespace esphome::portall_carplay {
-// Explicit inbound/outbound laboratory tests. No MFi or Wi-Fi session.
+// Inbound/outbound laboratory tests. No provider or Wi-Fi session by default.
 class PortallCarPlay : public Component {
  public:
   void set_parent(portall_bt::PortallBT *parent) { parent_ = parent; }
+  // For a local authorized SDK adapter with firmware lifetime. Never set by
+  // a network service, an iPhone or a Home Assistant text entity.
+  bool set_accessory_session(AccessorySession &session) {
+    if (phase_ != IDLE || auth_ || session.step() != AccessorySession::OFF) return false;
+    auth_ = &session;
+    return true;
+  }
   void setup() override;
   void loop() override;
   float get_setup_priority() const override { return setup_priority::LATE; }
@@ -30,13 +37,14 @@ class PortallCarPlay : public Component {
   void forget_peer();
   const char *state() const { return status_; }
  private:
-  enum Phase { IDLE, SDP_INIT, SPP_INIT, SEARCH, CONNECT, DETECT_REPLY, LINK_SYNC, LINK_CONTROL, CONTROL_DONE, LINK_STOP, CLOSING, BLOCKED,
+  enum Phase { IDLE, SDP_INIT, SPP_INIT, SEARCH, CONNECT, DETECT_REPLY, LINK_SYNC, LINK_CONTROL, AUTH_CONTROL, CONTROL_DONE, LINK_STOP, CLOSING, BLOCKED,
                SERVER_START, ADD_IAP, ADD_CARPLAY, LISTEN, REMOVE_CARPLAY, REMOVE_IAP, SERVER_STOP };
-  enum Kind { SDP_READY, SPP_READY, SEARCH_RESULT, OPEN_RESULT, CLOSE_RESULT, DATA, WRITE_DONE, CONNECT_ERROR,
+  enum Kind { SDP_READY, SPP_READY, SEARCH_RESULT, OPEN_RESULT, CLOSE_RESULT, DATA, WRITE_DONE, CONGESTION, CONNECT_ERROR,
               SERVER_READY, RECORD_ADDED, RECORD_REMOVED, INCOMING, SERVER_STOPPED };
   struct Event {
     Kind kind{};
     bool ok{};
+    bool congested{};
     uint8_t channel{};
     int detail{};
     int records{};
@@ -63,6 +71,7 @@ class PortallCarPlay : public Component {
   bool send_frame(const SmallFrame &frame) { return send_bytes(frame.data, frame.size); }
   bool link_active() const;
   void begin_link_sync();
+  void update_accessory(AccessorySession::Step previous);
   void cleanup();
   void emergency_cleanup();
   bool discovery_pending() const;
@@ -91,9 +100,10 @@ class PortallCarPlay : public Component {
   LinkReader reader_{};
   SmallFrame queued_tx_{};
   uint8_t tx_[TX_LIMIT]{};
-  bool tx_busy_{false};
+  bool tx_busy_{false}, tx_congested_{false};
   uint8_t offered_{2}, syn_attempts_{0};
   WirelessProbe wireless_{0, 2};
+  AccessorySession *auth_{nullptr};
   uint32_t next_syn_{0};
   const char *control_result_{"portall-iap2:control_seen"};
   const char *status_{"portall-iap2:idle"};
