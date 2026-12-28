@@ -59,6 +59,8 @@ for module in ("ha_send", "udisp_send", "run", "launcher", "logos", "files",
     except Exception as err:  # noqa: BLE001 -- the message is the finding
         need(False, f"{module}.py imports ({type(err).__name__}: {err})")
 
+need(os.path.isfile(os.path.join(APP, "carplay.js")), "CarPlay pairing page")
+
 print("What it runs beside the browser:")
 for tool, why in (("pulseaudio", "the page's sound"),
                   ("pactl", "the page's sound"),

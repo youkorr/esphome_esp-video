@@ -1,3 +1,8 @@
+## 4.72.25-beta.49 — Guition Bluetooth pairing page
+
+- Add a CarPlay test tile to the Guition launcher using the existing dashboard URL followed by `#portall-carplay:portall_guit_10_p4`. See the Guition pairing section in DOCS.md. The page uses the panel's Home Assistant session and the experimental ESPHome entities. Existing launchers stay unchanged.
+- Start or stop a Bluetooth test, enter the iPhone's six digits on the touchscreen and follow iAP2 status. If the iPhone asks for an MFi certificate, the test stops. CarPlay video and audio remain unavailable.
+
 ## 4.72.25-beta.48 — Workspace: fewer, larger pieces
 
 - Workspace handles one piece of picture per turn of its loop, about 30 a second at most, so an animation sent as many small pieces was slower than a few larger ones. The add-on now groups them, and still sends a whole screen only when the change covers most of it.

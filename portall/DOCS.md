@@ -845,6 +845,47 @@ itself, from the Files page below. The files are kept in the add-on's own
 storage and are left out of its backups. (Until 4.39.0 they were listed on the
 add-on's web page too; that page is about accounts now.)
 
+### Guition CarPlay pairing test
+
+This optional, French-language page controls the Bluetooth and iAP2 test on a
+Guition with a USB Bluetooth adapter. It requires the
+[experimental ESPHome firmware](https://github.com/youkorr/esphome_esp-video/tree/codex/portall-guition-wireless-lab/experiments/carplay)
+with passkey entry. An existing panel with those entities needs no reflash.
+The add-on does not provide CarPlay projection, audio, or MFi credentials.
+
+Add **one item** to the Guition launcher's existing `links` list. Keep the
+Home Assistant entry with its token. Copy the working dashboard URL, including
+the path of its view, and append `#portall-carplay:portall_guit_10_p4` to it.
+The part after the colon identifies the ESPHome device. Use its name in
+lowercase, with underscores in place of spaces or hyphens.
+
+```yaml
+- name: CarPlay
+  url: "http://homeassistant:8123/lovelace/0#portall-carplay:portall_guit_10_p4"
+  icon: "🚗"
+  description: Jumelage iPhone
+```
+
+Save and restart Portall. The page uses the existing Home Assistant session.
+Leave the token field of the new link empty. No Lovelace resource or new
+dashboard is needed. Use a launcher with Home Assistant enabled, outside
+kiosk mode. Only the exact configured URL on a signed-in Home Assistant
+origin can open this page. If the dashboard redirects, use its final address.
+
+- On the Guition, tap **Rechercher** for an iPhone you already paired.
+  For first pairing, tap **Jumeler** and select the Guition in the iPhone's
+  Bluetooth settings. When prompted, enter all six digits on the Guition and
+  tap **Valider** within 25 seconds. Confirm on the phone if asked.
+- **Arrêter** stops the current attempt. **Tableau de bord** closes the page.
+  The normal Portall home gesture returns to the launcher.
+- If the page says **Certificat MFi requis** (`auth_required`), the iPhone
+  has requested accessory authentication. The test stops there. Pairing again
+  cannot supply that certificate.
+- If controls are unavailable, check the device name and this user's access
+  to both sensors (**Portall Bluetooth HCI**, **CarPlay - état iAP2**), the
+  three CarPlay buttons (**jumelage par saisie**, **rechercher un iPhone**,
+  **arrêter**) and the text entity **CarPlay - code de l'iPhone**.
+
 ### Tiles that switch a light, run a scene or show a temperature
 
 Put a Home Assistant **entity** where a link's address goes, and its tile acts

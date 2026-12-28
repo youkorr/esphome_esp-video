@@ -1704,6 +1704,40 @@ def origin_of(url):
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def install_carplay(context, links, ha_origins):
+    """Offer the pairing UI only at configured links on this panel's own HA.
+
+    The page uses the frontend's existing session. No token, new service
+    endpoint or arbitrary JavaScript from a link is passed to the page.
+    """
+    allowed = []
+    for link in links:
+        try:
+            url = urllib.parse.urlsplit(link)
+            if (url.scheme in ("http", "https") and url.hostname
+                    and url.username is None and origin_of(link) in ha_origins
+                    and re.fullmatch(r"portall-carplay:[a-z0-9_]{1,80}", url.fragment)):
+                allowed.append(link)
+        except ValueError:
+            continue
+    if not allowed:
+        if links:
+            print("CarPlay: use the same origin as a Home Assistant link with a token.")
+        return
+    here = os.path.dirname(os.path.abspath(__file__))
+    script = os.path.join(here, "carplay.js")
+    if not os.path.isfile(script):  # Running the sender from the source tree.
+        script = os.path.join(here, "..", "..", "portall", "carplay.js")
+    try:
+        with open(script, encoding="utf-8") as src:
+            code = src.read()
+    except OSError:
+        print("CarPlay: missing pairing page, keeping the normal dashboard.")
+        return
+    context.add_init_script("(() => { const links = " + json.dumps(allowed)
+                            + ";\n" + code + "\n})();")
+
+
 def install_tokens(context, pairs):
     """One token per Home Assistant, each guarded by its own origin.
 
@@ -8404,6 +8438,11 @@ def main():
         "say so per destination rather than per panel",
     )
     parser.add_argument(
+        "--carplay-link", action="append", default=[], metavar="URL",
+        help="exact HA launcher URL with #portall-carplay:device for the "
+        "Guition Bluetooth pairing test (repeatable)",
+    )
+    parser.add_argument(
         "--page-token",
         action="append",
         default=[],
@@ -9147,6 +9186,8 @@ def main():
             # names the launcher -- which is not a Home Assistant, and whose
             # Files page wants its bar.
             ha_origins.discard(origin_of(args.url))
+        if args.carplay_link and kiosk is None and not args.no_token:
+            install_carplay(context, args.carplay_link, ha_origins)
         if ha_origins:
             # Said once, so a bar seen above Home Assistant can be told apart
             # from an add-on that simply has not been updated yet.

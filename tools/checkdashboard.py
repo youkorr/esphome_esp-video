@@ -275,6 +275,9 @@ def main():
                 endpoint_checks(address, checks)
                 dialog_checks(playwright, address, preference_file, checks, arguments.browser)
                 other_pages(browser, address, checks)
+                from checkcarplay import check as check_carplay
+                check_carplay(browser)
+                print("  ok     Guition pairing page and HA session isolation")
             finally:
                 browser.close()
     print("all passed" if not checks.failures else f"{len(checks.failures)} failed")

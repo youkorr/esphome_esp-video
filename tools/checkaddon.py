@@ -108,6 +108,9 @@ def check_image(folder):
         if words and words[0].upper() in ("COPY", "ADD") and len(words) >= 3:
             shipped.update(pathlib.PurePosixPath(w).name for w in words[1:-1])
 
+    if folder.name == "portall" and "carplay.js" not in shipped:
+        faults.append("the sender needs carplay.js for the Guition pairing page")
+
     # What run.py needs, and what THOSE need in turn. Only modules that exist
     # as files beside it: anything else is a package pip installed and not
     # this Dockerfile's business. Following the chain matters -- run.py
@@ -521,7 +524,7 @@ def check_version_moved(folder):
             continue
         for word in words[1:-1]:
             name = pathlib.PurePosixPath(word).name
-            if not name.endswith(".py"):
+            if not name.endswith((".py", ".js")):
                 continue
             # A COPY names a file beside run.py; an ADD names one by URL, and
             # the senders it fetches live under components/portall.

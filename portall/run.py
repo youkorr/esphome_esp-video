@@ -2215,6 +2215,9 @@ def command_for(panel):
     # a token belongs to an origin, and the link is what names one.
     for link in ([] if kiosk else panel.get("page_token") or []):
         argv += ["--page-token", link]
+    if not kiosk:
+        for link in panel.get("_carplay_links", ()):
+            argv += ["--carplay-link", link]
     # And the links whose bar stays over a video, which is a link's own say.
     for link in panel.get("page_keep_bar") or []:
         argv += ["--page-keep-bar", link]
@@ -2820,6 +2823,13 @@ def give_page_settings(panels, config):
         if str(panel.get("home_assistant", True)).strip().lower() \
                 in ("false", "no", "0"):
             continue
+        # Only the links actually on this launcher can opt in. In particular,
+        # inheriting the house's HA token does not inherit its pairing page.
+        panel["_carplay_links"] = [
+            url for link in links["links"]
+            if (url := str(link.get("url") or "").strip()).startswith(("http://", "https://"))
+            and re.search(r"#portall-carplay:[a-z0-9_]{1,80}$", url)
+        ]
         keys = page_tokens_from(
             {"links": list(mine or []) + list(house)} if mine is not None
             else links)

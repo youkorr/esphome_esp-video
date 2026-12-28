@@ -239,7 +239,7 @@ COPY Dockerfile /usr/share/doc/uxplay/portall-build.Dockerfile
 RUN uxplay -v && ! ldd /usr/local/bin/uxplay | grep -E 'libdns_sd|libavahi-client'
 RUN gst-inspect-1.0 playbin3 >/dev/null && gst-inspect-1.0 hlsdemux2 >/dev/null \
     && gst-inspect-1.0 souphttpsrc >/dev/null && gst-inspect-1.0 pulsesink >/dev/null
-ARG BUNDLE=4.72.25-beta.48
+ARG BUNDLE=4.72.25-beta.49
 RUN echo "${BUNDLE}" > /app/BUNDLE
 
 # Fetched rather than copied: the add-on builds with its own folder as the
@@ -260,6 +260,7 @@ ADD ${RAW}/ha_send.py /app/ha_send.py
 COPY run.py /app/run.py
 COPY kiosk.py /app/kiosk.py
 COPY launcher.py /app/launcher.py
+COPY carplay.js /app/carplay.js
 COPY secondary_display.py /app/secondary_display.py
 COPY receiver_settings.py /app/receiver_settings.py
 COPY airplay_lab/ /app/airplay_lab/
